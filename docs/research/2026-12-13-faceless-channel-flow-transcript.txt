@@ -1,0 +1,144 @@
+[00:00] The new cloud fable 5.2 is taking over everything from motion graphics to 3D renders to full
+[00:06] websites.
+[00:07] But what blew me away is how long it can walk on its own, give it a message and it researches,
+[00:12] pans and build step off the step without you stepping in.
+[00:16] That makes it perfect for faceless channels.
+[00:18] In a single day I put 3 of them that practically run themselves and every video on screen that
+[00:24] you're seeing came from that exact setup.
+[00:26] No script from me, no voice and no camera.
+[00:30] In this video I'll show you exactly how I did it, starting with one channel's full
+[00:34] system then using it to set up two more each with its own look.
+[00:38] By the end you'll be able to do the same thing with any niche.
+[00:42] But first a quick look at what's new in fable 5.2.
+[00:49] Running a channel means research, scripts, scenes and episodes over and over again.
+[00:55] Fable 5.2 plans each one before making anything, sticks through the style you set and remembers
+[01:00] the whole chat.
+[01:02] So episode 10 still looks and sounds like episode 1.
+[01:06] What it can't do is make the footage or the voice.
+[01:08] That's where Higgsfield comes in.
+[01:10] Higgsfield gives code a range of image, video and voice models in one place.
+[01:15] Like nano banana and seed ons and the best part is that Higgsfield's running its 11.11
+[01:21] sale right now.
+[01:22] With up to 63% off annual plans plus unlimited seed ons 2.5 and nano banana pro on there
+[01:29] so if you want in use the link down in the description.
+[01:32] It connects through mcp which is basically a plugin that lets code use other apps.
+[01:37] The links in the description and it only takes a minute.
+[01:41] Our open code settings go to connectors and add a custom connector named Higgsfield.
+[01:46] Then I'll paste in the link, sign in and approve access.
+[01:50] What's done next up what are we actually building?
+[01:53] Before I pick a niche I want to see what's actually working on YouTube.
+[02:00] So I'll add vidIQ, a research tool that connects right into code.
+[02:05] One quick sign in and code can now pull real numbers straight into the chat.
+[02:09] A good faceless niche stays relevant for years and looks great with just a voice over it.
+[02:14] I've got 3 in mind, animal facts, stoic philosophy and science what ifs and I asked
+[02:20] Fable to check all 3.
+[02:22] It finds videos pulling way more views than their channels usually get, shows how many
+[02:27] people search that exact topic and pictures a few episode ideas built on what's working.
+[02:33] All 3 have solid them on so they're in.
+[02:36] I'll start with animal facts since there's always another amazing animal to cover.
+[02:41] Before any episode the channel needs a look so I asked code for stylized 3D.
+[02:46] Like a family animated film and Higgsfield turned it into a style frame, a single image
+[02:52] that every scene gets built from.
+[02:54] Here it is, a curious axolotl sits on a smooth stone looking up as warm light filters down
+[03:00] through the water.
+[03:01] Now it just needs a narrator voice so I told code to grab 2 samples from Higgsfield, one
+[03:06] calm and one playful.
+[03:08] Here they are, the playful one fits in animal channel the best so we'll use that one as
+[03:13] the voice for every episode.
+[03:15] This tiny animal can regrow its own legs and even parts of its heart.
+[03:21] With all that locked in it's time to build the actual channel.
+[03:27] Before episode 1 the channel needs a home base so I'll create a code project.
+[03:32] Think of it as the channel's brain.
+[03:34] Everything I save in it stays there so I'm not re-explaining what I want every single time.
+[03:40] In the project's instructions I'll write down the look, the voice and how many episodes
+[03:45] get made and I'll add the style frame right next to them.
+[03:49] That way every scene starts from the same style.
+[03:52] When comes the script template, I ask code for 1 with 5 beats, a strange hook, the fact
+[03:58] how it works, a twist and the final fact.
+[04:02] Once that's saved in the project too, every new chat in there already knows how this channel
+[04:06] works.
+[04:07] For episode 1 I'll give code the axolotl, an animal that can regrow its legs and even
+[04:11] parts of its heart and hit send.
+[04:14] Cloud writes itself a to do list, from the script all the way to the final stitch and
+[04:19] works through it while Hixfield makes the clip and the voice.
+[04:22] If a clip drifts from the style frame, it regenerates it on its own so I don't have
+[04:27] to step in once.
+[04:29] This little smile belongs to one of the strangest animals on earth.
+[04:34] Meet the axolotl, if it loses a leg, it simply grows a new one.
+[04:38] Bone, muscle, nerves, all of it.
+[04:43] Scientists have even watched it rebuild damaged parts of its own heart.
+[04:47] The secret?
+[04:48] A cluster of special cells gathers at the wound and rebuilds whatever was lost.
+[04:53] When the episode's finished, the axolotl turns to the camera with a little smile and
+[04:57] its leg fills back in with a soft gold glow as the narration explains how.
+[05:02] Code even went through its own cup before handing it over, found one scene it could improve
+[05:07] and redid it.
+[05:09] Now the heart pulses gold with every beat and the axolotl does this little happy wiggle.
+[05:14] This episode won't be done, but even with a good episode like this, will anyone actually
+[05:19] click on it?
+[05:23] Most of that comes down to the title and the thumbnail, so I ask Claude for a few title
+[05:28] ideas and three thumbnail concepts.
+[05:31] And Hixfield made each one of them with the same axolotl from the episode.
+[05:35] One had it wide eyed, watching its new legs start to glow, another has it beaming, holding
+[05:40] the leg up like a trophy and the last one is just smiling and waving at you.
+[05:45] Most people will see these on a phone so I had Claude shrink all three down to thumbnail
+[05:50] size.
+[05:51] The trophy one still stands out even that small so that's my pick, I'll pair it with the
+[05:55] title it lost the leg so it grew a new one.
+[05:59] It could pop even more though so I told it to brighten just the leg and leave everything
+[06:04] else alone.
+[06:05] Now that glow is the first thing your eye lands on.
+[06:08] That's episode 1, packaged and ready, but to keep a channel growing you need new episodes
+[06:13] all the time and doing them one by one you just won't keep up.
+[06:20] This time I handed Claude three new animals in one message in the same project and just
+[06:25] let it run.
+[06:26] It walks through them one by one and after a few minutes all three episodes are waiting.
+[06:31] The tautigrade curls up to survive in space, the mantis shrimps punch plays in slow motion
+[06:36] and the frog freezes then falls back to life in spring.
+[06:40] Every one of them looks and sounds like it belongs on this channel and I never had to
+[06:44] explain the style or the voice again.
+[06:47] Fable pulls all of that from the project.
+[06:49] I can still watch each one and add my own touch before it goes live.
+[06:54] Full episodes in but the channel still needs a face.
+[06:57] I asked Claude for a profile picture and a banner in the same style.
+[07:01] With the whole cost in it and Higgsfield generates both.
+[07:05] Now the axolotl takes the profile picture front and center and all four animals stretch
+[07:10] across the banner each in its own little world.
+[07:13] This tiny guy survived ten days in open space with no spacesuits.
+[07:19] Meet the water bear.
+[07:21] This frog freezes solid every winter and its heart stops.
+[07:26] Meet the wood frog.
+[07:28] More than half its body water turns to ice.
+[07:32] This shrimp punches so fast it rips the water apart.
+[07:36] Meet the peacock mantis shrimp.
+[07:39] Its club strikes at up to 50 miles an hour under water.
+[07:43] Full episodes a profile picture and a banner all in one style.
+[07:48] But would this work for a totally different niche?
+[07:54] First up is stoic philosophy.
+[07:56] I'll set up a second project the same way.
+[07:59] This time with old marble statues, dramatic lights and a calm deep narrator.
+[08:04] Then I send one topic and the first episode comes back finished.
+[08:08] The camera now drifts through moonlight ruins past a crowd frozen in stone and out to a sunrise
+[08:14] over the temple.
+[08:15] Same system but a completely different channel.
+[08:18] For the last one I'm trying something different, a science what if channel where fable draws
+[08:24] every planet, star and captioning code.
+[08:27] I'll paste in a what if question and fable checks every bee as it builds, catching problems
+[08:32] before the render.
+[08:34] And there it is, right on the narrator's word, a sun blinks out, a countdown takes off its
+[08:39] last light, Earth goes dark and freezes over and the little pearl pulls on his scarf.
+[08:46] Someone disrespects you, in front of everyone, your face burns, what do you do?
+[08:53] The stoic teacher Epictetus taught that an insult cannot hurt you on its own.
+[09:00] What if the sun just vanished?
+[09:03] You wouldn't notice, not yet.
+[09:05] Its last light is still on its way, so for 8 minutes and 20 seconds your sky looks totally
+[09:10] normal.
+[09:11] Then the lights go out, Earth drifts off in a straight line and the cold moves in fast.
+[09:18] Three channels, one setup and none of them look alike.
+[09:21] One message in fable runs a whole episode on its own, Higgsfield makes a look and sound
+[09:26] real and you still get the final say before anything goes live.
+[09:30] The Higgsfield links are in the description so you can start your first channel today.
+[09:35] Drop a comment with the niche, you try first because I read every single one of them.
+[09:39] Thank you so much for watching, please remember to subscribe so we can hit 20,000 subscribers
+[09:44] next.
+[09:45] I'll see you in the next video, peace.

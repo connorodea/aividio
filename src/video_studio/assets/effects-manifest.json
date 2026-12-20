@@ -1,0 +1,4033 @@
+{
+  "version": 1,
+  "license": "attested-by-owner-2026-10-24",
+  "source_root": "FilmFusion-legacy-2024/drive",
+  "generated_by": "scripts/effects_pack.py",
+  "counts": {
+    "font": 114,
+    "lut": 57,
+    "music": 1,
+    "overlay": 12,
+    "sfx": 2,
+    "transition": 21
+  },
+  "total_bytes": 151657168,
+  "assets": [
+    {
+      "id": "font-aaarghnormal",
+      "kind": "font",
+      "path": "fonts/font-aaarghnormal.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/AaarghNormal-KZVl.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/AaarghNormal-KZVl.ttf"
+      ],
+      "source_sha256": "be66bc1214e8079b56a853923d2cfd9be2a2b9a91ad3183f62ae1ec3c9cb4df8",
+      "sha256": "be66bc1214e8079b56a853923d2cfd9be2a2b9a91ad3183f62ae1ec3c9cb4df8",
+      "size_bytes": 25232,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Aaargh",
+      "style": "Normal"
+    },
+    {
+      "id": "font-akhirtahun",
+      "kind": "font",
+      "path": "fonts/font-akhirtahun.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/AkhirTahun-lgLOe.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/AkhirTahun-lgLOe.ttf"
+      ],
+      "source_sha256": "f0f3f0a47bf4dcee15e1c017f3f2bbf97540332f7e374d35833a98c89571d836",
+      "sha256": "f0f3f0a47bf4dcee15e1c017f3f2bbf97540332f7e374d35833a98c89571d836",
+      "size_bytes": 13012,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "a Akhir Tahun",
+      "style": "Regular"
+    },
+    {
+      "id": "font-ambangresesi",
+      "kind": "font",
+      "path": "fonts/font-ambangresesi.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/AmbangResesi-4BRL6.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/AmbangResesi-4BRL6.ttf"
+      ],
+      "source_sha256": "3d5e9592fced02e372f10ab028a79b0b530c3d3bf2142ea25840899b47f2789b",
+      "sha256": "3d5e9592fced02e372f10ab028a79b0b530c3d3bf2142ea25840899b47f2789b",
+      "size_bytes": 24400,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "a Ambang Resesi",
+      "style": "Regular"
+    },
+    {
+      "id": "font-amongyou",
+      "kind": "font",
+      "path": "fonts/font-amongyou.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/AmongYou-BWdWw.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/AmongYou-BWdWw.ttf"
+      ],
+      "source_sha256": "90f554c22f37c4f5b93bd3e9ed191ee275a63febb7d3a947cbf762cdf1da4332",
+      "sha256": "90f554c22f37c4f5b93bd3e9ed191ee275a63febb7d3a947cbf762cdf1da4332",
+      "size_bytes": 9160,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "a Among You",
+      "style": "Regular"
+    },
+    {
+      "id": "font-anurli",
+      "kind": "font",
+      "path": "fonts/font-anurli.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Anurli-PzW2.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Anurli-PzW2.ttf"
+      ],
+      "source_sha256": "9a147689ff25407b2be653116ac37d4c5797cac893249543ac900e84ccc3eb1c",
+      "sha256": "9a147689ff25407b2be653116ac37d4c5797cac893249543ac900e84ccc3eb1c",
+      "size_bytes": 9664,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "ANURLI BOLD",
+      "style": "BOLD"
+    },
+    {
+      "id": "font-appletea",
+      "kind": "font",
+      "path": "fonts/font-appletea.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/AppleTea-z8R1a.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/AppleTea-z8R1a.ttf"
+      ],
+      "source_sha256": "51dbe4350200dc4c59d8957dc52973ab2c35fa93ca54e69accf2c44a5acf5370",
+      "sha256": "51dbe4350200dc4c59d8957dc52973ab2c35fa93ca54e69accf2c44a5acf5370",
+      "size_bytes": 11024,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "a Apple Tea",
+      "style": "Regular"
+    },
+    {
+      "id": "font-blacklives",
+      "kind": "font",
+      "path": "fonts/font-blacklives.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/BlackLives-MVWGx.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/BlackLives-MVWGx.ttf"
+      ],
+      "source_sha256": "99c5963907b623b86f20476a13b30a03caae4b3af619d03bca5981c142184f0c",
+      "sha256": "99c5963907b623b86f20476a13b30a03caae4b3af619d03bca5981c142184f0c",
+      "size_bytes": 9196,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "a Black Lives",
+      "style": "BlackLives"
+    },
+    {
+      "id": "font-caviardreams",
+      "kind": "font",
+      "path": "fonts/font-caviardreams.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/CaviarDreams-Wr2O.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/CaviarDreams-Wr2O.ttf"
+      ],
+      "source_sha256": "e0e9896c72eaf72dec960bd405ec8d1cfff6629cb5309a44333d96fa2af3bcc5",
+      "sha256": "e0e9896c72eaf72dec960bd405ec8d1cfff6629cb5309a44333d96fa2af3bcc5",
+      "size_bytes": 59284,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Caviar Dreams",
+      "style": "Regular"
+    },
+    {
+      "id": "font-caviardreamsbold",
+      "kind": "font",
+      "path": "fonts/font-caviardreamsbold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/CaviarDreamsBold-a5og.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/CaviarDreamsBold-a5og.ttf"
+      ],
+      "source_sha256": "219e9c3192a6e4dbfc37cb8becacd26c5fb81b0fdafb1b5a7c8b5173d8b550b8",
+      "sha256": "219e9c3192a6e4dbfc37cb8becacd26c5fb81b0fdafb1b5a7c8b5173d8b550b8",
+      "size_bytes": 56392,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Caviar Dreams",
+      "style": "Bold"
+    },
+    {
+      "id": "font-caviardreamsbolditalic",
+      "kind": "font",
+      "path": "fonts/font-caviardreamsbolditalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/CaviarDreamsBoldItalic-EOL8.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/CaviarDreamsBoldItalic-EOL8.ttf"
+      ],
+      "source_sha256": "c660d9162ee2d1a184ab80511069a313db58d7a1d8499505b82342a49c9b7f85",
+      "sha256": "c660d9162ee2d1a184ab80511069a313db58d7a1d8499505b82342a49c9b7f85",
+      "size_bytes": 76604,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Caviar Dreams",
+      "style": "Bold Italic"
+    },
+    {
+      "id": "font-caviardreamsitalic",
+      "kind": "font",
+      "path": "fonts/font-caviardreamsitalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/CaviarDreamsItalic-Og1p.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/CaviarDreamsItalic-Og1p.ttf"
+      ],
+      "source_sha256": "3ce0522f84620202ee5b5c736b76b3687c07426e21c95c74419e8b2f31d93bff",
+      "sha256": "3ce0522f84620202ee5b5c736b76b3687c07426e21c95c74419e8b2f31d93bff",
+      "size_bytes": 73476,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Caviar Dreams",
+      "style": "Italic"
+    },
+    {
+      "id": "font-comicy",
+      "kind": "font",
+      "path": "fonts/font-comicy.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Comicy-x3VDR.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Comicy-x3VDR.ttf"
+      ],
+      "source_sha256": "6f4548306a5439d41bba4996b732621c34ecb2279be32bf0102494584e1ca516",
+      "sha256": "6f4548306a5439d41bba4996b732621c34ecb2279be32bf0102494584e1ca516",
+      "size_bytes": 40728,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Comicy",
+      "style": "Regular"
+    },
+    {
+      "id": "font-crew36",
+      "kind": "font",
+      "path": "fonts/font-crew36.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Crew36-24rw.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Crew36-24rw.ttf"
+      ],
+      "source_sha256": "2902691cd53ab986cd31785058597cd0b88132309fe38d5266c730868e0694b1",
+      "sha256": "2902691cd53ab986cd31785058597cd0b88132309fe38d5266c730868e0694b1",
+      "size_bytes": 36224,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "CREW 36",
+      "style": "Regular"
+    },
+    {
+      "id": "font-crew46",
+      "kind": "font",
+      "path": "fonts/font-crew46.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Crew46-vZ2D.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Crew46-vZ2D.ttf"
+      ],
+      "source_sha256": "1477854c113716d39a6c27bd28b42b35f69fac3e3b4d3cddb244662236b3b5bc",
+      "sha256": "1477854c113716d39a6c27bd28b42b35f69fac3e3b4d3cddb244662236b3b5bc",
+      "size_bytes": 26592,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Crew 46",
+      "style": "Regular"
+    },
+    {
+      "id": "font-cymo",
+      "kind": "font",
+      "path": "fonts/font-cymo.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Cymo-BpRw.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Cymo-BpRw.ttf"
+      ],
+      "source_sha256": "1db01d007b65cdb940587550bc32b0563892f43c267720408e76f9ca6c90bb7e",
+      "sha256": "1db01d007b65cdb940587550bc32b0563892f43c267720408e76f9ca6c90bb7e",
+      "size_bytes": 13104,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Cymo",
+      "style": "Regular"
+    },
+    {
+      "id": "font-dinovablack",
+      "kind": "font",
+      "path": "fonts/font-dinovablack.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/DinovaBlack-owq4.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/DinovaBlack-owq4.ttf"
+      ],
+      "source_sha256": "93e786d36412dfa2f140739735e597283b0b5a9e45b390b649706a5ac1efa7ae",
+      "sha256": "93e786d36412dfa2f140739735e597283b0b5a9e45b390b649706a5ac1efa7ae",
+      "size_bytes": 47980,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Dinova",
+      "style": "Black"
+    },
+    {
+      "id": "font-edition",
+      "kind": "font",
+      "path": "fonts/font-edition.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Edition-BxnV.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Edition-BxnV.ttf"
+      ],
+      "source_sha256": "c719b1bf6a0a6ceb89b75b76716501a65b213d6b795fa9da445bd7f1641c6981",
+      "sha256": "c719b1bf6a0a6ceb89b75b76716501a65b213d6b795fa9da445bd7f1641c6981",
+      "size_bytes": 27932,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Edition",
+      "style": "Regular"
+    },
+    {
+      "id": "font-forque",
+      "kind": "font",
+      "path": "fonts/font-forque.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Forque-M3An.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Forque-M3An.ttf"
+      ],
+      "source_sha256": "4b2191470bfc89e1ce96556bc1d6320e48750ae1a7badd0b8890e52eff5d861b",
+      "sha256": "4b2191470bfc89e1ce96556bc1d6320e48750ae1a7badd0b8890e52eff5d861b",
+      "size_bytes": 19136,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "FORQUE",
+      "style": "Regular"
+    },
+    {
+      "id": "font-gebody",
+      "kind": "font",
+      "path": "fonts/font-gebody.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/GeBody-x0zj.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/GeBody-x0zj.ttf"
+      ],
+      "source_sha256": "dd707d3112a39986430a427fb5bb871801af39e0b3c2171ae8d1b7be7c7996b3",
+      "sha256": "dd707d3112a39986430a427fb5bb871801af39e0b3c2171ae8d1b7be7c7996b3",
+      "size_bytes": 63944,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Ge Body",
+      "style": "Regular"
+    },
+    {
+      "id": "font-gila",
+      "kind": "font",
+      "path": "fonts/font-gila.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Gila-qZBPV.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Gila-qZBPV.ttf"
+      ],
+      "source_sha256": "a89eb9e9ade505b6d3568b2857556eec65044c161cb46fb11c0b98e2e9677d34",
+      "sha256": "a89eb9e9ade505b6d3568b2857556eec65044c161cb46fb11c0b98e2e9677d34",
+      "size_bytes": 45596,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Gila",
+      "style": "Regular"
+    },
+    {
+      "id": "font-gilabold",
+      "kind": "font",
+      "path": "fonts/font-gilabold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/GilaBold-DOG21.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/GilaBold-DOG21.ttf"
+      ],
+      "source_sha256": "418893663d6d1b80a0d8771424f789f8bc0bfd86971771eae1888824e4dc8926",
+      "sha256": "418893663d6d1b80a0d8771424f789f8bc0bfd86971771eae1888824e4dc8926",
+      "size_bytes": 51492,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Gila",
+      "style": "Bold"
+    },
+    {
+      "id": "font-gorlockbold",
+      "kind": "font",
+      "path": "fonts/font-gorlockbold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/GorlockBold-KdOX.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/GorlockBold-KdOX.ttf"
+      ],
+      "source_sha256": "49cdc76d6640d853ae024c1d65d82e59224a445b5c4ced133a889656c00895be",
+      "sha256": "49cdc76d6640d853ae024c1d65d82e59224a445b5c4ced133a889656c00895be",
+      "size_bytes": 80276,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Gorlock",
+      "style": " Bold"
+    },
+    {
+      "id": "font-headlinenews",
+      "kind": "font",
+      "path": "fonts/font-headlinenews.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Headlinenews-jL7v.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Headlinenews-jL7v.ttf"
+      ],
+      "source_sha256": "3b093111a89e2079ca7cdd8b173d1ac7c345c0854c7af097c22fbeebfd75e7ca",
+      "sha256": "3b093111a89e2079ca7cdd8b173d1ac7c345c0854c7af097c22fbeebfd75e7ca",
+      "size_bytes": 20140,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "HeadlineNEWS",
+      "style": "Regular"
+    },
+    {
+      "id": "font-hussarbd",
+      "kind": "font",
+      "path": "fonts/font-hussarbd.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/HussarBd-GwMa.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/HussarBd-GwMa.ttf"
+      ],
+      "source_sha256": "40b58388a5ea92a8d4d7b3734cac59f0a12b49a00cf27607754f6f86dbb94de7",
+      "sha256": "40b58388a5ea92a8d4d7b3734cac59f0a12b49a00cf27607754f6f86dbb94de7",
+      "size_bytes": 43096,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Hussar",
+      "style": "Bold"
+    },
+    {
+      "id": "font-hussarbdobl",
+      "kind": "font",
+      "path": "fonts/font-hussarbdobl.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/HussarBdobl-jnqv.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/HussarBdobl-jnqv.ttf"
+      ],
+      "source_sha256": "cd63b130045b168550d3ca28fa3c82a79af8997f8014262a00b97c9d44f27e66",
+      "sha256": "cd63b130045b168550d3ca28fa3c82a79af8997f8014262a00b97c9d44f27e66",
+      "size_bytes": 46248,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Hussar",
+      "style": "Bold"
+    },
+    {
+      "id": "font-jayabaru",
+      "kind": "font",
+      "path": "fonts/font-jayabaru.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/JayaBaru-d9del.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/JayaBaru-d9del.ttf"
+      ],
+      "source_sha256": "889ece2e419c3cb4370d632336d8993f6112d43abbef1084f36d4cc0c7e79c4e",
+      "sha256": "889ece2e419c3cb4370d632336d8993f6112d43abbef1084f36d4cc0c7e79c4e",
+      "size_bytes": 28504,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Jaya Baru",
+      "style": "Regular"
+    },
+    {
+      "id": "font-juliettbold",
+      "kind": "font",
+      "path": "fonts/font-juliettbold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/JuliettBold-4BaBl.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/JuliettBold-4BaBl.ttf"
+      ],
+      "source_sha256": "bc06ab4b4dab3e237c0be30f011d6547599a44feca7eee36878aafe987dae63f",
+      "sha256": "bc06ab4b4dab3e237c0be30f011d6547599a44feca7eee36878aafe987dae63f",
+      "size_bytes": 47656,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Juliett",
+      "style": "Bold"
+    },
+    {
+      "id": "font-juliettbolditalic",
+      "kind": "font",
+      "path": "fonts/font-juliettbolditalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/JuliettBoldItalic-0W4WP.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/JuliettBoldItalic-0W4WP.ttf"
+      ],
+      "source_sha256": "ebe03740e16d993e6e52dd8a131e495af3a54c1fb92a68dc47f7d077224de8cb",
+      "sha256": "ebe03740e16d993e6e52dd8a131e495af3a54c1fb92a68dc47f7d077224de8cb",
+      "size_bytes": 51600,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Juliett",
+      "style": "Bold Italic"
+    },
+    {
+      "id": "font-juliettitalic",
+      "kind": "font",
+      "path": "fonts/font-juliettitalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/JuliettItalic-eZDZl.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/JuliettItalic-eZDZl.ttf"
+      ],
+      "source_sha256": "e06461369fb8dac96061573a490376031553d567b34ab244a892e694f9b9c5d2",
+      "sha256": "e06461369fb8dac96061573a490376031553d567b34ab244a892e694f9b9c5d2",
+      "size_bytes": 52080,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Juliett",
+      "style": "Italic"
+    },
+    {
+      "id": "font-juliettregular",
+      "kind": "font",
+      "path": "fonts/font-juliettregular.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/JuliettRegular-WyXyG.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/JuliettRegular-WyXyG.ttf"
+      ],
+      "source_sha256": "8c99d3386f3811afc9ab6689c7a3c34aea4d425659a624665b538ec0f4892ee3",
+      "sha256": "8c99d3386f3811afc9ab6689c7a3c34aea4d425659a624665b538ec0f4892ee3",
+      "size_bytes": 48564,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Juliett",
+      "style": "Regular"
+    },
+    {
+      "id": "font-jumbo",
+      "kind": "font",
+      "path": "fonts/font-jumbo.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Jumbo-yYwV.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Jumbo-yYwV.ttf"
+      ],
+      "source_sha256": "672c6c0b1183b53a859fd29174546c652c1147fc5b0eee9110d609b498679476",
+      "sha256": "672c6c0b1183b53a859fd29174546c652c1147fc5b0eee9110d609b498679476",
+      "size_bytes": 43072,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Jumbo",
+      "style": "Regular"
+    },
+    {
+      "id": "font-jumboitalic",
+      "kind": "font",
+      "path": "fonts/font-jumboitalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/JumboItalic-9MY2.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/JumboItalic-9MY2.ttf"
+      ],
+      "source_sha256": "cf85fb269742e0ce190aaa4c3463450d287ec350294105032e5b9c7a76ffdd88",
+      "sha256": "cf85fb269742e0ce190aaa4c3463450d287ec350294105032e5b9c7a76ffdd88",
+      "size_bytes": 52116,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Jumbo",
+      "style": "Italic"
+    },
+    {
+      "id": "font-jumbooutline",
+      "kind": "font",
+      "path": "fonts/font-jumbooutline.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/JumboOutline-lxgw.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/JumboOutline-lxgw.ttf"
+      ],
+      "source_sha256": "faff716fa3188851ebdb351657e6baa706fae4d8c2966b39f6426fdb932bc641",
+      "sha256": "faff716fa3188851ebdb351657e6baa706fae4d8c2966b39f6426fdb932bc641",
+      "size_bytes": 65900,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Jumbo Outline",
+      "style": "Regular"
+    },
+    {
+      "id": "font-jupiteroidbold",
+      "kind": "font",
+      "path": "fonts/font-jupiteroidbold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/JupiteroidBold-9YgLj.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/JupiteroidBold-9YgLj.ttf"
+      ],
+      "source_sha256": "a00747f28173bd0dd4223f54fa49d219a9023775dc7a7be8bf3517b438f0e06f",
+      "sha256": "a00747f28173bd0dd4223f54fa49d219a9023775dc7a7be8bf3517b438f0e06f",
+      "size_bytes": 78004,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Jupiteroid",
+      "style": "Bold"
+    },
+    {
+      "id": "font-jupiteroidbolditalic",
+      "kind": "font",
+      "path": "fonts/font-jupiteroidbolditalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/JupiteroidBoldItalic-ywevd.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/JupiteroidBoldItalic-ywevd.ttf"
+      ],
+      "source_sha256": "06315907c536e421f2e9e54bbee6aedae3a5e4d746cbf0843fba43cdac3b80f1",
+      "sha256": "06315907c536e421f2e9e54bbee6aedae3a5e4d746cbf0843fba43cdac3b80f1",
+      "size_bytes": 86164,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Jupiteroid",
+      "style": "Bold Italic"
+    },
+    {
+      "id": "font-jupiteroiditalic",
+      "kind": "font",
+      "path": "fonts/font-jupiteroiditalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/JupiteroidItalic-lg26D.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/JupiteroidItalic-lg26D.ttf"
+      ],
+      "source_sha256": "251af846da7bc804167c98d65a6aadd9925e4b20362886547b4b446e0d1144bd",
+      "sha256": "251af846da7bc804167c98d65a6aadd9925e4b20362886547b4b446e0d1144bd",
+      "size_bytes": 88012,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Jupiteroid",
+      "style": "Italic"
+    },
+    {
+      "id": "font-jupiteroidlight",
+      "kind": "font",
+      "path": "fonts/font-jupiteroidlight.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/JupiteroidLight-nRwlV.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/JupiteroidLight-nRwlV.ttf"
+      ],
+      "source_sha256": "12c1121587582e5cc552205e3e7206437d0240e3ecb0a6f5e2a28608777c396d",
+      "sha256": "12c1121587582e5cc552205e3e7206437d0240e3ecb0a6f5e2a28608777c396d",
+      "size_bytes": 79304,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Jupiteroid",
+      "style": "Light"
+    },
+    {
+      "id": "font-jupiteroidlightitalic",
+      "kind": "font",
+      "path": "fonts/font-jupiteroidlightitalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/JupiteroidLightItalic-1GvK0.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/JupiteroidLightItalic-1GvK0.ttf"
+      ],
+      "source_sha256": "40fd6462ab29a9d6130d27acad99e0df31602243881024d5f4527d217455d46b",
+      "sha256": "40fd6462ab29a9d6130d27acad99e0df31602243881024d5f4527d217455d46b",
+      "size_bytes": 87856,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Jupiteroid",
+      "style": "Light Italic"
+    },
+    {
+      "id": "font-jupiteroidregular",
+      "kind": "font",
+      "path": "fonts/font-jupiteroidregular.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/JupiteroidRegular-Rpj6V.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/JupiteroidRegular-Rpj6V.ttf"
+      ],
+      "source_sha256": "e7be5aa0609d631200b116148df21b2339d0d22ad75380a19cbdc1887b3f8fda",
+      "sha256": "e7be5aa0609d631200b116148df21b2339d0d22ad75380a19cbdc1887b3f8fda",
+      "size_bytes": 79872,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Jupiteroid",
+      "style": "Regular"
+    },
+    {
+      "id": "font-kamishirasawasans",
+      "kind": "font",
+      "path": "fonts/font-kamishirasawasans.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/KamishirasawaSans-xWJK.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/KamishirasawaSans-xWJK.ttf"
+      ],
+      "source_sha256": "8b8cebb0244945a21554813fb0ccb81a091a53d4e4f8377c9a0ce3f4e42c448f",
+      "sha256": "8b8cebb0244945a21554813fb0ccb81a091a53d4e4f8377c9a0ce3f4e42c448f",
+      "size_bytes": 20756,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Kamishirasawa Sans",
+      "style": "Regular"
+    },
+    {
+      "id": "font-lanehumouresque",
+      "kind": "font",
+      "path": "fonts/font-lanehumouresque.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/LaneHumouresque-L8Zy.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/LaneHumouresque-L8Zy.ttf"
+      ],
+      "source_sha256": "0db6327ece865853c279369a0554c78358503211245d7ff35f8f00bb9eab4fdd",
+      "sha256": "0db6327ece865853c279369a0554c78358503211245d7ff35f8f00bb9eab4fdd",
+      "size_bytes": 46728,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Lane Humouresque",
+      "style": "Regular"
+    },
+    {
+      "id": "font-larkesansbold",
+      "kind": "font",
+      "path": "fonts/font-larkesansbold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/LarkeSansBold-K807.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/LarkeSansBold-K807.ttf"
+      ],
+      "source_sha256": "df351547d3bdd1aef530e270ed8a57c116e4f5e83f3f630e4bab67298c712105",
+      "sha256": "df351547d3bdd1aef530e270ed8a57c116e4f5e83f3f630e4bab67298c712105",
+      "size_bytes": 12352,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Larke Sans Bold",
+      "style": "Regular"
+    },
+    {
+      "id": "font-larkesanslight",
+      "kind": "font",
+      "path": "fonts/font-larkesanslight.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/LarkeSansLight-aDp5.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/LarkeSansLight-aDp5.ttf"
+      ],
+      "source_sha256": "d90474fddc58fb4b77e7c46b1dd26f16ffdc1387eb7aa1ba37a876fb78cf8d19",
+      "sha256": "d90474fddc58fb4b77e7c46b1dd26f16ffdc1387eb7aa1ba37a876fb78cf8d19",
+      "size_bytes": 21076,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Larke",
+      "style": "Regular"
+    },
+    {
+      "id": "font-luckiestguy",
+      "kind": "font",
+      "path": "fonts/font-luckiestguy.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/LuckiestGuy-8jyD.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/LuckiestGuy-8jyD.ttf"
+      ],
+      "source_sha256": "7753c26a6497377c3c41de662581d2093ea0411c09fa3960fc410278758d3318",
+      "sha256": "7753c26a6497377c3c41de662581d2093ea0411c09fa3960fc410278758d3318",
+      "size_bytes": 73728,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Luckiest Guy",
+      "style": "Regular"
+    },
+    {
+      "id": "font-nevisbold",
+      "kind": "font",
+      "path": "fonts/font-nevisbold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/NevisBold-KGwl.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/NevisBold-KGwl.ttf"
+      ],
+      "source_sha256": "69d5a15d0f9f1b2feda878c37ac4402ba402dc66bb2932451e0e374262c296ff",
+      "sha256": "69d5a15d0f9f1b2feda878c37ac4402ba402dc66bb2932451e0e374262c296ff",
+      "size_bytes": 12228,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Nevis",
+      "style": "Bold"
+    },
+    {
+      "id": "font-newfontregular",
+      "kind": "font",
+      "path": "fonts/font-newfontregular.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/NewfontRegular-M50Y.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/NewfontRegular-M50Y.ttf"
+      ],
+      "source_sha256": "442c020cbae6ae978a0cdcc84ba00b01119bed41df9291c4cafcf1dd0dc89cf1",
+      "sha256": "442c020cbae6ae978a0cdcc84ba00b01119bed41df9291c4cafcf1dd0dc89cf1",
+      "size_bytes": 239992,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "new Font",
+      "style": "Regular"
+    },
+    {
+      "id": "font-newtown",
+      "kind": "font",
+      "path": "fonts/font-newtown.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Newtown-8e6M.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Newtown-8e6M.ttf"
+      ],
+      "source_sha256": "376d82c5b660c059c182d848d0a96da9dbe7277d7c8820f6e9a2c99b1a256c65",
+      "sha256": "376d82c5b660c059c182d848d0a96da9dbe7277d7c8820f6e9a2c99b1a256c65",
+      "size_bytes": 52768,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Newtown",
+      "style": "Regular"
+    },
+    {
+      "id": "font-newtownbold",
+      "kind": "font",
+      "path": "fonts/font-newtownbold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/NewtownBold-MpGp.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/NewtownBold-MpGp.ttf"
+      ],
+      "source_sha256": "b31a2a7a1b1a356ec51ac658a7dd2d2e02196e19e685434d32360452dffa3c5b",
+      "sha256": "b31a2a7a1b1a356ec51ac658a7dd2d2e02196e19e685434d32360452dffa3c5b",
+      "size_bytes": 55172,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Newtown",
+      "style": "Bold"
+    },
+    {
+      "id": "font-newtownbolditalic",
+      "kind": "font",
+      "path": "fonts/font-newtownbolditalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/NewtownBoldItalic-YX0q.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/NewtownBoldItalic-YX0q.ttf"
+      ],
+      "source_sha256": "e12a0b6fd1658d997a80b68f1b340d1ca15c62756cab4cf7f6b4e9cb2c8bc30d",
+      "sha256": "e12a0b6fd1658d997a80b68f1b340d1ca15c62756cab4cf7f6b4e9cb2c8bc30d",
+      "size_bytes": 54820,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Newtown",
+      "style": "BoldItalic"
+    },
+    {
+      "id": "font-newtownitalic",
+      "kind": "font",
+      "path": "fonts/font-newtownitalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/NewtownItalic-r3Ax.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/NewtownItalic-r3Ax.ttf"
+      ],
+      "source_sha256": "b508255d5134a1c28246b2a661f1ca5089767e6e4ab29714f1ec2464185acebc",
+      "sha256": "b508255d5134a1c28246b2a661f1ca5089767e6e4ab29714f1ec2464185acebc",
+      "size_bytes": 54532,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Newtown",
+      "style": " Italic"
+    },
+    {
+      "id": "font-nothingupmypleasure",
+      "kind": "font",
+      "path": "fonts/font-nothingupmypleasure.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/NothingUpMyPleasure-dPaV.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/NothingUpMyPleasure-dPaV.ttf"
+      ],
+      "source_sha256": "010d55ef1b95fe5e7429eddb43cbf5f90d8e90002af647c10dd20053f0f881f0",
+      "sha256": "010d55ef1b95fe5e7429eddb43cbf5f90d8e90002af647c10dd20053f0f881f0",
+      "size_bytes": 18484,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Nothing Up My Pleasure",
+      "style": "Demibold"
+    },
+    {
+      "id": "font-plz",
+      "kind": "font",
+      "path": "fonts/font-plz.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Plz-nZ9R.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Plz-nZ9R.ttf"
+      ],
+      "source_sha256": "a7ff53327d395b403d44ddc1955dbdb272de31349b4a5546e4cca8b4225da4e8",
+      "sha256": "a7ff53327d395b403d44ddc1955dbdb272de31349b4a5546e4cca8b4225da4e8",
+      "size_bytes": 59436,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "PLZ",
+      "style": "Regular"
+    },
+    {
+      "id": "font-printbold",
+      "kind": "font",
+      "path": "fonts/font-printbold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/PrintBold-J5o.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/PrintBold-J5o.ttf"
+      ],
+      "source_sha256": "deaa75437a3c3c934c57391a101f7a1b7107ff45210f185c10a85e80ac360045",
+      "sha256": "deaa75437a3c3c934c57391a101f7a1b7107ff45210f185c10a85e80ac360045",
+      "size_bytes": 107592,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Print Bold",
+      "style": "Regular"
+    },
+    {
+      "id": "font-printclearly",
+      "kind": "font",
+      "path": "fonts/font-printclearly.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/PrintClearly-GGP.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/PrintClearly-GGP.ttf"
+      ],
+      "source_sha256": "5b87516fa826b99cf70dff5642e031b1a06a2b823ba4355c3269cc984c120faa",
+      "sha256": "5b87516fa826b99cf70dff5642e031b1a06a2b823ba4355c3269cc984c120faa",
+      "size_bytes": 119856,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Print Clearly",
+      "style": "Regular"
+    },
+    {
+      "id": "font-printdashed",
+      "kind": "font",
+      "path": "fonts/font-printdashed.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/PrintDashed-jpO.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/PrintDashed-jpO.ttf"
+      ],
+      "source_sha256": "66976807ee542963b58c754a6e5c24cbe899509f1f0c0b6a81ed9e092daf585e",
+      "sha256": "66976807ee542963b58c754a6e5c24cbe899509f1f0c0b6a81ed9e092daf585e",
+      "size_bytes": 153096,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Print Dashed",
+      "style": "Regular"
+    },
+    {
+      "id": "font-raleway",
+      "kind": "font",
+      "path": "fonts/font-raleway.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Raleway-BVpl.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Raleway-BVpl.ttf"
+      ],
+      "source_sha256": "20e4ae409ffbe8bfd2af14d7f717398408ae8b481005beccb83d62ef4052b681",
+      "sha256": "20e4ae409ffbe8bfd2af14d7f717398408ae8b481005beccb83d62ef4052b681",
+      "size_bytes": 178520,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "Regular"
+    },
+    {
+      "id": "font-ralewayblack",
+      "kind": "font",
+      "path": "fonts/font-ralewayblack.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayBlack-8VzB.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayBlack-8VzB.ttf"
+      ],
+      "source_sha256": "5d2aec83bf60483dc15a92e393a12be3f19245e82fa913c3a55df4dd810c405c",
+      "sha256": "5d2aec83bf60483dc15a92e393a12be3f19245e82fa913c3a55df4dd810c405c",
+      "size_bytes": 180592,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "Black"
+    },
+    {
+      "id": "font-ralewayblackitalic",
+      "kind": "font",
+      "path": "fonts/font-ralewayblackitalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayBlackItalic-Yxg8.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayBlackItalic-Yxg8.ttf"
+      ],
+      "source_sha256": "e0f379b4e2f8d735fa6b189a1d095c17a11e5ab9fd755c87fc6bb64f3779b801",
+      "sha256": "e0f379b4e2f8d735fa6b189a1d095c17a11e5ab9fd755c87fc6bb64f3779b801",
+      "size_bytes": 148368,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "Black Italic"
+    },
+    {
+      "id": "font-ralewaybold",
+      "kind": "font",
+      "path": "fonts/font-ralewaybold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayBold-rXY9.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayBold-rXY9.ttf"
+      ],
+      "source_sha256": "ca9de8b3be7ccd4b80774a9c7dd56a98c49c276771c5957729b5958d1d579112",
+      "sha256": "ca9de8b3be7ccd4b80774a9c7dd56a98c49c276771c5957729b5958d1d579112",
+      "size_bytes": 179244,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "Bold"
+    },
+    {
+      "id": "font-ralewaybolditalic",
+      "kind": "font",
+      "path": "fonts/font-ralewaybolditalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayBoldItalic-Mxyx.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayBoldItalic-Mxyx.ttf"
+      ],
+      "source_sha256": "647fb029a65c0cd0b5a64a1d178ee4e118731e963cb1ef62cf24427b8b251c2a",
+      "sha256": "647fb029a65c0cd0b5a64a1d178ee4e118731e963cb1ef62cf24427b8b251c2a",
+      "size_bytes": 148184,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "Bold Italic"
+    },
+    {
+      "id": "font-ralewayextrabold",
+      "kind": "font",
+      "path": "fonts/font-ralewayextrabold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayExtrabold-KqyD.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayExtrabold-KqyD.ttf"
+      ],
+      "source_sha256": "a89c06c1793eb0b173c2101744cf53ea66f8b24b360f5aef7649f6f2b7120e9e",
+      "sha256": "a89c06c1793eb0b173c2101744cf53ea66f8b24b360f5aef7649f6f2b7120e9e",
+      "size_bytes": 178128,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "ExtraBold"
+    },
+    {
+      "id": "font-ralewayextrabolditalic",
+      "kind": "font",
+      "path": "fonts/font-ralewayextrabolditalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayExtraboldItalic-2Vrw.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayExtraboldItalic-2Vrw.ttf"
+      ],
+      "source_sha256": "43ee1a9aabfef25012cdfd38d683760f7e9c9e5d90adfb02125b4e1b602c7e6c",
+      "sha256": "43ee1a9aabfef25012cdfd38d683760f7e9c9e5d90adfb02125b4e1b602c7e6c",
+      "size_bytes": 148100,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "ExtraBold Italic"
+    },
+    {
+      "id": "font-ralewayextralight",
+      "kind": "font",
+      "path": "fonts/font-ralewayextralight.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayExtralight-v02D.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayExtralight-v02D.ttf"
+      ],
+      "source_sha256": "2620b63bff6f16fb1fa5e28209777cfdfc51a0c8aa1d54ea24a590541e2fd54f",
+      "sha256": "2620b63bff6f16fb1fa5e28209777cfdfc51a0c8aa1d54ea24a590541e2fd54f",
+      "size_bytes": 176344,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "ExtraLight"
+    },
+    {
+      "id": "font-ralewayextralightitalic",
+      "kind": "font",
+      "path": "fonts/font-ralewayextralightitalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayExtralightItalic-w9vn.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayExtralightItalic-w9vn.ttf"
+      ],
+      "source_sha256": "02e952d32fc8fe96cddd4c3350d4a809f151e105de14d935974c9a19f3b6bac5",
+      "sha256": "02e952d32fc8fe96cddd4c3350d4a809f151e105de14d935974c9a19f3b6bac5",
+      "size_bytes": 142192,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "ExtraLight Italic"
+    },
+    {
+      "id": "font-ralewayheavy",
+      "kind": "font",
+      "path": "fonts/font-ralewayheavy.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayHeavy-JBZn.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayHeavy-JBZn.ttf"
+      ],
+      "source_sha256": "771a5ddb734f5483bb869d3afa41983dbdf3334e5e4d76d141fbc9f4864cd1d9",
+      "sha256": "771a5ddb734f5483bb869d3afa41983dbdf3334e5e4d76d141fbc9f4864cd1d9",
+      "size_bytes": 129520,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "Heavy"
+    },
+    {
+      "id": "font-ralewayitalic",
+      "kind": "font",
+      "path": "fonts/font-ralewayitalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayItalic-7Gwl.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayItalic-7Gwl.ttf"
+      ],
+      "source_sha256": "f9c5e089b4bb57662171cc7120e1dcae8d66432b4447dd7a7babb0c5e06aa93e",
+      "sha256": "f9c5e089b4bb57662171cc7120e1dcae8d66432b4447dd7a7babb0c5e06aa93e",
+      "size_bytes": 145920,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "Italic"
+    },
+    {
+      "id": "font-ralewaylight",
+      "kind": "font",
+      "path": "fonts/font-ralewaylight.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayLight.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayLight.ttf"
+      ],
+      "source_sha256": "b3d8986142d28fd27c5158b5d24b072bbed301b1763fe0bfe3076a631e8ea0ca",
+      "sha256": "b3d8986142d28fd27c5158b5d24b072bbed301b1763fe0bfe3076a631e8ea0ca",
+      "size_bytes": 182376,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "Light"
+    },
+    {
+      "id": "font-ralewaylightitalic",
+      "kind": "font",
+      "path": "fonts/font-ralewaylightitalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayLightItalic-dBo6.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayLightItalic-dBo6.ttf"
+      ],
+      "source_sha256": "c767a43c0012cdcb76e32f2f3b5005e054ba60fcf52653f7c456f0044e14f1d3",
+      "sha256": "c767a43c0012cdcb76e32f2f3b5005e054ba60fcf52653f7c456f0044e14f1d3",
+      "size_bytes": 148368,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "Light Italic"
+    },
+    {
+      "id": "font-ralewaymedium",
+      "kind": "font",
+      "path": "fonts/font-ralewaymedium.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayMedium-Pxyg.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayMedium-Pxyg.ttf"
+      ],
+      "source_sha256": "3d8a045b2c853ee51e5d734d3b53eacf3f5f5290d6b5b862134af53b29dd6818",
+      "sha256": "3d8a045b2c853ee51e5d734d3b53eacf3f5f5290d6b5b862134af53b29dd6818",
+      "size_bytes": 179444,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "Medium"
+    },
+    {
+      "id": "font-ralewaymediumitalic",
+      "kind": "font",
+      "path": "fonts/font-ralewaymediumitalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayMediumItalic-Lxyg.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayMediumItalic-Lxyg.ttf"
+      ],
+      "source_sha256": "f7ac99eee53833254c89097c36ec68c0de390377cd31b4c1c082ec3b0132862e",
+      "sha256": "f7ac99eee53833254c89097c36ec68c0de390377cd31b4c1c082ec3b0132862e",
+      "size_bytes": 147568,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "Medium Italic"
+    },
+    {
+      "id": "font-ralewaysemibold",
+      "kind": "font",
+      "path": "fonts/font-ralewaysemibold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewaySemibold-Xzyo.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewaySemibold-Xzyo.ttf"
+      ],
+      "source_sha256": "b7680f30199f65ce3b2620713f7cb27a175560ea7402e0b4cba01c5d54508a17",
+      "sha256": "b7680f30199f65ce3b2620713f7cb27a175560ea7402e0b4cba01c5d54508a17",
+      "size_bytes": 180492,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "SemiBold"
+    },
+    {
+      "id": "font-ralewaysemibolditalic",
+      "kind": "font",
+      "path": "fonts/font-ralewaysemibolditalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewaySemiboldItalic-grAY.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewaySemiboldItalic-grAY.ttf"
+      ],
+      "source_sha256": "b8d486395fa65b66cb63321cb4a277d51035fe4d0bd9b49edf8322ea9d55c42c",
+      "sha256": "b8d486395fa65b66cb63321cb4a277d51035fe4d0bd9b49edf8322ea9d55c42c",
+      "size_bytes": 146584,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "SemiBold Italic"
+    },
+    {
+      "id": "font-ralewaythin-076bb7",
+      "kind": "font",
+      "path": "fonts/font-ralewaythin-076bb7.otf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayThin-nqy4.otf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayThin-nqy4.otf"
+      ],
+      "source_sha256": "076bb7eff51a52da92f1c0dec55bede1976c1beeb7e4878c587f4cbe15dbc984",
+      "sha256": "076bb7eff51a52da92f1c0dec55bede1976c1beeb7e4878c587f4cbe15dbc984",
+      "size_bytes": 23944,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "Thin"
+    },
+    {
+      "id": "font-ralewaythin-59ee38",
+      "kind": "font",
+      "path": "fonts/font-ralewaythin-59ee38.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayThin-odRV.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayThin-odRV.ttf"
+      ],
+      "source_sha256": "59ee38a0d6f119171f896098603246f2bfc5780d75d23c3298b66a03b45d32db",
+      "sha256": "59ee38a0d6f119171f896098603246f2bfc5780d75d23c3298b66a03b45d32db",
+      "size_bytes": 177572,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "Thin"
+    },
+    {
+      "id": "font-ralewaythinitalic",
+      "kind": "font",
+      "path": "fonts/font-ralewaythinitalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RalewayThinItalic-4VK9.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RalewayThinItalic-4VK9.ttf"
+      ],
+      "source_sha256": "961a831acb582dbc3ed7d79dc991118d60238c8683c50584e126a293a881264f",
+      "sha256": "961a831acb582dbc3ed7d79dc991118d60238c8683c50584e126a293a881264f",
+      "size_bytes": 141884,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Raleway",
+      "style": "Thin Italic"
+    },
+    {
+      "id": "font-rawengulksans",
+      "kind": "font",
+      "path": "fonts/font-rawengulksans.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Rawengulksans-MMOe.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Rawengulksans-MMOe.ttf"
+      ],
+      "source_sha256": "91ee1a2d0108ae1669194a87b1f30b16d1ba083205c2472608bfa4e6b699bea2",
+      "sha256": "91ee1a2d0108ae1669194a87b1f30b16d1ba083205c2472608bfa4e6b699bea2",
+      "size_bytes": 284368,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "RawengulkSans",
+      "style": "Regular"
+    },
+    {
+      "id": "font-resselle",
+      "kind": "font",
+      "path": "fonts/font-resselle.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Resselle-ZVLB.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Resselle-ZVLB.ttf"
+      ],
+      "source_sha256": "957e0cc07de2bb89c9422da2cfb65a9bd1396f9a67b2233b72efbe1741e24dcf",
+      "sha256": "957e0cc07de2bb89c9422da2cfb65a9bd1396f9a67b2233b72efbe1741e24dcf",
+      "size_bytes": 38544,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Resselle",
+      "style": "Regular"
+    },
+    {
+      "id": "font-rezazulmisans",
+      "kind": "font",
+      "path": "fonts/font-rezazulmisans.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/RezaZulmiSans-oYDV.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/RezaZulmiSans-oYDV.ttf"
+      ],
+      "source_sha256": "ca5a1723015625a46198819143adb8955812ea822fca54d199a55e5ae0320f47",
+      "sha256": "ca5a1723015625a46198819143adb8955812ea822fca54d199a55e5ae0320f47",
+      "size_bytes": 139296,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Reza Zulmi Alfaizi Sans",
+      "style": "Sans"
+    },
+    {
+      "id": "font-spicyshrimp",
+      "kind": "font",
+      "path": "fonts/font-spicyshrimp.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/SpicyShrimp-w17Rw.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/SpicyShrimp-w17Rw.ttf"
+      ],
+      "source_sha256": "5600691f0749c2dacf280bb6bd8c43b46aded06e5093d41c573093ff2ce3a6a1",
+      "sha256": "5600691f0749c2dacf280bb6bd8c43b46aded06e5093d41c573093ff2ce3a6a1",
+      "size_bytes": 63252,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Spicy Shrimp",
+      "style": "Regular"
+    },
+    {
+      "id": "font-supercomic",
+      "kind": "font",
+      "path": "fonts/font-supercomic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/SuperComic-qZg62.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/SuperComic-qZg62.ttf"
+      ],
+      "source_sha256": "ee04ee74aeae768c78432479a8d42eb7eb807626b07ec4871976094489a1aedf",
+      "sha256": "ee04ee74aeae768c78432479a8d42eb7eb807626b07ec4871976094489a1aedf",
+      "size_bytes": 47392,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Super Comic",
+      "style": "Regular"
+    },
+    {
+      "id": "font-tibet-3d3068",
+      "kind": "font",
+      "path": "fonts/font-tibet-3d3068.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Tibet-RzLE.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Tibet-RzLE.ttf"
+      ],
+      "source_sha256": "3d30680a2813f1cc2bdd8c7cc751b5cff8385a1517ee7a79b16ff48037ba2e60",
+      "sha256": "3d30680a2813f1cc2bdd8c7cc751b5cff8385a1517ee7a79b16ff48037ba2e60",
+      "size_bytes": 39496,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Tibet",
+      "style": "Regular"
+    },
+    {
+      "id": "font-tibet-cec605",
+      "kind": "font",
+      "path": "fonts/font-tibet-cec605.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Tibet-rRl9.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Tibet-rRl9.ttf"
+      ],
+      "source_sha256": "cec605e72ffd2502fc405200937f7187ad6c5f0e518153f5ec8bea157c0ac38b",
+      "sha256": "cec605e72ffd2502fc405200937f7187ad6c5f0e518153f5ec8bea157c0ac38b",
+      "size_bytes": 39496,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Tibet",
+      "style": "Regular"
+    },
+    {
+      "id": "font-timeburner",
+      "kind": "font",
+      "path": "fonts/font-timeburner.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Timeburner-xJB8.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Timeburner-xJB8.ttf"
+      ],
+      "source_sha256": "1c227248b0194797a6f897d86f6cde9664793b33b51002826dac3c967a21ef23",
+      "sha256": "1c227248b0194797a6f897d86f6cde9664793b33b51002826dac3c967a21ef23",
+      "size_bytes": 62784,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "burn",
+        "font"
+      ],
+      "family": "TimeBurner",
+      "style": "Regular"
+    },
+    {
+      "id": "font-timeburnerbold",
+      "kind": "font",
+      "path": "fonts/font-timeburnerbold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/TimeburnerBold-peGR.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/TimeburnerBold-peGR.ttf"
+      ],
+      "source_sha256": "99bbabffb33123ec7976075f40388df7f5644a872cba804916b135d0157fb288",
+      "sha256": "99bbabffb33123ec7976075f40388df7f5644a872cba804916b135d0157fb288",
+      "size_bytes": 62080,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "burn",
+        "font"
+      ],
+      "family": "TimeBurner",
+      "style": "Bold"
+    },
+    {
+      "id": "font-uptown",
+      "kind": "font",
+      "path": "fonts/font-uptown.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Uptown-KVrZ.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Uptown-KVrZ.ttf"
+      ],
+      "source_sha256": "5eb4bc0a8eef41da3d2aecc7cda84a20b1794030b106784da85ea95b684ef8fe",
+      "sha256": "5eb4bc0a8eef41da3d2aecc7cda84a20b1794030b106784da85ea95b684ef8fe",
+      "size_bytes": 57448,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Uptown",
+      "style": "Regular"
+    },
+    {
+      "id": "font-vanillaextract",
+      "kind": "font",
+      "path": "fonts/font-vanillaextract.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Vanillaextract-1GZ84.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Vanillaextract-1GZ84.ttf"
+      ],
+      "source_sha256": "dc8cdd479e65b9638ef4d04a9aae23f156928046d3e488bcba4b698d7e9b0dc6",
+      "sha256": "dc8cdd479e65b9638ef4d04a9aae23f156928046d3e488bcba4b698d7e9b0dc6",
+      "size_bytes": 42008,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Vanilla Extract",
+      "style": "Regular"
+    },
+    {
+      "id": "font-vanillaextractital",
+      "kind": "font",
+      "path": "fonts/font-vanillaextractital.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Vanillaextractital-Rpdel.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Vanillaextractital-Rpdel.ttf"
+      ],
+      "source_sha256": "e29364d0a38232486ad9731427d811417aeb25ccec927449458cc363ee1bcdd4",
+      "sha256": "e29364d0a38232486ad9731427d811417aeb25ccec927449458cc363ee1bcdd4",
+      "size_bytes": 43900,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Vanilla Extract",
+      "style": "Regular"
+    },
+    {
+      "id": "font-vibragraphicregular",
+      "kind": "font",
+      "path": "fonts/font-vibragraphicregular.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/VibraGraphicRegular-JlqM.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/VibraGraphicRegular-JlqM.ttf"
+      ],
+      "source_sha256": "dd789c0dba377dbac05d5b85da8687180518b5abe64be146a171c444350b1893",
+      "sha256": "dd789c0dba377dbac05d5b85da8687180518b5abe64be146a171c444350b1893",
+      "size_bytes": 51004,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "VIBRA GRAPHIC",
+      "style": "Regular"
+    },
+    {
+      "id": "font-vibraregular",
+      "kind": "font",
+      "path": "fonts/font-vibraregular.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/VibraRegular-GWpg.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/VibraRegular-GWpg.ttf"
+      ],
+      "source_sha256": "62a94b565f86e5c534fc7d2065838f80f090a203cf965d5d7b7396317df4b8be",
+      "sha256": "62a94b565f86e5c534fc7d2065838f80f090a203cf965d5d7b7396317df4b8be",
+      "size_bytes": 50616,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "VIBRA",
+      "style": "Regular"
+    },
+    {
+      "id": "font-wagnermodern",
+      "kind": "font",
+      "path": "fonts/font-wagnermodern.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WagnerModern-OJE8.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WagnerModern-OJE8.ttf"
+      ],
+      "source_sha256": "7f71977aaf5fcdb8a037b003b8f0626b2e216f2ce966811bd87d85e354683eb7",
+      "sha256": "7f71977aaf5fcdb8a037b003b8f0626b2e216f2ce966811bd87d85e354683eb7",
+      "size_bytes": 29892,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Wagner Modern",
+      "style": "Regular"
+    },
+    {
+      "id": "font-wagnerzipchange",
+      "kind": "font",
+      "path": "fonts/font-wagnerzipchange.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WagnerZipChange-68xD.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WagnerZipChange-68xD.ttf"
+      ],
+      "source_sha256": "c3dddaf55bb12a83e045d4ab9fd0d0b8371ebf87a6e969b7b1b1c2ea8520a942",
+      "sha256": "c3dddaf55bb12a83e045d4ab9fd0d0b8371ebf87a6e969b7b1b1c2ea8520a942",
+      "size_bytes": 27116,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Wagner Zip-Change",
+      "style": "Regular"
+    },
+    {
+      "id": "font-wagnerzipchangecondensed",
+      "kind": "font",
+      "path": "fonts/font-wagnerzipchangecondensed.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WagnerZipChangeCondensed-y71M.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WagnerZipChangeCondensed-y71M.ttf"
+      ],
+      "source_sha256": "1ea08553035fee75fed397600f6165e1f720d367ffe5f211ce383ab44cbebec2",
+      "sha256": "1ea08553035fee75fed397600f6165e1f720d367ffe5f211ce383ab44cbebec2",
+      "size_bytes": 24892,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Wagner Zip-Change Condensed",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkway",
+      "kind": "font",
+      "path": "fonts/font-walkway.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/Walkway-8azB.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/Walkway-8azB.ttf"
+      ],
+      "source_sha256": "1cdf57da030243200d7d6cd4ef7d0a6cfcc145fe87547c45bf7a12449826c630",
+      "sha256": "1cdf57da030243200d7d6cd4ef7d0a6cfcc145fe87547c45bf7a12449826c630",
+      "size_bytes": 50944,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwayblack",
+      "kind": "font",
+      "path": "fonts/font-walkwayblack.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayBlack-wGvn.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayBlack-wGvn.ttf"
+      ],
+      "source_sha256": "aa85a6bbe91b4f9aa0a3b050281dc9d08762315c0bdf4dc3355da88c6dc2af7a",
+      "sha256": "aa85a6bbe91b4f9aa0a3b050281dc9d08762315c0bdf4dc3355da88c6dc2af7a",
+      "size_bytes": 51392,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Black",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwayblackrevoblique",
+      "kind": "font",
+      "path": "fonts/font-walkwayblackrevoblique.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayBlackRevoblique-EJ84.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayBlackRevoblique-EJ84.ttf"
+      ],
+      "source_sha256": "854084d6124ff28243227ab7a8ad5f1948f042e6b03aa78a43ce32a706034a3d",
+      "sha256": "854084d6124ff28243227ab7a8ad5f1948f042e6b03aa78a43ce32a706034a3d",
+      "size_bytes": 57916,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Black RevOblique",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwaybold",
+      "kind": "font",
+      "path": "fonts/font-walkwaybold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayBold-PGyg.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayBold-PGyg.ttf"
+      ],
+      "source_sha256": "b1b15ef15bda6cd043a9b161ec07b1416be3e9a3656995a62699c66860de7081",
+      "sha256": "b1b15ef15bda6cd043a9b161ec07b1416be3e9a3656995a62699c66860de7081",
+      "size_bytes": 51048,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Bold",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwayboldrevoblique",
+      "kind": "font",
+      "path": "fonts/font-walkwayboldrevoblique.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayBoldRevoblique-ZEwJ.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayBoldRevoblique-ZEwJ.ttf"
+      ],
+      "source_sha256": "4605d284b6a2f070046d14da0bbb6f427774194aa60aba3b507fcdeb1c89947a",
+      "sha256": "4605d284b6a2f070046d14da0bbb6f427774194aa60aba3b507fcdeb1c89947a",
+      "size_bytes": 58160,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Bold RevOblique",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwaycondensed",
+      "kind": "font",
+      "path": "fonts/font-walkwaycondensed.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayCondensed-rxY9.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayCondensed-rxY9.ttf"
+      ],
+      "source_sha256": "d5a357702666bef2958fb2406994ddec15ee766d2f33391de473c8d6a9497f11",
+      "sha256": "d5a357702666bef2958fb2406994ddec15ee766d2f33391de473c8d6a9497f11",
+      "size_bytes": 51732,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Condensed",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwaycondensedbold",
+      "kind": "font",
+      "path": "fonts/font-walkwaycondensedbold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayCondensedBold-vA2O.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayCondensedBold-vA2O.ttf"
+      ],
+      "source_sha256": "46bf3bf470547c64b52928d0859b827da5d20034dba19c5e673ecc38fd6afb76",
+      "sha256": "46bf3bf470547c64b52928d0859b827da5d20034dba19c5e673ecc38fd6afb76",
+      "size_bytes": 50972,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Condensed Bold",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwaycondensedsemibold",
+      "kind": "font",
+      "path": "fonts/font-walkwaycondensedsemibold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayCondensedSemibold-47K9.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayCondensedSemibold-47K9.ttf"
+      ],
+      "source_sha256": "5d0a5170b3bd5d9eb0dbf46bd38f15c550fad7683365378a6e77d74ecaae08f5",
+      "sha256": "5d0a5170b3bd5d9eb0dbf46bd38f15c550fad7683365378a6e77d74ecaae08f5",
+      "size_bytes": 51032,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Condensed SemiBold",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwayexpand",
+      "kind": "font",
+      "path": "fonts/font-walkwayexpand.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayExpand-gEAY.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayExpand-gEAY.ttf"
+      ],
+      "source_sha256": "996ec884192c1375ff28fc9175699d9f317ecf41cb81f44bf300b41c3e846367",
+      "sha256": "996ec884192c1375ff28fc9175699d9f317ecf41cb81f44bf300b41c3e846367",
+      "size_bytes": 52320,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Expand",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwayexpandblack",
+      "kind": "font",
+      "path": "fonts/font-walkwayexpandblack.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayExpandBlack-l9je.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayExpandBlack-l9je.ttf"
+      ],
+      "source_sha256": "21819d0d96445b4295197b3357cd1c4dc0bcacba34a9986de7e08337483402d2",
+      "sha256": "21819d0d96445b4295197b3357cd1c4dc0bcacba34a9986de7e08337483402d2",
+      "size_bytes": 52284,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Expand Black",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwayexpandbold",
+      "kind": "font",
+      "path": "fonts/font-walkwayexpandbold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayExpandBold-ap8x.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayExpandBold-ap8x.ttf"
+      ],
+      "source_sha256": "20cec7858c4897aa7129da4555eb11261a76362f8d7289ae4c91b5d2957bb429",
+      "sha256": "20cec7858c4897aa7129da4555eb11261a76362f8d7289ae4c91b5d2957bb429",
+      "size_bytes": 52248,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Expand Bold",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwayexpandrevoblique",
+      "kind": "font",
+      "path": "fonts/font-walkwayexpandrevoblique.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayExpandRevoblique-yLZq.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayExpandRevoblique-yLZq.ttf"
+      ],
+      "source_sha256": "7446b16f130fd250e5f3d0b7d23e280c713cf29461f919ccdac5d944124e22e1",
+      "sha256": "7446b16f130fd250e5f3d0b7d23e280c713cf29461f919ccdac5d944124e22e1",
+      "size_bytes": 57940,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Expand RevOblique",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwayexpandsemibold",
+      "kind": "font",
+      "path": "fonts/font-walkwayexpandsemibold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayExpandSemibold-qo6x.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayExpandSemibold-qo6x.ttf"
+      ],
+      "source_sha256": "d7afd256be7b7554743f05408f57d1087813f22c712957470907273457bc4de3",
+      "sha256": "d7afd256be7b7554743f05408f57d1087813f22c712957470907273457bc4de3",
+      "size_bytes": 52076,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Expand SemiBold",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwayexpandultrabold",
+      "kind": "font",
+      "path": "fonts/font-walkwayexpandultrabold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayExpandUltrabold-zXgG.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayExpandUltrabold-zXgG.ttf"
+      ],
+      "source_sha256": "3ce63a118851eaa6f48c4c90d5341e47e9d0b5269ef3b40ae0df805cad39d586",
+      "sha256": "3ce63a118851eaa6f48c4c90d5341e47e9d0b5269ef3b40ae0df805cad39d586",
+      "size_bytes": 52228,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Expand UltraBold",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwayoblique",
+      "kind": "font",
+      "path": "fonts/font-walkwayoblique.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayOblique-dxo6.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayOblique-dxo6.ttf"
+      ],
+      "source_sha256": "23ebe3ae3326e0eab171132bc80169e2b907b85ca14495425ab0b3a636845053",
+      "sha256": "23ebe3ae3326e0eab171132bc80169e2b907b85ca14495425ab0b3a636845053",
+      "size_bytes": 57416,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Oblique",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwayobliqueblack",
+      "kind": "font",
+      "path": "fonts/font-walkwayobliqueblack.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayObliqueBlack-ogRV.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayObliqueBlack-ogRV.ttf"
+      ],
+      "source_sha256": "e5d01c25217e0f9707370f19f14076a989f96688f551729c6f050b5ee63218bd",
+      "sha256": "e5d01c25217e0f9707370f19f14076a989f96688f551729c6f050b5ee63218bd",
+      "size_bytes": 57652,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Oblique Black",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwayobliquebold",
+      "kind": "font",
+      "path": "fonts/font-walkwayobliquebold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayObliqueBold-B0pl.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayObliqueBold-B0pl.ttf"
+      ],
+      "source_sha256": "4ee004d25ab0310387e81f574b96352fc82cf264c588b4200a8549d8afbe4975",
+      "sha256": "4ee004d25ab0310387e81f574b96352fc82cf264c588b4200a8549d8afbe4975",
+      "size_bytes": 58432,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Oblique Bold",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwayobliqueexpand",
+      "kind": "font",
+      "path": "fonts/font-walkwayobliqueexpand.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayObliqueExpand-RvBl.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayObliqueExpand-RvBl.ttf"
+      ],
+      "source_sha256": "79fa8d52a192c2d36c1f36aa4a235a726f409af5db27152a96fc01753537bf3c",
+      "sha256": "79fa8d52a192c2d36c1f36aa4a235a726f409af5db27152a96fc01753537bf3c",
+      "size_bytes": 58404,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Oblique Expand ",
+      "style": "Regular"
+    },
+    {
+      "id": "font-walkwayobliquesemibold",
+      "kind": "font",
+      "path": "fonts/font-walkwayobliquesemibold.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WalkwayObliqueSemibold-7rwl.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WalkwayObliqueSemibold-7rwl.ttf"
+      ],
+      "source_sha256": "272e22678b9b1b76498311f7d1bc5b1ba6edd0a79314f89d96cece59af444dcf",
+      "sha256": "272e22678b9b1b76498311f7d1bc5b1ba6edd0a79314f89d96cece59af444dcf",
+      "size_bytes": 57108,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "Walkway Oblique SemiBold",
+      "style": "Regular"
+    },
+    {
+      "id": "font-welovepeace",
+      "kind": "font",
+      "path": "fonts/font-welovepeace.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/WeLovePeace-z8vmX.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/WeLovePeace-z8vmX.ttf"
+      ],
+      "source_sha256": "ea314f72d545348e33c698833181fc2a8f4d8127141ed6371f365d6fde92761c",
+      "sha256": "ea314f72d545348e33c698833181fc2a8f4d8127141ed6371f365d6fde92761c",
+      "size_bytes": 114196,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "We Love Peace",
+      "style": "Regular"
+    },
+    {
+      "id": "font-xcompany",
+      "kind": "font",
+      "path": "fonts/font-xcompany.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/XCompany-GOR9y.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/XCompany-GOR9y.ttf"
+      ],
+      "source_sha256": "6da79d76bf07adb9662a72e2a3e21680f1dee985cd9237722440af416476d75c",
+      "sha256": "6da79d76bf07adb9662a72e2a3e21680f1dee985cd9237722440af416476d75c",
+      "size_bytes": 95532,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "X Company",
+      "style": "Regular"
+    },
+    {
+      "id": "font-xcompanyitalic",
+      "kind": "font",
+      "path": "fonts/font-xcompanyitalic.ttf",
+      "source": "FILM_FUSION/FONTS/_fonts (.ttf)/XCompanyItalic-jElKj.ttf",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/FONTS/_fonts (.ttf)/XCompanyItalic-jElKj.ttf"
+      ],
+      "source_sha256": "220d615b70df1613361d42da7c33e31271517c14b95a252f5c279c65e8e82687",
+      "sha256": "220d615b70df1613361d42da7c33e31271517c14b95a252f5c279c65e8e82687",
+      "size_bytes": 106464,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "font"
+      ],
+      "family": "X Company",
+      "style": "Italic"
+    },
+    {
+      "id": "lut-pastel-color-grade-01",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-01.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 01.cube",
+      "also_at": [],
+      "source_sha256": "e1c8007debf9325de2a76a85388389333d7f5993b3ebcb518aad080b9a498f07",
+      "sha256": "e1c8007debf9325de2a76a85388389333d7f5993b3ebcb518aad080b9a498f07",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-02",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-02.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 02.cube",
+      "also_at": [],
+      "source_sha256": "8adc285005cff143bd8b9ae5b57d41e38b905864dce0a6a3a52ac88f3790a7ae",
+      "sha256": "8adc285005cff143bd8b9ae5b57d41e38b905864dce0a6a3a52ac88f3790a7ae",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-03",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-03.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 03.cube",
+      "also_at": [],
+      "source_sha256": "cba80c13770a48adbb990c5a40bb63cd4bf45c02c097e2280b3541bbfb97973f",
+      "sha256": "cba80c13770a48adbb990c5a40bb63cd4bf45c02c097e2280b3541bbfb97973f",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-04",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-04.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 04.cube",
+      "also_at": [],
+      "source_sha256": "51612cfe2b63bed5d342497b1b2d23bbfa222c0b7dc298aa89ac44b3ca0a177e",
+      "sha256": "51612cfe2b63bed5d342497b1b2d23bbfa222c0b7dc298aa89ac44b3ca0a177e",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-05",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-05.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 05.cube",
+      "also_at": [],
+      "source_sha256": "35ba7334cea25cb51a4d343ed16e9e381ae89daff8eef260a785eb0c152d0a82",
+      "sha256": "35ba7334cea25cb51a4d343ed16e9e381ae89daff8eef260a785eb0c152d0a82",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-06",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-06.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 06.cube",
+      "also_at": [],
+      "source_sha256": "7c255db8d4e9bbb26f0b24ef3ab8b8602132c8b5ef7a8dffb0904c077467350f",
+      "sha256": "7c255db8d4e9bbb26f0b24ef3ab8b8602132c8b5ef7a8dffb0904c077467350f",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-07",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-07.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 07.cube",
+      "also_at": [],
+      "source_sha256": "50500faddf0dc53b38919ee751b7a065fec8a3cb1b0adc92590e5d58bc3e897a",
+      "sha256": "50500faddf0dc53b38919ee751b7a065fec8a3cb1b0adc92590e5d58bc3e897a",
+      "size_bytes": 182017,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-08",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-08.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 08.cube",
+      "also_at": [],
+      "source_sha256": "50235b3d920cdac5c4a117a75807fb5856f8826d41a2a000aae3134599438e4a",
+      "sha256": "50235b3d920cdac5c4a117a75807fb5856f8826d41a2a000aae3134599438e4a",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-09",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-09.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 09.cube",
+      "also_at": [],
+      "source_sha256": "56dc7c32913833c27b43ee5a467efea225a3f46933d4b920e95f029a7572398c",
+      "sha256": "56dc7c32913833c27b43ee5a467efea225a3f46933d4b920e95f029a7572398c",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-10",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-10.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 10.cube",
+      "also_at": [],
+      "source_sha256": "6d7f349522ad3abaf12918198a26fc71d8f72f46025fb335afac650f3abc8ca9",
+      "sha256": "6d7f349522ad3abaf12918198a26fc71d8f72f46025fb335afac650f3abc8ca9",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-11",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-11.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 11.cube",
+      "also_at": [],
+      "source_sha256": "ca71447de502f6d282ce8119ff34f9b1b2bd85d2a35aa621b100011d12e35809",
+      "sha256": "ca71447de502f6d282ce8119ff34f9b1b2bd85d2a35aa621b100011d12e35809",
+      "size_bytes": 182001,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-12",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-12.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 12.cube",
+      "also_at": [],
+      "source_sha256": "d4a669374870f17f6348c5c6d0980d0537827eed91e8e55c4849a63ae22ddbd3",
+      "sha256": "d4a669374870f17f6348c5c6d0980d0537827eed91e8e55c4849a63ae22ddbd3",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-13",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-13.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 13.cube",
+      "also_at": [],
+      "source_sha256": "2d2a17ef72d9954dc9b85afaac7f7c0be176bf3d46392555407c87cf1c597760",
+      "sha256": "2d2a17ef72d9954dc9b85afaac7f7c0be176bf3d46392555407c87cf1c597760",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-14",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-14.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 14.cube",
+      "also_at": [],
+      "source_sha256": "7f518a6730b522ba15067b7f5d818113987011cb3186f83ba3e202c9fb2446af",
+      "sha256": "7f518a6730b522ba15067b7f5d818113987011cb3186f83ba3e202c9fb2446af",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-15",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-15.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 15.cube",
+      "also_at": [],
+      "source_sha256": "c4611f91b9849d72a7565ee38313f36fc80a8c7810444e59659ed2c051260523",
+      "sha256": "c4611f91b9849d72a7565ee38313f36fc80a8c7810444e59659ed2c051260523",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-16",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-16.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 16.cube",
+      "also_at": [],
+      "source_sha256": "5eb840f3ea21254820889e3c4066b66f9367a527c0a868a5648c5ea4a1c02c36",
+      "sha256": "5eb840f3ea21254820889e3c4066b66f9367a527c0a868a5648c5ea4a1c02c36",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-17",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-17.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 17.cube",
+      "also_at": [],
+      "source_sha256": "89a5cc4e012c4ef06039a54d2a5338be2804d40340104ac63f67af1d2a5ca4e0",
+      "sha256": "89a5cc4e012c4ef06039a54d2a5338be2804d40340104ac63f67af1d2a5ca4e0",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-18",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-18.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 18.cube",
+      "also_at": [],
+      "source_sha256": "9c16e921eafe86e9dc40d592e3867df0e2b3442acc8ec1139a52ec08296af2f7",
+      "sha256": "9c16e921eafe86e9dc40d592e3867df0e2b3442acc8ec1139a52ec08296af2f7",
+      "size_bytes": 182026,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-19",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-19.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 19.cube",
+      "also_at": [],
+      "source_sha256": "403e84b412e5636004484c945e9cd7ae39bd86abaaba3265e52893b4e978aa32",
+      "sha256": "403e84b412e5636004484c945e9cd7ae39bd86abaaba3265e52893b4e978aa32",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-20",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-20.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 20.cube",
+      "also_at": [],
+      "source_sha256": "6d035aee4cc06fe26a1187d626760bd7bb3b4fffc35e004712035020ae9d20f5",
+      "sha256": "6d035aee4cc06fe26a1187d626760bd7bb3b4fffc35e004712035020ae9d20f5",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-21",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-21.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 21.cube",
+      "also_at": [],
+      "source_sha256": "30e0fd65e0295d9b16c9e5fcc8f12c75963940ca9a3f9ce38691c27a55f9892b",
+      "sha256": "30e0fd65e0295d9b16c9e5fcc8f12c75963940ca9a3f9ce38691c27a55f9892b",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-22",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-22.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 22.cube",
+      "also_at": [],
+      "source_sha256": "c98f3fde0f87fce8202d7f1b19eebb5b3ee9ad805d632c99323faab94ec850df",
+      "sha256": "c98f3fde0f87fce8202d7f1b19eebb5b3ee9ad805d632c99323faab94ec850df",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-23",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-23.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 23.cube",
+      "also_at": [],
+      "source_sha256": "40885a4ff797e5de33da70b03813e42292d80669074fad4e348e377e82b97359",
+      "sha256": "40885a4ff797e5de33da70b03813e42292d80669074fad4e348e377e82b97359",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-24",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-24.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 24.cube",
+      "also_at": [],
+      "source_sha256": "793d0d1dc227495389ff4b06651c612c0012dd77557ee7e80808f76214c34fb3",
+      "sha256": "793d0d1dc227495389ff4b06651c612c0012dd77557ee7e80808f76214c34fb3",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-25",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-25.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 25.cube",
+      "also_at": [],
+      "source_sha256": "388eac89915d15125f954f9b7eebd39c7c374f05f058b529888292e80ac7ec5b",
+      "sha256": "388eac89915d15125f954f9b7eebd39c7c374f05f058b529888292e80ac7ec5b",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-26",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-26.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 26.cube",
+      "also_at": [],
+      "source_sha256": "8196511372b8c5955de25d2c4790ab3daa869289f888c04f1fe73920af7153c4",
+      "sha256": "8196511372b8c5955de25d2c4790ab3daa869289f888c04f1fe73920af7153c4",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-27",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-27.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 27.cube",
+      "also_at": [],
+      "source_sha256": "c5edf685ea264934d77fdb99e6ce9e288deaf7abbf97ed17fd8f0c44ee6f8995",
+      "sha256": "c5edf685ea264934d77fdb99e6ce9e288deaf7abbf97ed17fd8f0c44ee6f8995",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-28",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-28.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 28.cube",
+      "also_at": [],
+      "source_sha256": "0624c3dc35253fb9b1dff0126016c46e043e8b75cb361b45bc06dd16dfad107a",
+      "sha256": "0624c3dc35253fb9b1dff0126016c46e043e8b75cb361b45bc06dd16dfad107a",
+      "size_bytes": 182041,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-29",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-29.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 29.cube",
+      "also_at": [],
+      "source_sha256": "33c91d984bfc1b525a6fabc93999f13774118b9154af00844a13b42f3d2070f6",
+      "sha256": "33c91d984bfc1b525a6fabc93999f13774118b9154af00844a13b42f3d2070f6",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pastel-color-grade-30",
+      "kind": "lut",
+      "path": "luts/lut-pastel-color-grade-30.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Pastel Color Grades/Pastel Color Grade 30.cube",
+      "also_at": [],
+      "source_sha256": "c3fb4f76320e781d35f747e6be0d816f28e1746f4a131ca7381ac78788614c98",
+      "sha256": "c3fb4f76320e781d35f747e6be0d816f28e1746f4a131ca7381ac78788614c98",
+      "size_bytes": 181922,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "pastel"
+      ],
+      "lut_size": 17
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-01",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-01.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 01.cube",
+      "also_at": [],
+      "source_sha256": "3e1d25db7fb25888e1ede7f119d93de42945d599453cf520652e5b44df87efd9",
+      "sha256": "3e1d25db7fb25888e1ede7f119d93de42945d599453cf520652e5b44df87efd9",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-02",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-02.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 02.cube",
+      "also_at": [],
+      "source_sha256": "570a568f9c39dc8dd7fdba177d8d50d96a5e2d8f3a0c77bd38a75246ede9e229",
+      "sha256": "570a568f9c39dc8dd7fdba177d8d50d96a5e2d8f3a0c77bd38a75246ede9e229",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-03",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-03.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 03.cube",
+      "also_at": [],
+      "source_sha256": "b140bdc5c7951936568304db3690c7b24b0aa0d6701bfefaa7e0876fd2d1d0ba",
+      "sha256": "b140bdc5c7951936568304db3690c7b24b0aa0d6701bfefaa7e0876fd2d1d0ba",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-04",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-04.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 04.cube",
+      "also_at": [],
+      "source_sha256": "ddc7281ab7c3baccfb52da67000d59081bb89fe6c06999daedf964c6d0cb01dd",
+      "sha256": "ddc7281ab7c3baccfb52da67000d59081bb89fe6c06999daedf964c6d0cb01dd",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-05",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-05.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 05.cube",
+      "also_at": [],
+      "source_sha256": "4ae0f0e1f28bd6e4b68a8373a66012bdf3dcfca7ff44e9bcee3dc692f9924699",
+      "sha256": "4ae0f0e1f28bd6e4b68a8373a66012bdf3dcfca7ff44e9bcee3dc692f9924699",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-06",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-06.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 06.cube",
+      "also_at": [],
+      "source_sha256": "ef57ebdd64744d21ddaba72b632795e112b55f18a21c613c35c1e54cbf451ea3",
+      "sha256": "ef57ebdd64744d21ddaba72b632795e112b55f18a21c613c35c1e54cbf451ea3",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-07",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-07.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 07.cube",
+      "also_at": [],
+      "source_sha256": "65e33045b0740b2765a70d467c8990dce305873fcb0c4b4f73531046f61a72d2",
+      "sha256": "65e33045b0740b2765a70d467c8990dce305873fcb0c4b4f73531046f61a72d2",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-08",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-08.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 08.cube",
+      "also_at": [],
+      "source_sha256": "c1c67b3b4a975cd21828dccf82e5962f45b0a33d86d61cf49b5a1ed9b2014c3f",
+      "sha256": "c1c67b3b4a975cd21828dccf82e5962f45b0a33d86d61cf49b5a1ed9b2014c3f",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-09",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-09.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 09.cube",
+      "also_at": [],
+      "source_sha256": "09ca4e01c46053c68ec028e7702d5389584d8b360aa5a7c3174ee52b2a84f9e2",
+      "sha256": "09ca4e01c46053c68ec028e7702d5389584d8b360aa5a7c3174ee52b2a84f9e2",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-10",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-10.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 10.cube",
+      "also_at": [],
+      "source_sha256": "df2f024b1d7d86a821d85df5c145ec82ecb8d27c5f7218f228012127f480a22a",
+      "sha256": "df2f024b1d7d86a821d85df5c145ec82ecb8d27c5f7218f228012127f480a22a",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-11",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-11.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 11.cube",
+      "also_at": [],
+      "source_sha256": "053c2b7b355081bfc5f18d59ad0818c70ed108a3a0f5b04351702f5419c5d1cd",
+      "sha256": "053c2b7b355081bfc5f18d59ad0818c70ed108a3a0f5b04351702f5419c5d1cd",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-12",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-12.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 12.cube",
+      "also_at": [],
+      "source_sha256": "6783608cef91fdd3e6d8961f0ab31f9abed662b21c667ae16db75ba3de8d6bbb",
+      "sha256": "6783608cef91fdd3e6d8961f0ab31f9abed662b21c667ae16db75ba3de8d6bbb",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-13",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-13.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 13.cube",
+      "also_at": [],
+      "source_sha256": "8f3242cfd145ab1977a1284a93981a5ac8e7d1ed1ff766bb9ec5047c60bd40e3",
+      "sha256": "8f3242cfd145ab1977a1284a93981a5ac8e7d1ed1ff766bb9ec5047c60bd40e3",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-14",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-14.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 14.cube",
+      "also_at": [],
+      "source_sha256": "82e7fb568a18b8c1ff99ec0ae04010bb7104dddf0d49bd343c3ac86a1649b985",
+      "sha256": "82e7fb568a18b8c1ff99ec0ae04010bb7104dddf0d49bd343c3ac86a1649b985",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-pgs-cinematic-tones-15",
+      "kind": "lut",
+      "path": "luts/lut-pgs-cinematic-tones-15.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Cinematic Tones/PGS _ Cinematic Tones 15.cube",
+      "also_at": [],
+      "source_sha256": "7efb1886f07f80e23121974b5d6928128c52e92c58e1bd75bf5ad7e668e82444",
+      "sha256": "7efb1886f07f80e23121974b5d6928128c52e92c58e1bd75bf5ad7e668e82444",
+      "size_bytes": 1329810,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "cinematic",
+        "film",
+        "lut"
+      ],
+      "lut_size": 33
+    },
+    {
+      "id": "lut-vintage-lut-01",
+      "kind": "lut",
+      "path": "luts/lut-vintage-lut-01.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Vintage LUT/Vintage LUTs/Vintage LUT 01.cube",
+      "also_at": [],
+      "source_sha256": "4f635efc205b2b464179ba0a2aded8e99c7de1e79b21bce167f01adaffd9ef7c",
+      "sha256": "4f635efc205b2b464179ba0a2aded8e99c7de1e79b21bce167f01adaffd9ef7c",
+      "size_bytes": 115080,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "vintage"
+      ],
+      "lut_size": 16
+    },
+    {
+      "id": "lut-vintage-lut-02",
+      "kind": "lut",
+      "path": "luts/lut-vintage-lut-02.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Vintage LUT/Vintage LUTs/Vintage LUT 02.cube",
+      "also_at": [],
+      "source_sha256": "8808fc73acf41de65f1a8fc743844c1e2b7f9107540e12f1050a57ee68dac1a8",
+      "sha256": "8808fc73acf41de65f1a8fc743844c1e2b7f9107540e12f1050a57ee68dac1a8",
+      "size_bytes": 114704,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "vintage"
+      ],
+      "lut_size": 16
+    },
+    {
+      "id": "lut-vintage-lut-03",
+      "kind": "lut",
+      "path": "luts/lut-vintage-lut-03.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Vintage LUT/Vintage LUTs/Vintage LUT 03.cube",
+      "also_at": [],
+      "source_sha256": "2248094e9ba454a66914fdabf3d6085ab3198861a352f36910af4c4371df342b",
+      "sha256": "2248094e9ba454a66914fdabf3d6085ab3198861a352f36910af4c4371df342b",
+      "size_bytes": 114944,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "vintage"
+      ],
+      "lut_size": 16
+    },
+    {
+      "id": "lut-vintage-lut-04",
+      "kind": "lut",
+      "path": "luts/lut-vintage-lut-04.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Vintage LUT/Vintage LUTs/Vintage LUT 04.cube",
+      "also_at": [],
+      "source_sha256": "94ea8a4f26e783c8abd49fd829cab40a28cf700a7b662537a9571f4b6f96c478",
+      "sha256": "94ea8a4f26e783c8abd49fd829cab40a28cf700a7b662537a9571f4b6f96c478",
+      "size_bytes": 114704,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "vintage"
+      ],
+      "lut_size": 16
+    },
+    {
+      "id": "lut-vintage-lut-05",
+      "kind": "lut",
+      "path": "luts/lut-vintage-lut-05.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Vintage LUT/Vintage LUTs/Vintage LUT 05.cube",
+      "also_at": [],
+      "source_sha256": "4d42365a8f2884f8f6272754f4404d15d72412a4b945d94904b35d6fa30fe1bb",
+      "sha256": "4d42365a8f2884f8f6272754f4404d15d72412a4b945d94904b35d6fa30fe1bb",
+      "size_bytes": 114704,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "vintage"
+      ],
+      "lut_size": 16
+    },
+    {
+      "id": "lut-vintage-lut-06",
+      "kind": "lut",
+      "path": "luts/lut-vintage-lut-06.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Vintage LUT/Vintage LUTs/Vintage LUT 06.cube",
+      "also_at": [],
+      "source_sha256": "7c58d0399331aede78f3b8624f02f1a25fc8927a298954d6a861f9a9c6b8a836",
+      "sha256": "7c58d0399331aede78f3b8624f02f1a25fc8927a298954d6a861f9a9c6b8a836",
+      "size_bytes": 114704,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "vintage"
+      ],
+      "lut_size": 16
+    },
+    {
+      "id": "lut-vintage-lut-07",
+      "kind": "lut",
+      "path": "luts/lut-vintage-lut-07.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Vintage LUT/Vintage LUTs/Vintage LUT 07.cube",
+      "also_at": [],
+      "source_sha256": "a4c55cb3f727fa4b4a0abca3f891272cf72ecdf2d7b412290d9dba614e26ba38",
+      "sha256": "a4c55cb3f727fa4b4a0abca3f891272cf72ecdf2d7b412290d9dba614e26ba38",
+      "size_bytes": 114704,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "vintage"
+      ],
+      "lut_size": 16
+    },
+    {
+      "id": "lut-vintage-lut-08",
+      "kind": "lut",
+      "path": "luts/lut-vintage-lut-08.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Vintage LUT/Vintage LUTs/Vintage LUT 08.cube",
+      "also_at": [],
+      "source_sha256": "e07a3f52a4d1d31a5275ab2506a80ddf6267b5e064980d402f40ab77ac1edc98",
+      "sha256": "e07a3f52a4d1d31a5275ab2506a80ddf6267b5e064980d402f40ab77ac1edc98",
+      "size_bytes": 114776,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "vintage"
+      ],
+      "lut_size": 16
+    },
+    {
+      "id": "lut-vintage-lut-09",
+      "kind": "lut",
+      "path": "luts/lut-vintage-lut-09.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Vintage LUT/Vintage LUTs/Vintage LUT 09.cube",
+      "also_at": [],
+      "source_sha256": "fa1e545685b3231cab9f7cb6ccb7b14142e6deba022f47f746f479666f6b3035",
+      "sha256": "fa1e545685b3231cab9f7cb6ccb7b14142e6deba022f47f746f479666f6b3035",
+      "size_bytes": 114753,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "vintage"
+      ],
+      "lut_size": 16
+    },
+    {
+      "id": "lut-vintage-lut-10",
+      "kind": "lut",
+      "path": "luts/lut-vintage-lut-10.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Vintage LUT/Vintage LUTs/Vintage LUT 10.cube",
+      "also_at": [],
+      "source_sha256": "8256801b7dcdbe1cd97a557ec32fb82766756b9f291e7eeb976d4423d2c9705f",
+      "sha256": "8256801b7dcdbe1cd97a557ec32fb82766756b9f291e7eeb976d4423d2c9705f",
+      "size_bytes": 114888,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "vintage"
+      ],
+      "lut_size": 16
+    },
+    {
+      "id": "lut-vintage-lut-11",
+      "kind": "lut",
+      "path": "luts/lut-vintage-lut-11.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Vintage LUT/Vintage LUTs/Vintage LUT 11.cube",
+      "also_at": [],
+      "source_sha256": "071dd9bb59abc0be90cf996b20b2a7d4b1558d4646789414f1b5bf623804fa53",
+      "sha256": "071dd9bb59abc0be90cf996b20b2a7d4b1558d4646789414f1b5bf623804fa53",
+      "size_bytes": 114991,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "vintage"
+      ],
+      "lut_size": 16
+    },
+    {
+      "id": "lut-vintage-lut-12",
+      "kind": "lut",
+      "path": "luts/lut-vintage-lut-12.cube",
+      "source": "FILM_FUSION/MOTION TEMPLATES/LUTS/Vintage LUT/Vintage LUTs/Vintage LUT 12.cube",
+      "also_at": [],
+      "source_sha256": "97d249b0c97b7519937c29e216730b32f756f6b048af927423f605319b03665a",
+      "sha256": "97d249b0c97b7519937c29e216730b32f756f6b048af927423f605319b03665a",
+      "size_bytes": 115004,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "tags": [
+        "film",
+        "lut",
+        "vintage"
+      ],
+      "lut_size": 16
+    },
+    {
+      "id": "music-dark-meditations",
+      "kind": "music",
+      "path": "music/music-dark-meditations.m4a",
+      "source": "FILM_FUSION/BG_MUSIC/dark_meditations.mp3",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/background_music/dark_meditations.mp3"
+      ],
+      "source_sha256": "921e1a674791f1feb7c7b7bcf89871981ae15a091634190f39b17cbaf8282077",
+      "sha256": "4a047748b5d2c59a0ff8a4af1d77ee38d78290a8115727c67abdf13a9ff5078f",
+      "size_bytes": 72831992,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 3600100,
+      "sample_rate": 48000,
+      "tags": [
+        "ambient",
+        "music"
+      ]
+    },
+    {
+      "id": "overlay-16mm-film-grain",
+      "kind": "overlay",
+      "path": "overlays/overlay-16mm-film-grain.mp4",
+      "source": "FILM_FUSION/OVERLAYS/16mm FILM GRAIN.mp4",
+      "also_at": [],
+      "source_sha256": "d6012b89ab1d8774989cd07027ce7b3603de30fa34f7e366a8097557bb6ffa08",
+      "sha256": "fb26e6abb2589aa4a4cf1598798037245a17f9a560f017584410db8d0938201e",
+      "size_bytes": 13501019,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 10000,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "overlay",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "16mm",
+        "film",
+        "grain",
+        "overlay"
+      ]
+    },
+    {
+      "id": "overlay-8mm",
+      "kind": "overlay",
+      "path": "overlays/overlay-8mm.mp4",
+      "source": "FILM_FUSION/OVERLAYS/8mm.mov",
+      "also_at": [],
+      "source_sha256": "d12d0fe7f8f33f079a3105366f5f75f38ad05e198388f580e7ba2f2d09659667",
+      "sha256": "6416bfdfb29c6f1e7c4c14654ed0bc1d7c51262140df8403c7edda3f93c7a97d",
+      "size_bytes": 2672917,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 7633,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "overlay",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "8mm",
+        "overlay"
+      ]
+    },
+    {
+      "id": "overlay-8mm-film-frame-overlay",
+      "kind": "overlay",
+      "path": "overlays/overlay-8mm-film-frame-overlay.mp4",
+      "source": "FILM_FUSION/OVERLAYS/8mm film frame overlay.mp4",
+      "also_at": [],
+      "source_sha256": "a5ee1e593e4b82f646f804d791304d83b07820b319fb759c46b8f14db0e9033f",
+      "sha256": "a73dce2bc36525dac088bf4014ef6fb1d9494ae5039ada377dbdc7a0f9592f71",
+      "size_bytes": 1080015,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 10000,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "overlay",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "8mm",
+        "film",
+        "frame",
+        "overlay"
+      ]
+    },
+    {
+      "id": "overlay-8mm-frame",
+      "kind": "overlay",
+      "path": "overlays/overlay-8mm-frame.png",
+      "source": "FILM_FUSION/OVERLAYS/8MM FRAME.png",
+      "also_at": [
+        "VIDEO_AUTOMATION/grain:scratch_overlay/8MM FRAME.png"
+      ],
+      "source_sha256": "d76d5f12f54aaae97909542a71c60a53e91e55b75e6744a893a45b3fedcb98c4",
+      "sha256": "fb9653df47e0eb8177582975aff268d71244a6d30794d77295e969bb63762155",
+      "size_bytes": 545556,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "width": 1080,
+      "height": 1920,
+      "fps": null,
+      "blend": "alpha",
+      "fit": "rotate",
+      "still": true,
+      "tags": [
+        "8mm",
+        "frame",
+        "overlay"
+      ]
+    },
+    {
+      "id": "overlay-clean-centered",
+      "kind": "overlay",
+      "path": "overlays/overlay-clean-centered.mp4",
+      "source": "FILM_FUSION/OVERLAYS/Clean - Centered.mov",
+      "also_at": [],
+      "source_sha256": "59d1c968412e6eae2624a61869401f8c81d565ae87f69ccafe2bc24f09ddb0f5",
+      "sha256": "de7973b916cfa5f7de13842c14bd9877372c7b13e2d7fa5dbce8e3616ada3765",
+      "size_bytes": 133659,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 10000,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "multiply",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "frame",
+        "overlay"
+      ]
+    },
+    {
+      "id": "overlay-damaged-film",
+      "kind": "overlay",
+      "path": "overlays/overlay-damaged-film.mp4",
+      "source": "FILM_FUSION/OVERLAYS/Damaged Film.mp4",
+      "also_at": [],
+      "source_sha256": "0b54ad6d64aeee5c77050020f4e8c310b4a9a7983a3ad705bb6e829e9a46e305",
+      "sha256": "1c357f40ab00efcdf2d7a622f564d39fdf0db98ea7444a74d719248db2f97564",
+      "size_bytes": 821619,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 10000,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "damage",
+        "film",
+        "overlay"
+      ]
+    },
+    {
+      "id": "overlay-dirt-vintage-film",
+      "kind": "overlay",
+      "path": "overlays/overlay-dirt-vintage-film.mp4",
+      "source": "FILM_FUSION/OVERLAYS/Dirt vintage film.mp4",
+      "also_at": [
+        "VIDEO_AUTOMATION/grain:scratch_overlay/Dirt vintage film.mp4",
+        "VIDMATION/overlays/Film Matte/Dirt vintage film.mp4"
+      ],
+      "source_sha256": "9ab96f0a8b8845fb4c15430d625b49ce66d255e23aad80a4901640b0b6387875",
+      "sha256": "ff8b3af5d2162c38b693579712224d8943220bd62dd184521b911c8c569a3d1b",
+      "size_bytes": 92312,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 10000,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "dust",
+        "film",
+        "overlay",
+        "vintage"
+      ]
+    },
+    {
+      "id": "overlay-film-matte-2",
+      "kind": "overlay",
+      "path": "overlays/overlay-film-matte-2.png",
+      "source": "FILM_FUSION/OVERLAYS/Film Matte 2.png",
+      "also_at": [],
+      "source_sha256": "7bec861fe835741479a000972ee1e61ddcdd5a0b1796dbdccaea35e53fc795b6",
+      "sha256": "82521a6eac8f2fbf8c4c7de965c7901f9701e08b011bf8beefa8c381fa838178",
+      "size_bytes": 44785,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": null,
+      "width": 1080,
+      "height": 1920,
+      "fps": null,
+      "blend": "alpha",
+      "fit": "rotate",
+      "still": true,
+      "tags": [
+        "film",
+        "matte",
+        "overlay"
+      ]
+    },
+    {
+      "id": "overlay-nostalgic-vhs-still-frame-noise",
+      "kind": "overlay",
+      "path": "overlays/overlay-nostalgic-vhs-still-frame-noise.mp4",
+      "source": "FILM_FUSION/OVERLAYS/Nostalgic VHS Still Frame Noise.mp4",
+      "also_at": [],
+      "source_sha256": "b9a91595469933c5efe41bebfc94740981232c520f9550448c10075e66e9c33f",
+      "sha256": "e9dec0170f79834149c6191b0b97e4e73671965ae2daf0bc75a2b617c96c1274",
+      "size_bytes": 430556,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 4967,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "cover",
+      "still": false,
+      "tags": [
+        "frame",
+        "overlay",
+        "vhs"
+      ]
+    },
+    {
+      "id": "overlay-old-film-grain-overlay-copy",
+      "kind": "overlay",
+      "path": "overlays/overlay-old-film-grain-overlay-copy.mp4",
+      "source": "FILM_FUSION/OVERLAYS/Old Film Grain Overlay  copy.mp4",
+      "also_at": [],
+      "source_sha256": "49e17954c2b34409e6081ad1e7443b1d8284d29cced2528dc76e9e49d03b8d99",
+      "sha256": "ad47fcc8168c324c23077485e59e4a9586602036f5a870ba3a8b838dbb5d3a6a",
+      "size_bytes": 1680288,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 10000,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "multiply",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "film",
+        "grain",
+        "overlay"
+      ]
+    },
+    {
+      "id": "overlay-real-grain-scratch",
+      "kind": "overlay",
+      "path": "overlays/overlay-real-grain-scratch.mp4",
+      "source": "FILM_FUSION/OVERLAYS/Real Grain & Scratch.mp4",
+      "also_at": [],
+      "source_sha256": "9a3001486cb5d8666236ab812d2e394245411e81f2961b46d5878b13b1722b92",
+      "sha256": "553fded6ba0f034f1cf757b2d34ff5549e507980dc2166adea0a880752f9df8b",
+      "size_bytes": 12602825,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 4200,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "overlay",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "grain",
+        "overlay",
+        "scratch"
+      ]
+    },
+    {
+      "id": "overlay-vhs-overlay-8mm-chromatic",
+      "kind": "overlay",
+      "path": "overlays/overlay-vhs-overlay-8mm-chromatic.mp4",
+      "source": "FILM_FUSION/OVERLAYS/vhs overlay 8mm chromatic .mp4",
+      "also_at": [],
+      "source_sha256": "d2b439bb22c872a1a74f8d48cdda42bfc39211765e05482a3516a000da2ae025",
+      "sha256": "cefb57044cc2fccfb470a330efa87f5d1eb760dcf0d41c34780ef4acc9094afb",
+      "size_bytes": 401534,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 7400,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "8mm",
+        "overlay",
+        "vhs"
+      ]
+    },
+    {
+      "id": "sfx-light-switch-tap-2585",
+      "kind": "sfx",
+      "path": "sfx/sfx-light-switch-tap-2585.wav",
+      "source": "FILM_FUSION/SFX/light-switch-tap-2585.wav",
+      "also_at": [],
+      "source_sha256": "f8bcc70fca395b92ab2ef111ef874bf38c8659bc574452341f4e30bef4ec2397",
+      "sha256": "71320785372a248dbf93afcc4ad06c139ec5e315c425871abf5a40f914f9da7b",
+      "size_bytes": 212378,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 1106,
+      "sample_rate": 48000,
+      "tags": [
+        "click",
+        "sfx"
+      ]
+    },
+    {
+      "id": "sfx-resized-60fps-transition-sfx",
+      "kind": "sfx",
+      "path": "sfx/sfx-resized-60fps-transition-sfx.wav",
+      "source": "FILM_FUSION/TRAN+SFX/resized_60fps_transition+sfx.mp4",
+      "also_at": [],
+      "source_sha256": "1d0f1cc33702df56b92d92758c1eff33d29f5ea419643dd7c29729361833e278",
+      "sha256": "731a77d83643b9144f17472a3bbd5f762ddc958d868deff45ebd36daa849d5f1",
+      "size_bytes": 98162,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 511,
+      "sample_rate": 48000,
+      "tags": [
+        "sfx",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-encoded-filmburndarkened-2k",
+      "kind": "transition",
+      "path": "transitions/transition-encoded-filmburndarkened-2k.mp4",
+      "source": "FILM_FUSION/TRAN+SFX/encoded_FILMBURNDARKENED_2K.mp4",
+      "also_at": [],
+      "source_sha256": "0f12e735e4a69ab64d997547ece26b64b1f6d399861f2251df6bb7c3fa7c25d9",
+      "sha256": "b43865bfeceb23188896486ba650231620cd9023d10f9b3a99e3aa6d48ee49d3",
+      "size_bytes": 274098,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 2033,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "burn",
+        "film",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-fg-transition-01-d",
+      "kind": "transition",
+      "path": "transitions/transition-fg-transition-01-d.mp4",
+      "source": "VIDMATION/overlays/Transitions/FG_Transition_01_D.mp4",
+      "also_at": [],
+      "source_sha256": "811581a2a83b8c00f689b3bfc42203e872883f6cb37ce29aa19e354960553d4e",
+      "sha256": "0c3ca44dc020b62263d69bdb6e5b7a1c2d8dee2146294d56d56754213266b975",
+      "size_bytes": 184654,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "film",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-fg-transition-01-m",
+      "kind": "transition",
+      "path": "transitions/transition-fg-transition-01-m.mp4",
+      "source": "VIDMATION/overlays/Transitions/FG_Transition_01_M.mp4",
+      "also_at": [],
+      "source_sha256": "ae2d051eb08cd870f770126da1e66d192ad2db911327dc3c15a2ed18d8696a5f",
+      "sha256": "d99f4e165fa7b4ac01d5ea6f5e4876ff741480d9f1f93afd39070177d86d0ca4",
+      "size_bytes": 123001,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "multiply",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "film",
+        "matte",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-fg-transition-02-m",
+      "kind": "transition",
+      "path": "transitions/transition-fg-transition-02-m.mp4",
+      "source": "VIDMATION/overlays/Transitions/FG_Transition_02_M.mp4",
+      "also_at": [],
+      "source_sha256": "aa4a809f2aec5c421f2fa34e23ffe6293fc37cc9488b9c23fd04d2d768768551",
+      "sha256": "390fd8734d5310816e6f0cad3cbad6862cf9bf611458ae8dac8fe68fe62155e3",
+      "size_bytes": 151612,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "multiply",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "film",
+        "matte",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-fg-transition-03-m",
+      "kind": "transition",
+      "path": "transitions/transition-fg-transition-03-m.mp4",
+      "source": "VIDMATION/overlays/Transitions/FG_Transition_03_M.mp4",
+      "also_at": [],
+      "source_sha256": "59ee87d5924d5c3629265d20f4f363abbca8e66d7919939bb3ab6a7c38e42e9d",
+      "sha256": "e39fe3feb7ce2e5856ad951ad409c498dc9d5c4eca6d8927c0359e5347b7fd14",
+      "size_bytes": 113514,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "multiply",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "film",
+        "matte",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-fg-transition-04-d",
+      "kind": "transition",
+      "path": "transitions/transition-fg-transition-04-d.mp4",
+      "source": "VIDMATION/overlays/Transitions/FG_Transition_04_D.mp4",
+      "also_at": [],
+      "source_sha256": "34da322a7dc4819a8e4cc2d3e6c2479eee0e2210836642461e35924cae7d4aff",
+      "sha256": "bfeb89e58c1181140cd9cd25b1c68273f168fb199ec15e1168c83db84512f88b",
+      "size_bytes": 175590,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "film",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-fg-transition-04-m",
+      "kind": "transition",
+      "path": "transitions/transition-fg-transition-04-m.mp4",
+      "source": "VIDMATION/overlays/Transitions/FG_Transition_04_M.mp4",
+      "also_at": [],
+      "source_sha256": "7cac090aae671324b00fc96b93deb1457e7b07edf1141b243a8826cc0b1bc3e3",
+      "sha256": "90cd71df442dab8be989b8fdc3f37ba6a4a8f946e41db6256ba8494807e93cad",
+      "size_bytes": 111327,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "multiply",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "film",
+        "matte",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-fg-transition-04-s",
+      "kind": "transition",
+      "path": "transitions/transition-fg-transition-04-s.mp4",
+      "source": "PYTHON/VIDEO-AUTOMATION/transitions/FG_Transition_04_S.mp4",
+      "also_at": [],
+      "source_sha256": "ec7b867981abe936d8144e88f8930c60f2be10523d62c563235ad16385b93628",
+      "sha256": "22f9d17580354df4a0a6379bafc8e3533d30a3d252f0abbf52cb12183a820208",
+      "size_bytes": 1860376,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "film",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-fg-transition-05-m",
+      "kind": "transition",
+      "path": "transitions/transition-fg-transition-05-m.mp4",
+      "source": "VIDMATION/overlays/Transitions/FG_Transition_05_M.mp4",
+      "also_at": [],
+      "source_sha256": "59f9b72a04c0d59c9506a546334d98cd906040f9a393bafa50a19458fe3c7d27",
+      "sha256": "da4d164a3fdcfc25dd8b8bffb6e7f28e13535d74c55226e4284ce47281e9cfc2",
+      "size_bytes": 74857,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "multiply",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "film",
+        "matte",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-fg-transition-05-s",
+      "kind": "transition",
+      "path": "transitions/transition-fg-transition-05-s.mp4",
+      "source": "FILM_FUSION/TRANSITIONS/FG_Transition_05_S.mp4",
+      "also_at": [
+        "PYTHON/VIDEO-AUTOMATION/transitions/FG_Transition_05_S.mp4"
+      ],
+      "source_sha256": "fe2f0d06c5e643fa18a53de19e95288f58eefed90c09488627350c55e5e9a2c4",
+      "sha256": "8c326a9dc7fd149c557fd4a56f5d9eda8a950c2059850c36099c89aeccc7f381",
+      "size_bytes": 1494610,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "film",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-fg-transition-06-m",
+      "kind": "transition",
+      "path": "transitions/transition-fg-transition-06-m.mp4",
+      "source": "VIDMATION/overlays/Transitions/FG_Transition_06_M.mp4",
+      "also_at": [],
+      "source_sha256": "f5048f14c60546c2163b12b6a218ba87082e15ef7da022aabb09da9428737cb5",
+      "sha256": "8978b1ec0b200d0c45dfda5ae1cfa3bf6327e7573b973ccb6d822091f6ff737e",
+      "size_bytes": 247837,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "multiply",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "film",
+        "matte",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-fg-transition-07-m",
+      "kind": "transition",
+      "path": "transitions/transition-fg-transition-07-m.mp4",
+      "source": "VIDMATION/overlays/Transitions/FG_Transition_07_M.mp4",
+      "also_at": [],
+      "source_sha256": "e1e2e9b8873811433fb7d6d19f7e2ccd3ddad8bbe25a614d01e35c5dab5060e0",
+      "sha256": "8b0b972be6c4f0b4eb17fd8b2e112b82e28cf99f1db911426969ca5a32a9d1ed",
+      "size_bytes": 142537,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "multiply",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "film",
+        "matte",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-film-burn-transition-2",
+      "kind": "transition",
+      "path": "transitions/transition-film-burn-transition-2.mp4",
+      "source": "FILM_FUSION/OVERLAYS/Film Burn Transition 2.mp4",
+      "also_at": [],
+      "source_sha256": "1b4cb83f5672c2958720b06cf05a138b0f630cebab0886d763db0cd5d965f296",
+      "sha256": "64e940d1f6e7af4ccee5b6865b08a8a08ccd5cccad0a7a979607f38a59a5202d",
+      "size_bytes": 85700,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 1300,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "burn",
+        "film",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-ge-transition-01-s-top",
+      "kind": "transition",
+      "path": "transitions/transition-ge-transition-01-s-top.mp4",
+      "source": "VIDMATION/overlays/Transitions/GE_Transition_01_S-Top.mp4",
+      "also_at": [],
+      "source_sha256": "aed375f36e5b3405d12c9d0e35d932107b27e753df4f8822db082c9361474bec",
+      "sha256": "6e50c1fea2f7dec196bdb4424260ca84c256f00698165fa5cbd629946d05b528",
+      "size_bytes": 47062,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "cover",
+      "still": false,
+      "tags": [
+        "glitch",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-ge-transition-02-d",
+      "kind": "transition",
+      "path": "transitions/transition-ge-transition-02-d.mp4",
+      "source": "VIDMATION/overlays/Transitions/GE_Transition_02_D.mp4",
+      "also_at": [],
+      "source_sha256": "7247f349a34c69be96c5aa8fa0b84ea8d2f8b816708831715bbb9b7cf841514c",
+      "sha256": "31f788b9da76cbddd4f153899fd8bdc29cfa7d481671a2379485b75a18122932",
+      "size_bytes": 105554,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "cover",
+      "still": false,
+      "tags": [
+        "glitch",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-ge-transition-03-s-top",
+      "kind": "transition",
+      "path": "transitions/transition-ge-transition-03-s-top.mp4",
+      "source": "VIDMATION/overlays/Transitions/GE_Transition_03_S-Top.mp4",
+      "also_at": [],
+      "source_sha256": "4f6c66c3b469071a685d28b7909205b5566cd8399ddda4ef8898bcbb5f824b38",
+      "sha256": "d046de272a95a34981b4f9992683b4846a80c83e18f2e6ee5d8e688605a22357",
+      "size_bytes": 61724,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "cover",
+      "still": false,
+      "tags": [
+        "glitch",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-ge-transition-04-m",
+      "kind": "transition",
+      "path": "transitions/transition-ge-transition-04-m.mp4",
+      "source": "VIDMATION/overlays/Transitions/GE_Transition_04_M.mp4",
+      "also_at": [],
+      "source_sha256": "62c468a192e31d87c9a186e7d15994226be1a0ee14099f8b82cbd4958205fcbe",
+      "sha256": "47347971add917fcaa79b9e56833f36368f9f068524ec2c45ebd046f0d35b414",
+      "size_bytes": 61038,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "multiply",
+      "fit": "cover",
+      "still": false,
+      "tags": [
+        "glitch",
+        "matte",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-ge-transition-05-n",
+      "kind": "transition",
+      "path": "transitions/transition-ge-transition-05-n.mp4",
+      "source": "VIDMATION/overlays/Transitions/GE_Transition_05_N.mp4",
+      "also_at": [],
+      "source_sha256": "3211fdca977cc16a5a15d68df831fe7772ffc0e786000d0e83e19c414da1ab6f",
+      "sha256": "356449585018f129e5b0923f59a852002211b90fb7610a2e40d2c9779205d248",
+      "size_bytes": 165496,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "cover",
+      "still": false,
+      "tags": [
+        "glitch",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-ge-transition-05-s-top",
+      "kind": "transition",
+      "path": "transitions/transition-ge-transition-05-s-top.mp4",
+      "source": "VIDMATION/overlays/Transitions/GE_Transition_05_S-Top.mp4",
+      "also_at": [],
+      "source_sha256": "e08c116c96e18845ba5fa92499c1735478590f0f792a826e31add16e02c82501",
+      "sha256": "80301613506b7f9dc32ca3f346a3a9535051c91d607900c157c5eb679158b6be",
+      "size_bytes": 42912,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "cover",
+      "still": false,
+      "tags": [
+        "glitch",
+        "transition"
+      ]
+    },
+    {
+      "id": "transition-resized-60fps-transition-sfx",
+      "kind": "transition",
+      "path": "transitions/transition-resized-60fps-transition-sfx.mp4",
+      "source": "FILM_FUSION/TRAN+SFX/resized_60fps_transition+sfx.mp4",
+      "also_at": [],
+      "source_sha256": "1d0f1cc33702df56b92d92758c1eff33d29f5ea419643dd7c29729361833e278",
+      "sha256": "7db139376620f262a8b5bbd1c7ac4055dee56f1e8836f026a0d3f0e4453d34be",
+      "size_bytes": 1166239,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "screen",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "transition"
+      ],
+      "sfx": "sfx-resized-60fps-transition-sfx"
+    },
+    {
+      "id": "transition-transition1",
+      "kind": "transition",
+      "path": "transitions/transition-transition1.mp4",
+      "source": "PYTHON/VIDEO-AUTOMATION/transitions/transition1.mov",
+      "also_at": [],
+      "source_sha256": "5b55a1ce3a5ee6b8afd26a6ce162bae080900f743d56f0efaf47b7db3848c3af",
+      "sha256": "1985d4874ed05d7aa8a8622c43197de96703aa256dcc087465877263610bfc33",
+      "size_bytes": 2578974,
+      "license": "attested-by-owner-2026-10-24",
+      "duration_ms": 500,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "blend": "overlay",
+      "fit": "rotate",
+      "still": false,
+      "tags": [
+        "transition"
+      ]
+    }
+  ],
+  "skipped": [
+    {
+      "source": "FILM_FUSION/OVERLAYS/16mm _film_grain_encoded.mp4",
+      "reason": "re-encode of FILM_FUSION/OVERLAYS/16mm FILM GRAIN.mp4"
+    },
+    {
+      "source": "PYTHON/VIDEO-AUTOMATION/transitions/FG_transition_encoded.mp4",
+      "reason": "re-encode of FILM_FUSION/TRANSITIONS/FG_Transition_05_S.mp4"
+    },
+    {
+      "source": "PYTHON/VIDEO-AUTOMATION/transitions/transition1-1.mov",
+      "reason": "re-encode of PYTHON/VIDEO-AUTOMATION/transitions/transition1.mov"
+    }
+  ]
+}

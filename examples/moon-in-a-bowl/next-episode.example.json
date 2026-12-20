@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "title": "After the Rain",
+  "library": "local-library.json",
+  "sections": [
+    {
+      "use": "section-01",
+      "label": "The pause",
+      "frames": 168,
+      "cut_frames": {
+        "shot-003": 72
+      },
+      "cues": [
+        {
+          "frame": 103,
+          "label": "Let the room breathe"
+        }
+      ]
+    }
+  ],
+  "use_mix": true,
+  "bind": {
+    "art-01": "art-19",
+    "mix": "music"
+  },
+  "captions": [
+    {
+      "start": 86,
+      "end": 145,
+      "text": "Listen before you name the sound."
+    }
+  ]
+}

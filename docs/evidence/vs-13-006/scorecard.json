@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "job_id": "dbc823fb-187a-43d6-8551-13d9f03fb66d",
+  "status": "needs_review",
+  "output_sha256": "3607062848ddabd9c97a24334931e2543efc855c130c0b1db9cb3b58b45d151a",
+  "reference": null,
+  "bar": {
+    "pace": null,
+    "rubric_min": null,
+    "final_qa_min": null
+  },
+  "measured": {
+    "duration_s": 52.233,
+    "width": 1080,
+    "height": 1920,
+    "fps": 30.0,
+    "cuts_per_min": 3.446,
+    "median_shot_s": 10.8,
+    "wpm": 124.1,
+    "word_count": 108,
+    "chapter_count": 3
+  },
+  "pacing": [],
+  "rubric": {
+    "applicable": false
+  },
+  "claims": {
+    "applicable": false
+  },
+  "final_qa": {
+    "applicable": false
+  },
+  "numeric": {
+    "passed": true,
+    "checks": [
+      {
+        "name": "video_file",
+        "passed": true,
+        "detail": "playable"
+      },
+      {
+        "name": "shape",
+        "passed": true,
+        "detail": "1080x1920, wanted 1080x1920"
+      },
+      {
+        "name": "audio",
+        "passed": true,
+        "detail": "has an audio track"
+      },
+      {
+        "name": "audio_not_silent",
+        "passed": true,
+        "detail": "loudest point -1.5 dB"
+      },
+      {
+        "name": "captions",
+        "passed": true,
+        "detail": "29 captions"
+      },
+      {
+        "name": "captions_timing",
+        "passed": true,
+        "detail": "last caption ends at 50.8 s of 52.2"
+      }
+    ]
+  },
+  "technical": {
+    "passed": true,
+    "problems": []
+  },
+  "defects": [
+    "no reference profile for this template: the pace bar cannot be derived"
+  ],
+  "human_verdict": {
+    "verdict": "pending",
+    "note": "",
+    "at": null
+  },
+  "computed_at": "2026-12-14T02:30:06.315452+00:00",
+  "publish_gate": {
+    "open": false,
+    "reason": "needs_review: this video is below the quality bar (no reference profile for this template: the pace bar cannot be derived)"
+  }
+}

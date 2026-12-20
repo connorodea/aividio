@@ -1,0 +1,10 @@
+{
+ "method": "GET",
+ "url": "https://api.openalex.org/works",
+ "params": {
+  "search": "Zeigarnik effect",
+  "per-page": "5"
+ },
+ "status": 200,
+ "body": "{\"results\": [{\"id\": \"https://openalex.org/W192700003\", \"display_name\": \"On Finished and Unfinished Tasks (Zeigarnik Effect)\", \"publication_year\": 1927, \"type\": \"article\", \"doi\": \"https://doi.org/10.1007/BF02411556\", \"authorships\": [{\"author\": {\"display_name\": \"Bluma Zeigarnik\"}}], \"primary_location\": {\"source\": {\"display_name\": \"Psychologische Forschung\"}}, \"abstract\": \"In laboratory memory experiments, participants recalled interrupted tasks nearly 90 percent better than completed tasks, a phenomenon named the Zeigarnik effect.\"}]}"
+}

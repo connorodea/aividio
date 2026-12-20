@@ -1,0 +1,42 @@
+{
+  "id": "extract-local-gate-runner-package",
+  "title": "Extract local-gate runner and sharded pytest/status kit for future zero-Actions repos",
+  "category": "architecture",
+  "impact": "medium",
+  "effort": "medium",
+  "objective": "Package Video Studio's local quality gate (`scripts/gate.sh`, `scripts/gate_shards.py`, `.env` isolation, host DB/Redis reuse, JUnit aggregation, and GitHub commit-status posting) as a reusable standalone Python CLI (`local-gate`) for all zero-GitHub-Actions projects.",
+  "context": "Audit finding FUTURE-01: Multiple repositories across Connor's workspace disable GitHub Actions for cost and rely on local merge gates posting GitHub commit statuses. Today every repo copies brittle bash scripts and ad-hoc wrappers (`gate-noenv.sh`, docker shims). Extracting a clean, config-driven `local-gate` package eliminates repeated CI drift across future software.",
+  "source_of_truth": [
+    "scripts/gate.sh",
+    "scripts/gate_shards.py",
+    "scripts/license_check.py",
+    "CONTRIBUTING.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Keep the extracted package dependency-light (Python stdlib + optional pytest plugin) and MIT-licensed so any project can adopt it via `uvx` or dev extra.",
+    "Do not break `scripts/gate.sh` in video-studio during extraction; video-studio can adopt it as a thin wrapper once v0.1 is verified."
+  ],
+  "execution_steps": [
+    "Design `local-gate.toml` declarative config schema (lint/format commands, license check, migration check, shard count, env scrub list, host service ports, required GitHub status context).",
+    "Extract `split_shards`, `read_junit`, per-shard DB lifecycle hooks, `.env` scrubber, clean-tree/pushed-HEAD guards, and `gh api statuses` poster into a standalone repo/package (`packages/local-gate` or dedicated repo).",
+    "Add unit tests covering deterministic shard balancing, JUnit failure/skip parsing, clean-tree rejection, and dry-run status posting.",
+    "Verify `video-studio`'s `scripts/gate.sh` can delegate to `local-gate` with zero regression."
+  ],
+  "acceptance_criteria": [
+    "`local-gate run --dry-run` works on both `video-studio` and a second sample Python repo using only a `local-gate.toml` file.",
+    "All unit tests in `local-gate` pass with 0 external Docker dependencies required when host services are up."
+  ],
+  "non_goals": [
+    "Building a hosted CI SaaS or web dashboard."
+  ],
+  "dependencies": [
+    "shard-and-parallelize-local-gate"
+  ],
+  "stop_conditions": [
+    "Owner decision on hosting location: monorepo `packages/` vs standalone GitHub repo `connorodea/local-gate`."
+  ],
+  "status": "proposed"
+}

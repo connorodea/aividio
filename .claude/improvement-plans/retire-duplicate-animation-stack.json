@@ -1,0 +1,45 @@
+{
+  "id": "retire-duplicate-animation-stack",
+  "title": "Retire duplicate src/video_studio/animation/ branch and sunset AnimationUnlimited subprocess adapter",
+  "category": "architecture",
+  "impact": "high",
+  "effort": "medium",
+  "objective": "Consolidate Video Studio onto one canonical deterministic animation package (`src/video_studio/anim/` + `graphics/render.py`) by formally retiring `feat/unify-animationunlimited` (`src/video_studio/animation/`) and gating/sunsetting the external `studio/animation.py` subprocess adapter once VS-14-007 lands.",
+  "context": "Audit finding ARCH-01 & converge-review.md:62: Three competing animation paths exist across main and branches \u2014 canonical `src/video_studio/anim/` on main (+ `feat/vs14-005-voice-timing`), external subprocess adapter `src/video_studio/studio/animation.py` (hardcoded 16:9 @ 24fps, broken setuptools packaging, always calls paid LLM/image APIs), and `origin/feat/unify-animationunlimited` (78 commits, 142 files, +17,213 LOC adding a second `src/video_studio/animation/` package with OpenToonz Docker). This conflicts directly with the owner native-animation mandate (`docs/agent/AIVIDIO_NATIVE_PRODUCTION_PROMPT.md`).",
+  "source_of_truth": [
+    "docs/audits/2026-12-12-comprehensive-audit.md",
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/converge-review.md",
+    "src/video_studio/studio/animation.py",
+    "src/video_studio/anim/",
+    "docs/DECISIONS.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Do NOT delete the remote branch `origin/feat/unify-animationunlimited` without explicit owner confirmation; archive the decision in `docs/DECISIONS.md` and prevent accidental merge.",
+    "Keep `POST /v1/studio/animations` API contract stable by switching its backend implementation to `anim` (`VS-14-007`) rather than breaking callers."
+  ],
+  "execution_steps": [
+    "Record an Architecture Decision Record in `docs/DECISIONS.md` designating `src/video_studio/anim/` + `graphics/render.py` as the sole canonical animation engine and marking `feat/unify-animationunlimited` (`src/video_studio/animation/`) as superseded/do-not-merge.",
+    "Audit `feat/unify-animationunlimited` for any unique MIT-safe non-renderer utilities worth porting (note: `review-p0.md:19` already confirmed its `spec/timing.py` lacks visemes and was rejected for reuse).",
+    "Once `VS-14-007` wires `AnimationBackend` onto native `anim/`, deprecate and remove the external `animationunlimited` optional extra from `pyproject.toml` and update `docs/AGENT_API.md:218-230`.",
+    "Add an import-guard test verifying no `src/video_studio/animation/` duplicate package is introduced."
+  ],
+  "acceptance_criteria": [
+    "`docs/DECISIONS.md` documents the single-animation-package decision and sunset plan for `studio/animation.py`.",
+    "`tests/test_architecture_guards.py` enforces absence of duplicate `src/video_studio/animation` package.",
+    "After `VS-14-007`, `POST /v1/studio/animations` routes to native `anim/` and supports 9:16 as well as 16:9."
+  ],
+  "non_goals": [
+    "Implementing `VS-14-005`, `VS-14-006`, or `VS-14-007` themselves (already tracked in `plan.json`)."
+  ],
+  "dependencies": [
+    "VS-14-006",
+    "VS-14-007"
+  ],
+  "stop_conditions": [
+    "Owner decides to keep OpenToonz as an optional secondary renderer despite the native-animation rule."
+  ],
+  "status": "proposed"
+}

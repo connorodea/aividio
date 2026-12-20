@@ -1,0 +1,43 @@
+{
+  "id": "decouple-binary-font-assets-from-git",
+  "title": "Move 17 MB NotoSansCJKsc-Bold.otf out of git into SHA-256-verified asset fetch/Docker layer",
+  "category": "tech-debt",
+  "impact": "medium",
+  "effort": "small",
+  "objective": "Prevent multi-megabyte binary font blobs (like the 17 MB NotoSansCJKsc-Bold.otf on feat/localize-dub) from bloating git clones and worktrees by fetching them via a SHA-256-verified asset script and Docker build layer.",
+  "context": "Audit finding ARCH-04: `git diff --stat origin/main...origin/feat/localize-dub` commits `src/video_studio/assets/fonts/NotoSansCJKsc-Bold.otf` (17,002,248 bytes) directly into git. With dozens of active worktrees on `/Volumes/GDriveODEA`, committing 17 MB binary fonts permanently inflates repo clones and packfiles, whereas `scripts/effects_pack.py` already demonstrates clean out-of-git SHA-256-pinned asset installation.",
+  "source_of_truth": [
+    "docs/audits/2026-12-12-comprehensive-audit.md",
+    "scripts/effects_pack.py",
+    "Dockerfile",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Keep OFL license text files (`OFL-NotoSans*.txt`) and SHA-256 manifest in git; only externalize multi-MB `.otf`/`.ttf` binaries (>500 KB).",
+    "Maintain offline testability: unit tests must not require live network access to Google Fonts/GitHub."
+  ],
+  "execution_steps": [
+    "Create a pinned `src/video_studio/assets/fonts/manifest.json` storing font IDs, SIL OFL license refs, upstream URLs, and exact SHA-256 checksums.",
+    "Add `scripts/fetch_fonts.py` (modeled on `scripts/effects_pack.py`) to download/verify fonts into `$VS_DATA_DIR/fonts` or `/usr/share/fonts/aividio` during Docker image build and `scripts/setup-dev.sh`.",
+    "Update `feat/localize-dub` (before merge, or immediately after) to remove the 17 MB `.otf` from git while keeping the small Arabic/Hebrew subset fonts (or fetching all three via the manifest) and falling back cleanly with a clear error message when CJK font is not installed.",
+    "Add a pre-commit / test guard flagging any newly committed binary asset >1 MB under `src/`."
+  ],
+  "acceptance_criteria": [
+    "No binary font file >1 MB is tracked in `git ls-files src/`.",
+    "`scripts/fetch_fonts.py --verify` validates SHA-256 checksums and exits non-zero on mismatch.",
+    "`uv run pytest -q tests/test_localize_dub.py tests/test_caption_translations.py` passes offline."
+  ],
+  "non_goals": [
+    "Rewriting already-merged git history on main."
+  ],
+  "dependencies": [
+    "feat/localize-dub"
+  ],
+  "stop_conditions": [
+    "Upstream Noto CJK font mirror URL is unstable (host a pinned mirror in R2/S3 or GitHub Release asset with SHA-256)."
+  ],
+  "status": "proposed"
+}

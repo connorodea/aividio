@@ -1,0 +1,14 @@
+{
+ "method": "GET",
+ "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+ "status": 200,
+ "params": {
+  "tool": "video-studio",
+  "db": "pubmed",
+  "term": "(\"tirzepatide\" OR \"Zepbound\" OR \"Mounjaro\" OR \"GIP GLP-1 receptor agonist\") AND (doping OR WADA OR \"anti-doping\")",
+  "retmax": "2",
+  "retmode": "json",
+  "sort": "relevance"
+ },
+ "body": "{\"header\":{\"type\":\"esearch\",\"version\":\"0.3\"},\"esearchresult\":{\"count\":\"520\",\"retmax\":\"2\",\"retstart\":\"0\",\"idlist\":[\"31742912\",\"20020368\"],\"translationset\":[{\"from\":\"doping\",\"to\":\"\\\"doped\\\"[All Fields] OR \\\"doping in sports\\\"[MeSH Terms] OR (\\\"doping\\\"[All Fields] AND \\\"sports\\\"[All Fields]) OR \\\"doping in sports\\\"[All Fields] OR \\\"doping\\\"[All Fields] OR \\\"dopings\\\"[All Fields]\"}],\"querytranslation\":\"(\\\"tirzepatide\\\"[All Fields] OR \\\"Zepbound\\\"[All Fields] OR \\\"Mounjaro\\\"[All Fields] OR ((\\\"receptor\\\"[All Fields] OR \\\"receptor s\\\"[All Fields] OR \\\"receptors\\\"[All Fields]) AND (\\\"agonist\\\"[All Fields] OR \\\"agonist s\\\"[All Fields] OR \\\"agonistic\\\"[All Fields] OR \\\"agonistically\\\"[All Fields] OR \\\"agonistics\\\"[All Fields] OR \\\"agonists\\\"[MeSH Subheading] OR \\\"agonists\\\"[All Fields]))) AND (\\\"doped\\\"[All Fields] OR \\\"doping in sports\\\"[MeSH Terms] OR (\\\"doping\\\"[All Fields] AND \\\"sports\\\"[All Fields]) OR \\\"doping in sports\\\"[All Fields] OR \\\"doping\\\"[All Fields] OR \\\"dopings\\\"[All Fields] OR \\\"WADA\\\"[All Fields] OR \\\"anti-doping\\\"[All Fields])\",\"warninglist\":{\"phrasesignored\":[],\"quotedphrasesnotfound\":[\"\\\"GIPGLP-1 receptor agonist\\\"\"],\"outputmessages\":[]}}}\n"
+}

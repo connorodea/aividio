@@ -1,9 +1,0 @@
-"""Multi-channel notification system for AIVIDIO.
-
-Supports email (Resend/SMTP), Discord webhooks, Slack webhooks,
-and in-app notifications stored in the database.
-"""
-
-from aividio.notifications.manager import NotificationManager
-
-__all__ = ["NotificationManager"]

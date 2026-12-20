@@ -1,0 +1,16 @@
+name = "video-studio-uptime"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[kv_namespaces]]
+binding = "STATE"
+id = "e0cf1e32de7745079f321273fc2063c1"
+
+[vars]
+TARGET_URL = "https://studio.aividio.com/ready"
+ALERT_TO = "cpodea5@gmail.com"
+ALERT_FROM = "Video Studio Uptime <studio@aividio.com>"

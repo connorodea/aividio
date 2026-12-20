@@ -1,0 +1,23 @@
+{
+  "name": "n8n-nodes-video-studio",
+  "version": "1.0.0",
+  "description": "n8n community nodes for Video Studio job creation and signed REST-hook triggers",
+  "license": "MIT",
+  "keywords": [
+    "n8n-community-node-package",
+    "video-studio",
+    "automation",
+    "video"
+  ],
+  "main": "index.js",
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": [
+      "dist/credentials/VideoStudioApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/VideoStudio/VideoStudio.node.js",
+      "dist/nodes/VideoStudio/VideoStudioTrigger.node.js"
+    ]
+  }
+}

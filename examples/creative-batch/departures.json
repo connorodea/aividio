@@ -1,0 +1,17 @@
+[
+  {
+    "station": "Westport",
+    "departure": "08:12",
+    "platform": "04"
+  },
+  {
+    "station": "Northbank",
+    "departure": "10:46",
+    "platform": "07"
+  },
+  {
+    "station": "Eastvale",
+    "departure": "12:35",
+    "platform": "12"
+  }
+]

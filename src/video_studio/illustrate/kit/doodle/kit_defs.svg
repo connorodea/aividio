@@ -1,0 +1,83 @@
+<!-- KIT DEFS: paste inside <svg> as-is. Canvas is 1920x1080. -->
+<defs>
+  <!-- hand-drawn wobble: apply filter="url(#ink)" to a <g> wrapping line art -->
+  <filter id="ink" x="-5%" y="-5%" width="110%" height="110%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.018" numOctaves="2" seed="3" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="5" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+  <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+    <feGaussianBlur stdDeviation="18"/>
+  </filter>
+
+  <!-- ===== HEADS (centre 0,0, radius 70). Use at the point where the head should sit. ===== -->
+  <g id="head-base"><circle r="70" fill="#fff" stroke="#1d1d1d" stroke-width="7"/></g>
+  <g id="head-neutral"><use href="#head-base"/>
+    <ellipse cx="-22" cy="-6" rx="6" ry="8" fill="#1d1d1d"/><ellipse cx="22" cy="-6" rx="6" ry="8" fill="#1d1d1d"/>
+    <path d="M-34 -26 q12 -6 24 0 M10 -26 q12 -6 24 0" stroke="#1d1d1d" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path d="M-16 30 h32" stroke="#1d1d1d" stroke-width="6" stroke-linecap="round"/></g>
+  <g id="head-happy"><use href="#head-base"/>
+    <path d="M-30 -6 q8 -10 16 0 M14 -6 q8 -10 16 0" stroke="#1d1d1d" stroke-width="6" fill="none" stroke-linecap="round"/>
+    <path d="M-26 20 q26 26 52 0" stroke="#1d1d1d" stroke-width="6" fill="none" stroke-linecap="round"/></g>
+  <g id="head-curious"><use href="#head-base"/>
+    <ellipse cx="-22" cy="-4" rx="6" ry="8" fill="#1d1d1d"/><ellipse cx="22" cy="-4" rx="7" ry="10" fill="#1d1d1d"/>
+    <path d="M-34 -22 q12 -2 24 2 M8 -36 q14 -10 28 -2" stroke="#1d1d1d" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path d="M-12 32 q14 -6 26 0" stroke="#1d1d1d" stroke-width="6" fill="none" stroke-linecap="round"/></g>
+  <g id="head-worried"><use href="#head-base"/>
+    <ellipse cx="-22" cy="-2" rx="6" ry="8" fill="#1d1d1d"/><ellipse cx="22" cy="-2" rx="6" ry="8" fill="#1d1d1d"/>
+    <path d="M-36 -20 q12 -12 24 -16 M12 -36 q12 4 24 16" stroke="#1d1d1d" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path d="M-20 36 q20 -16 40 0" stroke="#1d1d1d" stroke-width="6" fill="none" stroke-linecap="round"/></g>
+  <g id="head-surprised"><use href="#head-base"/>
+    <circle cx="-22" cy="-6" r="9" fill="#1d1d1d"/><circle cx="22" cy="-6" r="9" fill="#1d1d1d"/>
+    <path d="M-36 -34 q12 -8 24 -2 M12 -36 q12 -6 24 2" stroke="#1d1d1d" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <ellipse cx="0" cy="32" rx="10" ry="13" fill="#1d1d1d"/></g>
+  <g id="head-thinking"><use href="#head-base"/>
+    <path d="M-30 -4 h14 M16 -4 h14" stroke="#1d1d1d" stroke-width="7" stroke-linecap="round"/>
+    <path d="M-34 -22 q12 -6 24 4 M10 -26 q12 -10 26 -2" stroke="#1d1d1d" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path d="M-10 30 q10 4 22 -4" stroke="#1d1d1d" stroke-width="6" fill="none" stroke-linecap="round"/></g>
+  <g id="head-smug"><use href="#head-base"/>
+    <path d="M-30 -4 q8 -6 16 0 M14 -4 q8 -6 16 0" stroke="#1d1d1d" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <path d="M-34 -24 h22 M12 -28 q12 -6 24 0" stroke="#1d1d1d" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path d="M-16 28 q20 10 34 -8" stroke="#1d1d1d" stroke-width="6" fill="none" stroke-linecap="round"/></g>
+  <g id="head-sad"><use href="#head-base"/>
+    <ellipse cx="-22" cy="0" rx="6" ry="7" fill="#1d1d1d"/><ellipse cx="22" cy="0" rx="6" ry="7" fill="#1d1d1d"/>
+    <path d="M-34 -16 q12 -10 22 -14 M12 -30 q10 4 22 14" stroke="#1d1d1d" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path d="M-18 38 q18 -14 36 0" stroke="#1d1d1d" stroke-width="6" fill="none" stroke-linecap="round"/>
+    <path d="M28 12 q-6 12 0 16 q6 -4 0 -16z" fill="#7fb3e6"/></g>
+
+  <!-- ===== BODIES (neck at 0,0, feet at y=290). Put a head at (x, y-62) above the body's (x,y). ===== -->
+  <g id="body-stand" stroke="#1d1d1d" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 0 V160 M0 160 L-40 290 M0 160 L40 290 M0 40 L-60 140 M0 40 L60 140"/></g>
+  <g id="body-point" stroke="#1d1d1d" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 0 V160 M0 160 L-40 290 M0 160 L40 290 M0 40 L-60 140 M0 40 L120 0 l22 -30"/></g>
+  <g id="body-present" stroke="#1d1d1d" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 0 V160 M0 160 L-40 290 M0 160 L40 290 M0 40 L-60 140 M0 40 L110 60 l20 -10"/></g>
+  <g id="body-shrug" stroke="#1d1d1d" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 0 V160 M0 160 L-40 290 M0 160 L40 290 M0 40 L-70 70 L-100 20 M0 40 L70 70 L100 20"/></g>
+  <g id="body-think" stroke="#1d1d1d" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 0 V160 M0 160 L-40 290 M0 160 L40 290 M0 40 L-60 140 M0 40 L50 90 L20 -10"/></g>
+  <g id="body-walk" stroke="#1d1d1d" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 0 L8 160 M8 160 L-50 280 M8 160 L60 230 L50 290 M0 40 L-50 130 M0 40 L60 120"/></g>
+  <g id="body-kneel" stroke="#1d1d1d" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 60 V200 M0 200 L80 210 L80 290 M0 200 L-30 290 L-80 290 M0 100 L90 200 M0 100 L-40 190"/></g>
+  <g id="body-wave" stroke="#1d1d1d" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 0 V160 M0 160 L-40 290 M0 160 L40 290 M0 40 L-60 140 M0 40 L80 0 L100 -80"/></g>
+  <g id="body-armscrossed" stroke="#1d1d1d" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 0 V160 M0 160 L-40 290 M0 160 L40 290 M0 40 L-40 80 L40 90 M0 40 L40 70 L-40 95"/></g>
+
+  <!-- ===== PROPS (centred at 0,0, roughly 120px) ===== -->
+  <g id="prop-question"><text x="0" y="40" font-family="&quot;Patrick Hand&quot;, &quot;Comic Neue&quot;, cursive" font-size="130" font-weight="700" text-anchor="middle" fill="#e8a33d" stroke="#1d1d1d" stroke-width="4">?</text></g>
+  <g id="prop-check"><circle r="55" fill="#8fc79a" stroke="#1d1d1d" stroke-width="6"/><path d="M-26 0 l18 20 l34 -38" stroke="#1d1d1d" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <g id="prop-cross"><circle r="55" fill="#e7837a" stroke="#1d1d1d" stroke-width="6"/><path d="M-22 -22 l44 44 M22 -22 l-44 44" stroke="#1d1d1d" stroke-width="9" stroke-linecap="round"/></g>
+  <g id="prop-heart"><path d="M0 40 C-70 -10 -50 -70 0 -36 C50 -70 70 -10 0 40z" fill="#f08a9b" stroke="#1d1d1d" stroke-width="6" stroke-linejoin="round"/></g>
+  <g id="prop-bulb"><circle cy="-20" r="80" fill="#ffe680" opacity="0.6" filter="url(#glow)"/><path d="M-36 10 C-70 -40 -40 -90 0 -90 C40 -90 70 -40 36 10 L30 40 H-30z" fill="#ffd95a" stroke="#1d1d1d" stroke-width="6" stroke-linejoin="round"/><path d="M-26 52 h52 M-20 66 h40" stroke="#1d1d1d" stroke-width="7" stroke-linecap="round"/></g>
+  <g id="prop-brain"><path d="M-60 10 C-80 -30 -50 -70 -10 -60 C0 -80 50 -80 60 -40 C90 -30 80 20 50 30 C40 50 -40 50 -60 10z" fill="#f4a9b8" stroke="#1d1d1d" stroke-width="6"/><path d="M-30 -40 q10 20 -6 40 M10 -55 q-10 25 10 45 M40 -20 q-20 10 -10 30" stroke="#1d1d1d" stroke-width="4" fill="none" stroke-linecap="round"/></g>
+  <g id="prop-clock"><circle r="60" fill="#fff" stroke="#1d1d1d" stroke-width="6"/><path d="M0 0 V-38 M0 0 L26 14" stroke="#1d1d1d" stroke-width="7" stroke-linecap="round"/><circle r="5" fill="#1d1d1d"/></g>
+  <g id="prop-magnifier"><circle cx="-14" cy="-14" r="44" fill="#dff1fb" stroke="#e05a6b" stroke-width="12"/><path d="M18 18 L64 64" stroke="#1d1d1d" stroke-width="16" stroke-linecap="round"/></g>
+  <g id="prop-paper"><path d="M-50 -66 H26 L50 -42 V66 H-50z" fill="#fbe1e4" stroke="#1d1d1d" stroke-width="6" stroke-linejoin="round"/><path d="M-30 -30 h56 M-30 -6 h56 M-30 18 h40 M-30 42 h48" stroke="#1d1d1d" stroke-width="5" stroke-linecap="round"/></g>
+  <g id="prop-gear"><path d="M-8 -60 h16 l4 14 l14 6 l12 -8 l12 12 l-8 12 l6 14 l14 4 v16 l-14 4 l-6 14 l8 12 l-12 12 l-12 -8 l-14 6 l-4 14 h-16 l-4 -14 l-14 -6 l-12 8 l-12 -12 l8 -12 l-6 -14 l-14 -4 v-16 l14 -4 l6 -14 l-8 -12 l12 -12 l12 8 l14 -6z" fill="#7fa7e0" stroke="#1d1d1d" stroke-width="5" stroke-linejoin="round"/><circle r="18" fill="#fff" stroke="#1d1d1d" stroke-width="5"/></g>
+  <g id="prop-thought"><path d="M-110 0 C-130 -60 -60 -90 -20 -70 C10 -110 90 -90 90 -40 C140 -30 120 40 70 40 C40 70 -40 70 -60 40 C-110 50 -130 20 -110 0z" fill="#fff" stroke="#1d1d1d" stroke-width="6"/><circle cx="-90" cy="80" r="14" fill="#fff" stroke="#1d1d1d" stroke-width="5"/><circle cx="-115" cy="110" r="8" fill="#fff" stroke="#1d1d1d" stroke-width="4"/></g>
+  <g id="prop-arrow"><path d="M-90 0 H60 M30 -34 L70 0 L30 34" stroke="#e0715e" stroke-width="14" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <g id="prop-eye"><path d="M-90 0 C-40 -60 40 -60 90 0 C40 60 -40 60 -90 0z" fill="#fff" stroke="#1d1d1d" stroke-width="6"/><circle r="30" fill="#7d9bb5" stroke="#1d1d1d" stroke-width="5"/><circle r="13" fill="#1d1d1d"/><circle cx="8" cy="-8" r="5" fill="#fff"/></g>
+  <g id="prop-mirror"><rect x="-70" y="-110" width="140" height="220" rx="70" fill="#cfe8f3" stroke="#8a6a3c" stroke-width="14"/><path d="M-30 -60 l30 -30 M-30 -20 l50 -50" stroke="#fff" stroke-width="8" stroke-linecap="round"/></g>
+  <g id="prop-dot"><circle r="16" fill="#e0525e" stroke="#1d1d1d" stroke-width="4"/></g>
+</defs>

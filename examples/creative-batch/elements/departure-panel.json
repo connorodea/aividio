@@ -1,0 +1,218 @@
+{
+  "layers": [
+    {
+      "id": "to-label",
+      "kind": "text",
+      "width": 616,
+      "height": 42,
+      "font_size": 25,
+      "color": "#B5C5BC",
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 52,
+          "y": 340
+        }
+      ],
+      "text": "DESTINATION"
+    },
+    {
+      "id": "destination",
+      "kind": "text",
+      "width": 626,
+      "height": 118,
+      "font_size": 91,
+      "color": "#EDEDE2",
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 48,
+          "y": 401
+        }
+      ],
+      "variable": "station"
+    },
+    {
+      "id": "track",
+      "kind": "rectangle",
+      "color": "#ADE3C2",
+      "width": 575,
+      "height": 4,
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 62,
+          "y": 628,
+          "scale": 0.03,
+          "easing": "ease_out"
+        },
+        {
+          "frame": 18,
+          "x": 62,
+          "y": 628
+        }
+      ]
+    },
+    {
+      "id": "stop-1",
+      "kind": "rectangle",
+      "color": "#ADE3C2",
+      "width": 21,
+      "height": 21,
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 52,
+          "y": 620
+        }
+      ]
+    },
+    {
+      "id": "stop-2",
+      "kind": "rectangle",
+      "color": "#ADE3C2",
+      "width": 21,
+      "height": 21,
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 239,
+          "y": 620
+        }
+      ]
+    },
+    {
+      "id": "stop-3",
+      "kind": "rectangle",
+      "color": "#ADE3C2",
+      "width": 21,
+      "height": 21,
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 428,
+          "y": 620
+        }
+      ]
+    },
+    {
+      "id": "stop-4",
+      "kind": "rectangle",
+      "color": "#ADE3C2",
+      "width": 21,
+      "height": 21,
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 628,
+          "y": 620
+        }
+      ]
+    },
+    {
+      "id": "details-rule",
+      "kind": "rectangle",
+      "color": "#51635A",
+      "width": 616,
+      "height": 2,
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 52,
+          "y": 792
+        }
+      ]
+    },
+    {
+      "id": "dep-label",
+      "kind": "text",
+      "width": 394,
+      "height": 46,
+      "font_size": 25,
+      "color": "#B5C5BC",
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 52,
+          "y": 849
+        }
+      ],
+      "text": "DEPARTURE"
+    },
+    {
+      "id": "platform-label",
+      "kind": "text",
+      "width": 194,
+      "height": 46,
+      "font_size": 25,
+      "color": "#B5C5BC",
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 475,
+          "y": 849
+        }
+      ],
+      "text": "PLATFORM"
+    },
+    {
+      "id": "time",
+      "kind": "text",
+      "width": 414,
+      "height": 110,
+      "font_size": 83,
+      "color": "#ADE3C2",
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 48,
+          "y": 921
+        }
+      ],
+      "variable": "departure"
+    },
+    {
+      "id": "platform",
+      "kind": "text",
+      "width": 194,
+      "height": 110,
+      "font_size": 83,
+      "color": "#EDEDE2",
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 473,
+          "y": 921
+        }
+      ],
+      "variable": "platform"
+    },
+    {
+      "id": "bottom-rule",
+      "kind": "rectangle",
+      "color": "#51635A",
+      "width": 616,
+      "height": 2,
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 52,
+          "y": 1194
+        }
+      ]
+    }
+  ]
+}

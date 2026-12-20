@@ -1,0 +1,52 @@
+{
+  "assets": [
+    {
+      "duration_ms": 60000,
+      "id": "music-bundled-ambient-pulse",
+      "kind": "music",
+      "license": "CC0-1.0 (original work, Video Studio)",
+      "path": "music/ambient-pulse.m4a",
+      "sha256": "b2695478f44aad1e1b4d6c01b2587469d0104fa8c4d31c8a504228792080a6e7",
+      "size_bytes": 495883,
+      "source": "video-studio-bundled-audio",
+      "tags": [
+        "ambient",
+        "cinematic",
+        "underscore",
+        "cc0"
+      ]
+    },
+    {
+      "duration_ms": 350,
+      "id": "sfx-bundled-whoosh",
+      "kind": "sfx",
+      "license": "CC0-1.0 (original work, Video Studio)",
+      "path": "sfx/whoosh-soft.m4a",
+      "sha256": "6cec9446741186985150291472e76e0bcafee8a7da6d754af23344b64399aaf2",
+      "size_bytes": 5069,
+      "source": "video-studio-bundled-audio",
+      "tags": [
+        "transition",
+        "whoosh",
+        "cc0"
+      ]
+    },
+    {
+      "duration_ms": 400,
+      "id": "sfx-bundled-intro",
+      "kind": "sfx",
+      "license": "CC0-1.0 (original work, Video Studio)",
+      "path": "sfx/intro-riser.m4a",
+      "sha256": "a5f6be0fd41f97d1610208af0fe9302a40ab8cf70e309264a98aaa62eaba4439",
+      "size_bytes": 5724,
+      "source": "video-studio-bundled-audio",
+      "tags": [
+        "intro",
+        "riser",
+        "cc0"
+      ]
+    }
+  ],
+  "license": "CC0-1.0 (original work, Video Studio)",
+  "version": 1
+}

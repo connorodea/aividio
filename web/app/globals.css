@@ -1,0 +1,201 @@
+@import "tailwindcss";
+
+/* Theme is a class on <html> ("dark"), set before paint by the inline script in app/layout.tsx. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --vs-canvas: #f0f1f3;
+  --vs-surface: #fff;
+  --vs-raised: #f7f8fa;
+  --vs-sunken: #edeff2;
+  --vs-ink: #17191e;
+  --vs-muted: #535966;
+  --vs-faint: #646b78;
+  --vs-line: #dde0e6;
+  --vs-line-strong: #828b9a;
+  --vs-accent: #1455c4;
+  --vs-accent-hover: #0e449f;
+  --vs-on-accent: #fff;
+  --vs-ring: #345ee0;
+  --vs-success: #087451;
+  --vs-success-soft: #e6f5ed;
+  --vs-danger: #b42332;
+  --vs-danger-soft: #fdeef0;
+  --vs-warn: #884909;
+  --vs-warn-soft: #fff2dd;
+  --vs-info: #294db7;
+  --vs-info-soft: #e9eefc;
+  --vs-scrim: rgb(16 19 26 / 0.45);
+}
+
+.dark {
+  color-scheme: dark;
+  --vs-canvas: #0b0c0e;
+  --vs-surface: #14161a;
+  --vs-raised: #1b1e23;
+  --vs-sunken: #101216;
+  --vs-ink: #f3f4f6;
+  --vs-muted: #adb2bd;
+  --vs-faint: #9299a7;
+  --vs-line: #2a2e36;
+  --vs-line-strong: #667184;
+  --vs-accent: #9bc8ff;
+  --vs-accent-hover: #c2dcff;
+  --vs-on-accent: #111c42;
+  --vs-ring: #a0b5ff;
+  --vs-success: #6fdeb1;
+  --vs-success-soft: #123327;
+  --vs-danger: #ff8891;
+  --vs-danger-soft: #3c1d24;
+  --vs-warn: #f4c47b;
+  --vs-warn-soft: #3a2b19;
+  --vs-info: #a4baff;
+  --vs-info-soft: #202c52;
+  --vs-scrim: rgb(3 4 6 / 0.65);
+}
+
+@theme inline {
+  --color-canvas: var(--vs-canvas);
+  --color-surface: var(--vs-surface);
+  --color-raised: var(--vs-raised);
+  --color-sunken: var(--vs-sunken);
+  --color-ink: var(--vs-ink);
+  --color-muted: var(--vs-muted);
+  --color-faint: var(--vs-faint);
+  --color-line: var(--vs-line);
+  --color-line-strong: var(--vs-line-strong);
+  --color-accent: var(--vs-accent);
+  --color-accent-hover: var(--vs-accent-hover);
+  --color-on-accent: var(--vs-on-accent);
+  --color-ring: var(--vs-ring);
+  --color-success: var(--vs-success);
+  --color-success-soft: var(--vs-success-soft);
+  --color-danger: var(--vs-danger);
+  --color-danger-soft: var(--vs-danger-soft);
+  --color-warn: var(--vs-warn);
+  --color-warn-soft: var(--vs-warn-soft);
+  --color-info: var(--vs-info);
+  --color-info-soft: var(--vs-info-soft);
+  --color-scrim: var(--vs-scrim);
+
+  --font-sans:
+    "Inter Variable", "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
+  --font-display:
+    "Inter Variable", "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
+  --font-caption: "Arial Black", "Helvetica Neue", Impact, ui-sans-serif, sans-serif;
+
+  --radius-frame: 14px;
+}
+
+html {
+  background: var(--vs-canvas);
+}
+
+body {
+  @apply bg-canvas font-sans text-ink antialiased;
+  font-feature-settings: "cv11";
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--vs-ring);
+    outline-offset: 2px;
+  }
+}
+
+::selection {
+  background: var(--vs-accent);
+  color: var(--vs-on-accent);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Caption sample inside a 9:16 frame; sizes are in container units so they scale with the frame. */
+.caption-sample {
+  font-family: var(--font-caption);
+  font-weight: 900;
+  line-height: 1.12;
+  paint-order: stroke fill;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+@keyframes vs-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--vs-sunken) 25%, var(--vs-raised) 50%, var(--vs-sunken) 75%);
+  background-size: 200% 100%;
+  animation: vs-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes vs-scan {
+  0% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(100%);
+  }
+}
+
+.render-scan {
+  animation: vs-scan 2.4s linear infinite;
+}
+
+@keyframes vs-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.toast-in {
+  animation: vs-toast-in 160ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .render-scan,
+  .toast-in {
+    animation: none;
+  }
+  * {
+    transition-duration: 0ms !important;
+  }
+}
+
+
+/* The public entry page uses an atmospheric canvas around Studio's own preview frames. */
+.studio-entry {
+  background:
+    radial-gradient(ellipse at 90% 95%, #a3ded5a8 0%, transparent 45%),
+    radial-gradient(ellipse at 6% 74%, #74bde68f 0%, transparent 40%),
+    linear-gradient(158deg, #141e55 2%, #1853aa 49%, #75bfdb 100%);
+}
+
+.studio-entry-serif {
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.studio-create-header {
+  background: linear-gradient(115deg, #e8eeff, #dcefff 55%, #dcefe9);
+}
+
+.dark .studio-create-header {
+  background: linear-gradient(115deg, #172544, #1a3156 60%, #204348);
+}

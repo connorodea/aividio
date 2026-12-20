@@ -1,0 +1,49 @@
+{
+  "id": "converge-held-tools-and-motion-branches",
+  "title": "Rework held tools-{audio,enhance,generative} and motion-* branches onto existing modules",
+  "category": "architecture",
+  "impact": "high",
+  "effort": "large",
+  "objective": "Eliminate all remaining architectural duplications across the held tools-* and motion-* branches so each merges cleanly on top of existing `providers/budget.py`, `align.py`, `render.py`, and `graphics/render.py` without introducing duplicate engines or pricing tables.",
+  "context": "Audit finding ARCH-02 & converge-review.md: While `feat/film-director` (`86cc732`) and `feat/tools-ffmpeg` (`e2149bc`) were already reworked onto canonical modules, 6 pushed branches still contain unmerged duplications: `tools-generative` (duplicate pricing table vs `providers/budget.py`), `tools-audio` (re-implements `align.WhisperAligner`, overlaps `audio_polish` & `film_sfx`), `tools-enhance` (overlaps `audio_polish`), `motion-librosa` (duplicates `render._ffmpeg`/captions + `MotionEngine` registry), `motion-lemo-styles` & `motion-pixelfx` (wrap `graphics/render.py` behind redundant `MotionEngine`), and `motion-manim` (subprocess Manim renderer violating VS-14-006 gate).",
+  "source_of_truth": [
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/converge-review.md",
+    "docs/audits/2026-12-12-comprehensive-audit.md",
+    "src/video_studio/providers/budget.py",
+    "src/video_studio/align.py",
+    "src/video_studio/graphics/render.py"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Respect the converge-review merge order: land `tools-ffmpeg` -> `tools-image` -> `tools-segment` -> `tools-enhance` -> `tools-audio` -> `motion-librosa` -> `tools-generative` -> (after VS-14-006) `motion-lemo-styles` -> `motion-pixelfx`.",
+    "Keep `feat/motion-manim` parked (unmerged) until `VS-15-005` after `VS-14-006`, and retain all MIT/Apache-2.0 license notices and non-commercial weight refusals (BRIA, CC-BY-NC, Patch Pixel font)."
+  ],
+  "execution_steps": [
+    "Rework `feat/tools-generative`: delete `DEFAULT_*` / `VS_TOOLS_PRICING_JSON` duplicate pricing; wire persisted reservations, request IDs, and settlement through `providers/budget.py` while keeping rights/consent attestations.",
+    "Rework `feat/tools-enhance` and `feat/tools-audio`: select one canonical denoise/loudness path (reconciled with `VS-08-010`), make `transcribe` call `align.py`, and unify SFX generation with `film_sfx.py`.",
+    "Rework `feat/motion-librosa`: reclassify beat detection as an analysis tool under `tools/` (not a renderer), replace its duplicate ffmpeg/caption helpers with `render.py`, and remove `motion/base.py` / `motion/registry.py`.",
+    "After `VS-14-006`, rework `feat/motion-lemo-styles` and `feat/motion-pixelfx` to register as `graphics/templates` scene packs (dropping `MotionEngine`), vendor only used MIT JS modules, and deduplicate against `feat/creative-pixel-magnifier`.",
+    "Park `feat/motion-manim` with a pointer in `docs/DECISIONS.md` to reopen under `VS-15-005` as a `graphics` template rather than a subprocess engine.",
+    "Regenerate `uv.lock` once at the end of the wave instead of per-branch."
+  ],
+  "acceptance_criteria": [
+    "Zero duplicate `MotionEngine`, `VS_TOOLS_PRICING_JSON`, or re-implemented Whisper/FFmpeg wrappers remain across merged tool/motion modules.",
+    "Every merged branch passes `uv run ruff check src tests`, `scripts/license_check.py`, and its dedicated pytest suites.",
+    "`THIRD_PARTY_NOTICES.md` accurately lists every vendored MIT JS file and optional model caveat (Demucs MUSDB18, ElevenLabs paid tier)."
+  ],
+  "non_goals": [
+    "Merging `feat/motion-manim` before `VS-14-006`.",
+    "Re-reworking `feat/film-director` or `feat/tools-ffmpeg` (already completed at `86cc732` and `e2149bc`)."
+  ],
+  "dependencies": [
+    "feat/p0-budget-recovery",
+    "feat/tools-ffmpeg",
+    "VS-14-006"
+  ],
+  "stop_conditions": [
+    "Owner decision required on ElevenLabs SFX redistribution terms or Demucs MUSDB18 training-data provenance (`converge-review.md:88-92`)."
+  ],
+  "status": "proposed"
+}

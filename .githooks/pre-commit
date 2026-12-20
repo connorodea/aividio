@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Fast checks on every commit. The full merge bar is scripts/gate.sh.
+set -euo pipefail
+branch="$(git branch --show-current)"
+
+# The primary checkout stays on main and is never committed to; work happens in worktrees.
+if [[ "$(git rev-parse --git-dir)" == "$(git rev-parse --git-common-dir)" ]]; then
+  echo "pre-commit: this is the primary checkout; it stays on main. Use a worktree:" >&2
+  echo "  wt switch -c <type>/<name>" >&2
+  exit 1
+fi
+[[ "$branch" != "main" ]] || { echo "pre-commit: never commit on main; open a branch and a PR" >&2; exit 1; }
+
+if command -v gitleaks >/dev/null; then
+  gitleaks git --pre-commit --staged --no-banner --redact -l warn . || { echo "pre-commit: gitleaks found a secret" >&2; exit 1; }
+else
+  echo "pre-commit: gitleaks missing (brew install gitleaks); secret scan skipped" >&2
+fi
+
+# Block newly committed binary assets > 1 MB under src/ (externalize via a SHA-256 manifest instead).
+max_binary_bytes=$((1024 * 1024))
+while IFS=$'\t' read -r added deleted path; do
+  [[ -n "${path:-}" ]] || continue
+  is_binary=0
+  if [[ "$added" == "-" && "$deleted" == "-" ]]; then
+    is_binary=1
+  else
+    lower="$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')"
+    case "$lower" in
+      *.otf|*.ttf|*.ttc|*.woff|*.woff2|*.mp4|*.mov|*.wav|*.mp3|*.m4a|*.png|*.jpg|*.jpeg|*.webp|*.onnx|*.bin|*.zip|*.tar|*.gz)
+        is_binary=1 ;;
+    esac
+  fi
+  if (( is_binary == 1 )); then
+    size="$(git cat-file -s ":0:$path" 2>/dev/null || echo 0)"
+    if (( size > max_binary_bytes )); then
+      echo "pre-commit: binary asset > 1 MB staged under src/: $path ($size bytes)" >&2
+      echo "pre-commit: externalize large binaries via a SHA-256 manifest (see scripts/fetch_fonts.py)" >&2
+      exit 1
+    fi
+  fi
+done < <(git diff --cached --numstat --diff-filter=ACM -- 'src/')
+
+py=()
+while IFS= read -r f; do py+=("$f"); done < <(git diff --cached --name-only --diff-filter=ACMR -- '*.py')
+if (( ${#py[@]} > 0 )); then
+  # --force-exclude: files are passed by name, and ruff only honours pyproject excludes (legacy/) with it.
+  uv run --quiet ruff check --force-exclude "${py[@]}"
+  uv run --quiet ruff format --check --force-exclude "${py[@]}" || { echo "pre-commit: run 'uv run ruff format' and re-stage" >&2; exit 1; }
+fi

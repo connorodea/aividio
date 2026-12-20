@@ -1,0 +1,194 @@
+[
+  {
+    "id": "remove-legacy-filmfusion-v0-cves",
+    "title": "Archive and remove legacy/filmfusion-v0 manifests causing 194 Dependabot alerts",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "remediate-active-dependency-cves",
+    "title": "Upgrade 6 vulnerable packages across uv.lock and web/pnpm-lock.yaml",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "harden-fish-agent-webhook-auth",
+    "title": "Enforce fail-closed Fish webhook signature checks and durable replay dedupe",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "enforce-route-auth-coverage-test",
+    "title": "Add automated route-auth coverage gate and tighten Uvicorn proxy trust",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "replace-thread-unsafe-preexec-fn",
+    "title": "Replace thread-unsafe preexec_fn=cpu_limits with safe subprocess isolation and bounded pipes",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "unify-idempotency-keys-on-write-routes",
+    "title": "Add Idempotency-Key replay and 409 conflict checks to batches, experiments, edits, and exports",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "separate-celery-queues-and-dlq",
+    "title": "Isolate Celery task queues, bound JobDeferred retries, and add poison-pill DLQ quarantine",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "rechain-branch-alembic-migrations",
+    "title": "Resolve 4-way Alembic migration head collision and enforce single-head check",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "harden-budget-settlement-and-provider-idempotency",
+    "title": "Enforce settlement over-cap guards, fail-closed non-PG locking, and Replicate idempotency audit",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "fix-flaky-cli-desktop-timeouts",
+    "title": "Fix load-sensitive timeouts and uncached FFmpeg fixtures in tests/test_cli_desktop.py",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "backfill-untested-api-and-cli-modules",
+    "title": "Add direct unit and mocked-HTTP tests for untested CLI and backend API modules",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "add-default-run-3d-determinism-and-tenant-matrix",
+    "title": "Add default-run 3D determinism test and parameterized cross-tenant 404 matrix",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "shard-and-parallelize-local-gate",
+    "title": "Shard scripts/gate.sh across local CPU workers with native .env isolation and host Redis reuse",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "parallel-chunk-chromium-render",
+    "title": "Implement deterministic parallel frame-range chunk rendering for Chromium graphics",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "retire-duplicate-animation-stack",
+    "title": "Retire duplicate src/video_studio/animation/ branch and sunset AnimationUnlimited subprocess adapter",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "converge-held-tools-and-motion-branches",
+    "title": "Rework held tools-{audio,enhance,generative} and motion-* branches onto existing modules",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "split-monolithic-api-cli-mcp-god-files",
+    "title": "Decompose monolithic api.py, cli.py, mcp_server.py, and client.py merge-conflict hotspots",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "decouple-binary-font-assets-from-git",
+    "title": "Move 17 MB NotoSansCJKsc-Bold.otf out of git into SHA-256-verified asset fetch/Docker layer",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "reconcile-plan-json-ids-and-in-review-backlog",
+    "title": "Add plan.json ID uniqueness guard and batch-triage 15 In Review tasks",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "build-code-first-composition-sdk",
+    "title": "Build MIT-licensed TS/JSX composition SDK (@aividio/sdk) on sandboxed Chromium renderer",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "extend-render-spec-v2-templates-and-inline-providers",
+    "title": "Upgrade RenderSpec with spatial FX, parameterized templates ({{merge}}), and inline ProviderRef creation",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "add-ingest-serve-and-tenant-destinations",
+    "title": "Add Ingest transforms, durable Serve asset registry, and tenant-owned RenderSpec Destinations",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "neutralize-descript-adapter-branding-and-gate-mvp-spend",
+    "title": "Gate paid provider spend in scripts/mvp_acceptance.sh and neutralize competitor-named CLI group",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "sync-api-error-envelope-and-llms-docs",
+    "title": "Sync docs/API.md error format and src/video_studio/llms.py with merged #375 envelope and CLI/SSE",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "clean-stale-domain-worktree-and-rhubarb-docs",
+    "title": "Clean stale medicalrxlab, ToshibaODEA, Rhubarb CLI, and operator email references across docs",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "complete-studio-aividio-cutover-readiness",
+    "title": "Finalize studio.aividio.com cutover preflight, release script alignment, and dry-run/live split",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "add-budget-queue-and-worker-observability-alerts",
+    "title": "Add Prometheus metrics and alerts for budget burn, deferred jobs, worker memory, and reaper staleness",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "unify-cost-controls-and-per-tenant-compute-quotas",
+    "title": "Unify studio_usage, agent cost, and provider budget caps plus per-tenant subprocess quotas",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "extract-local-gate-runner-package",
+    "title": "Extract local-gate runner and sharded pytest/status kit for future zero-Actions repos",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "extract-agent-lane-orchestration-kit",
+    "title": "Extract multi-agent lane runner, model-policy guard, and cold-review harness into agent-lane-kit",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "extract-agent-cli-style-kit",
+    "title": "Extract Whop-style agent-first Python CLI framework (agent-cli-kit) from feat/cli-whop-style",
+    "status": "proposed",
+    "created": "2026-12-12"
+  },
+  {
+    "id": "extract-provider-budget-ledger-package",
+    "title": "Extract PostgreSQL-locked transactional AI cost ledger into provider-budget-ledger package",
+    "status": "proposed",
+    "created": "2026-12-12"
+  }
+]

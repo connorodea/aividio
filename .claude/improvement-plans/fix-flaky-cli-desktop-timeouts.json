@@ -1,0 +1,38 @@
+{
+  "id": "fix-flaky-cli-desktop-timeouts",
+  "title": "Fix load-sensitive timeouts and uncached FFmpeg fixtures in tests/test_cli_desktop.py",
+  "category": "missing-tests",
+  "impact": "high",
+  "effort": "small",
+  "objective": "Eliminate flaky timeouts in tests/test_cli_desktop.py under heavy CPU load so the local gate runs reliably even when parallel lanes are active.",
+  "context": "Audit finding TST-01 & STATE.md: `tests/test_cli_desktop.py:320-353` (`test_timeout_and_signal_reap_stream_processes`) spawns a cold Python interpreter importing `video_studio.cli` and running `ffprobe` with `--timeout 4`. Under host CPU load (45-85 on 10 cores), startup + probe exceeds 4s before the fake `ssh` script writes `(peer / 'processes')`, causing assertion failures or `runner.wait(timeout=20)` timeouts. Additionally, `fixture()` (`:56-62`) re-encodes synthetic MP4s with libx264 inside every test function.",
+  "source_of_truth": [
+    "tests/test_cli_desktop.py",
+    "src/video_studio/cli_desktop.py"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Keep full behavioral verification: the test must still prove SIGTERM and --timeout reap both the SSH peer and its child process group with zero partial destination files left behind."
+  ],
+  "execution_steps": [
+    "In `tests/test_cli_desktop.py`, hoist the default synthetic MP4 fixture into a `module`-scoped fixture and copy/link it per test instead of running `ffmpeg -c:v libx264` repeatedly.",
+    "In `test_timeout_and_signal_reap_stream_processes`, decouple cold Python startup from the proxy `--timeout` budget: either invoke `cli_desktop` directly after import via a lightweight ready-file handshake, or raise the timeout budget appropriately once the peer signals readiness and verify prompt termination.",
+    "Increase `runner.wait` ceiling cleanly (without slowing the happy path) and capture child stdout/stderr on failure for fast diagnostics.",
+    "Stress-test `uv run pytest -q tests/test_cli_desktop.py --count=5` (or 5-iteration shell loop) concurrently under synthetic CPU load to verify 0 flakes."
+  ],
+  "acceptance_criteria": [
+    "Running `tests/test_cli_desktop.py` 5 consecutive times under CPU load passes 5/5 with 0 timeouts.",
+    "Total runtime of `tests/test_cli_desktop.py` drops by >=40% compared to baseline.",
+    "`uv run ruff check tests/test_cli_desktop.py && uv run ruff format --check tests/test_cli_desktop.py` passes."
+  ],
+  "non_goals": [
+    "Mocking out FFmpeg verification in the other tests of `tests/test_cli_desktop.py`."
+  ],
+  "dependencies": [],
+  "stop_conditions": [
+    "Root cause turns out to be a deadlock in `src/video_studio/cli_desktop.py` signal handling rather than test startup timing (in which case fix `cli_desktop.py` too)."
+  ],
+  "status": "proposed"
+}

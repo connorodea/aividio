@@ -1,0 +1,46 @@
+{
+  "id": "extend-render-spec-v2-templates-and-inline-providers",
+  "title": "Upgrade RenderSpec with spatial FX, parameterized templates ({{merge}}), and inline ProviderRef creation",
+  "category": "product-gap",
+  "impact": "high",
+  "effort": "large",
+  "objective": "Close Shotstack Edit, Templates, and Create API parity on top of `RenderSpec` by adding clip spatial transforms/filters/shapes/luma mattes, tenant-scoped parameterized `{{merge}}` templates with batching, and inline `ProviderRef` AI asset materialization through `providers/budget.py`.",
+  "context": "PARITY.md Ranks 3 & 4 (Matrix S1-S6, S9): `feat/backend-timeline-render` delivers a clean declarative `RenderSpec` v1, but lacks per-clip spatial transforms (`x/y/scale/rotation/crop/speed`), overlay `transition_in`/`transition_out`, per-clip visual filters/LUTs/shapes/luma mattes, reusable `{{merge}}` timeline templates, and inline generation (`render_spec_job.py:609,627,789` currently rejects `clip.provider` with `RenderError`).",
+  "source_of_truth": [
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/parity-research/PARITY.md",
+    "docs/audits/2026-12-12-comprehensive-audit.md",
+    "src/video_studio/providers/budget.py"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Extend `RenderSpec` in backward-compatible v1.x/v2 additive fashion; all existing `RenderSpec` v1 documents must continue to validate and render identically.",
+    "Every inline `ProviderRef` call MUST go through `providers/budget.py` persisted reservations with content-hash caching and provenance recording \u2014 never bypass budget caps."
+  ],
+  "execution_steps": [
+    "Add pure FFmpeg filter-graph builders (`src/video_studio/render_transforms.py`, `render_filters.py`) for clip transforms (`x`, `y`, `width`, `height`, `scale`, `rotation`, `anchor`, `crop`, `speed`), overlay `transition_in`/`transition_out`, filters (`grayscale`, `sepia`, `blur`, `contrast`, `vignette`, `lut_id`), luma mattes, and vector shapes (`rect`, `circle`, `pill`, `line`).",
+    "Add tenant-scoped `render_templates` CRUD + `POST /v1/render-templates/{id}/render` and `/batch` (`src/video_studio/render_templates.py`, `render_template_api.py`, `cli_render_templates.py`, Alembic migration) supporting typed `{{merge}}` substitution with `Idempotency-Key`.",
+    "Build `src/video_studio/provider_materialize.py` to resolve `ProviderRef` clips (`tts`, `image`, `video`, `music`) via existing `providers/*` prior to FFmpeg render with budget reservations and content-hash cache, lifting the `RenderError` block in `render_spec_job.py`.",
+    "Expose CLI (`video-studio render-templates`, updated `video-studio renders`) with `--json` and matching MCP tools, plus real ffprobe-verified output tests and tenant-isolation tests."
+  ],
+  "acceptance_criteria": [
+    "Real FFmpeg renders verify spatial transforms, overlay transitions, LUT/blur filters, vector shapes, and luma mattes with ffprobe + pixel assertions.",
+    "Parameterized template merge + batch render passes idempotency and cross-tenant 404 tests.",
+    "Inline `ProviderRef` render with stubbed providers reserves, settles, caches by content hash, and records provenance in `timeline.json`.",
+    "Verified playable 9:16 MP4 produced from a merged template with audio and captions."
+  ],
+  "non_goals": [
+    "GIF/VTT/green-screen output formats already scoped under `VS-08-009` (coordinate cleanly, do not duplicate).",
+    "Building a new compositor outside `render_spec_job.py`."
+  ],
+  "dependencies": [
+    "feat/backend-timeline-render",
+    "feat/cli-renders",
+    "feat/p0-budget-recovery"
+  ],
+  "stop_conditions": [
+    "feat/backend-timeline-render or feat/p0-budget-recovery has not yet merged to main."
+  ],
+  "status": "proposed"
+}

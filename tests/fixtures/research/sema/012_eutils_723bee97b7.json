@@ -1,0 +1,14 @@
+{
+ "method": "GET",
+ "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+ "status": 200,
+ "params": {
+  "tool": "video-studio",
+  "db": "pubmed",
+  "term": "(\"tirzepatide\" OR \"Zepbound\" OR \"Mounjaro\" OR \"GIP GLP-1 receptor agonist\")",
+  "retmax": "4",
+  "retmode": "json",
+  "sort": "relevance"
+ },
+ "body": "{\"header\":{\"type\":\"esearch\",\"version\":\"0.3\"},\"esearchresult\":{\"count\":\"266598\",\"retmax\":\"4\",\"retstart\":\"0\",\"idlist\":[\"32730231\",\"35579691\",\"36751934\",\"39632534\"],\"translationset\":[],\"querytranslation\":\"\\\"tirzepatide\\\"[All Fields] OR \\\"Zepbound\\\"[All Fields] OR \\\"Mounjaro\\\"[All Fields] OR ((\\\"receptor\\\"[All Fields] OR \\\"receptor s\\\"[All Fields] OR \\\"receptors\\\"[All Fields]) AND (\\\"agonist\\\"[All Fields] OR \\\"agonist s\\\"[All Fields] OR \\\"agonistic\\\"[All Fields] OR \\\"agonistically\\\"[All Fields] OR \\\"agonistics\\\"[All Fields] OR \\\"agonists\\\"[MeSH Subheading] OR \\\"agonists\\\"[All Fields]))\",\"warninglist\":{\"phrasesignored\":[],\"quotedphrasesnotfound\":[\"\\\"GIPGLP-1 receptor agonist\\\"\"],\"outputmessages\":[]}}}\n"
+}

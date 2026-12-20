@@ -1,0 +1,32 @@
+ID,Title,Phase,Priority,Acceptance
+VS-01-001,"Audit licenses, dependencies, model weights and FFmpeg build",P0,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-01-002,Review upstream repositories and pin commits,P0,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-01-003,Define architecture and canonical video timeline schema,P0,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-01-004,Threat model and media rights policy,P0,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-02-001,"Bootstrap monorepo, Docker Compose and local CI",P1,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-02-002,Create database schema and migrations,P1,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-02-003,Build authentication and tenant isolation,P1,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-02-004,Build durable job queue with retry and cancellation,P1,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-02-005,Implement object storage and signed URLs,P1,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-03-001,Implement provider-neutral script generator,P2,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-03-002,Implement media search with provenance,P2,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-03-003,Implement local voice generation,P2,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-03-004,Implement Whisper transcription and timings,P2,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-03-005,Implement scene planner and caption layout,P2,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-03-006,Implement FFmpeg video renderer,P2,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-03-007,Implement end-to-end smoke render and quality checks,P2,P0,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-04-001,Build Next.js dashboard and project CRUD,P3,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-04-002,Build template catalog and configuration,P3,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-04-003,Build preview and export UI,P3,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-04-004,Build editable timeline and captions,P3,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-04-005,Accessibility and browser tests,P3,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-05-001,Implement usage accounting and quotas,P4,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-05-002,Implement Stripe subscriptions and webhooks,P4,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-05-003,"Add monitoring, audit logs and alerting",P4,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-05-004,Implement backups and restore tests,P4,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-05-005,"Run load, security and cross-tenant tests",P4,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-06-001,Implement long-video clip discovery,P5,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-06-002,Implement batch campaigns,P5,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-06-003,Integrate official publishing APIs,P5,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-06-004,Implement analytics and A/B testing,P5,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs
+VS-06-005,Implement feedback optimization and public API,P5,P1,Working implementation or documented decision; Automated positive/negative tests; Security and licensing reviewed; Reproducible evidence and docs

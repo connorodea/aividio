@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "generated_by": "scripts/fetch_fonts.py",
+  "fonts": [
+    {
+      "id": "noto-sans-cjk-sc-bold",
+      "filename": "NotoSansCJKsc-Bold.otf",
+      "family": "Noto Sans CJK SC",
+      "style": "Bold",
+      "scripts": [
+        "cjk"
+      ],
+      "languages": [
+        "zh",
+        "ja",
+        "ko"
+      ],
+      "storage": "external",
+      "license": "OFL-1.1",
+      "license_file": "OFL-NotoSansCJK.txt",
+      "source_repo": "https://github.com/notofonts/noto-cjk",
+      "source_ref": "Sans2.004",
+      "upstream_url": "https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Bold.otf",
+      "mirror_urls": [
+        "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Bold.otf"
+      ],
+      "sha256": "b5f0d1a190a7f9b43c310a8850630af12553df32c4c050543f9059732d9b4c0a",
+      "size_bytes": 17002248
+    },
+    {
+      "id": "noto-sans-arabic-medium",
+      "filename": "NotoSansArabic-Medium.ttf",
+      "family": "VL Noto Sans Arabic",
+      "style": "Medium",
+      "scripts": [
+        "arabic"
+      ],
+      "languages": [
+        "ar",
+        "fa",
+        "ur"
+      ],
+      "storage": "bundled",
+      "license": "OFL-1.1",
+      "license_file": "OFL-NotoSansArabic.txt",
+      "source_repo": "https://github.com/google/fonts",
+      "source_ref": "ofl/notosansarabic",
+      "upstream_url": "https://github.com/google/fonts/tree/main/ofl/notosansarabic",
+      "mirror_urls": [],
+      "sha256": "85e64ccfb7545c432209dd65c036fc7533c4bd81ca7db245471d4764968d5a25",
+      "size_bytes": 194272
+    },
+    {
+      "id": "noto-sans-hebrew-medium",
+      "filename": "NotoSansHebrew-Medium.ttf",
+      "family": "VL Noto Sans Hebrew",
+      "style": "Medium",
+      "scripts": [
+        "hebrew"
+      ],
+      "languages": [
+        "he"
+      ],
+      "storage": "bundled",
+      "license": "OFL-1.1",
+      "license_file": "OFL-NotoSansHebrew.txt",
+      "source_repo": "https://github.com/google/fonts",
+      "source_ref": "ofl/notosanshebrew",
+      "upstream_url": "https://github.com/google/fonts/tree/main/ofl/notosanshebrew",
+      "mirror_urls": [],
+      "sha256": "5cb1507d98cb22eedd49ffdc83027142a26f30e6a9e8ce9a0a9a3c40fe9ac533",
+      "size_bytes": 47556
+    }
+  ]
+}

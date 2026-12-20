@@ -1,0 +1,40 @@
+{
+  "id": "enforce-route-auth-coverage-test",
+  "title": "Add automated route-auth coverage gate and tighten Uvicorn proxy trust",
+  "category": "security",
+  "impact": "high",
+  "effort": "small",
+  "objective": "Guarantee no future PR can accidentally expose an unauthenticated /v1/* endpoint by adding an automated FastAPI route-auth regression test, and restrict Uvicorn --forwarded-allow-ips and document CORS/TrustedHost trust boundaries.",
+  "context": "Audit finding SEC-03 & review-signup.md:76,130: Our AST audit found 209 FastAPI routes on main with 17 lacking TenantId/auth dependencies, and no automated test prevents newly added routes from silently skipping TenantId or the 402 paywall. Additionally, deploy/server/compose.prod.yaml:86 runs Uvicorn with `--forwarded-allow-ips *`, allowing header spoofing from any container on shared Docker networks.",
+  "source_of_truth": [
+    "src/video_studio/api.py",
+    "deploy/server/compose.prod.yaml",
+    "docs/THREAT_MODEL.md",
+    "tests/test_security.py"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Maintain an explicit, commented allowlist in tests/test_route_auth_coverage.py for intentionally public/signed-token/webhook routes; any new unauthenticated route must fail CI until explicitly reviewed and added."
+  ],
+  "execution_steps": [
+    "Add `tests/test_route_auth_coverage.py` that inspects `app.routes` (FastAPI dependency graph, not fragile regex) and asserts every route either depends on `current_tenant`/admin/metrics auth OR appears in an explicit allowlist with its auth mechanism (`public_probe`, `signed_token`, `webhook_hmac`, `loopback_preview`).",
+    "Add an assertion verifying every allowlisted webhook route enforces signature verification when secrets are configured.",
+    "Tighten `deploy/server/compose.prod.yaml:86` `--forwarded-allow-ips` from `*` to loopback/private reverse-proxy CIDRs (configurable via `VS_FORWARDED_ALLOW_IPS`, default `127.0.0.1`).",
+    "Document the same-origin Next.js proxy CORS assumption and reverse-proxy header trust model in `docs/THREAT_MODEL.md`."
+  ],
+  "acceptance_criteria": [
+    "`uv run pytest -q tests/test_route_auth_coverage.py` passes and fails when a dummy unauthenticated `/v1/_test_unauthed` route is registered in a test.",
+    "`deploy/server/compose.prod.yaml` no longer uses `--forwarded-allow-ips *`.",
+    "`docs/THREAT_MODEL.md` explicitly documents CORS and proxy-header trust boundaries."
+  ],
+  "non_goals": [
+    "Adding wildcard browser CORS support to the API."
+  ],
+  "dependencies": [],
+  "stop_conditions": [
+    "Production Nginx proxies to Uvicorn over a non-loopback Docker bridge IP that must be verified before changing the default `VS_FORWARDED_ALLOW_IPS` value."
+  ],
+  "status": "proposed"
+}

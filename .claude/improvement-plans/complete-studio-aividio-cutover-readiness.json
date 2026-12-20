@@ -1,0 +1,44 @@
+{
+  "id": "complete-studio-aividio-cutover-readiness",
+  "title": "Finalize studio.aividio.com cutover preflight, release script alignment, and dry-run/live split",
+  "category": "devops",
+  "impact": "high",
+  "effort": "medium",
+  "objective": "Make the production domain cutover from `studio.medicalrxlab.com` to `studio.aividio.com` safe, repeatable, and zero-downtime by merging `feat/domain-aividio`, separating read-only preflight from gated live steps, verifying Nginx snippets and TLS 443 redirect, and updating `scripts/release.sh`.",
+  "context": "Audit finding OPS-01, converge-review.md:13 & review-signup.md:122-139: On main, `scripts/release.sh:24` still targets `https://studio.medicalrxlab.com`. On `feat/domain-aividio`, `nginx-video-studio.conf:15,42` includes `snippets/vs-security.conf` (presence on `HetznerVS` unverified), the 301 redirect block is HTTP port 80 only until manual certbot 443 runs, and `docs/DOMAIN_CUTOVER.md` mixes read-only Phase 0 dry-run with live DNS/Nginx commands.",
+  "source_of_truth": [
+    "scripts/release.sh",
+    "deploy/server/nginx-video-studio.conf",
+    "deploy/server/README.md",
+    "deploy/uptime-worker/wrangler.toml",
+    "docs/audits/2026-12-12-comprehensive-audit.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "NEVER execute live DNS, certbot production, nginx reload, or HetznerVS deploys without explicit human authorization from Connor.",
+    "Resolve `.env.example` and `config.py` overlap cleanly with `feat/signup-paywall` (merge `domain-aividio` first per converge-review order)."
+  ],
+  "execution_steps": [
+    "Merge `feat/domain-aividio` (`93c7950`) after confirming full `scripts/gate.sh` green.",
+    "Split `docs/DOMAIN_CUTOVER.md` into two clearly labeled artifacts: `docs/DOMAIN_CUTOVER_PREFLIGHT.md` (100% read-only / staging dry-run checks) and `docs/DOMAIN_CUTOVER_LIVE.md` (explicitly owner-gated cutover + rollback steps including HTTPS 443 301 certbot step).",
+    "Add a read-only preflight script `scripts/domain_cutover_preflight.sh` verifying local repo consistency (`scripts/release.sh`, `nginx-video-studio.conf`, `wrangler.toml`, `blackbox.yml`, `alerts.yml`) and optional `--check-host` read-only SSH probe confirming `/etc/nginx/snippets/vs-security.conf` exists on `HetznerVS`.",
+    "Verify Alertmanager sender domain (`studio@aividio.com` / Resend verified domain) and Cloudflare uptime-worker probe target match before requesting Connor's go-ahead for live cutover."
+  ],
+  "acceptance_criteria": [
+    "`scripts/release.sh` defaults `SERVER_URL` to `https://studio.aividio.com`.",
+    "`scripts/domain_cutover_preflight.sh` (local mode) passes with exit code 0 and verifies zero active `studio.medicalrxlab.com` targets outside the explicit 301 block.",
+    "Dry-run and live cutover docs are cleanly separated with explicit rollback steps for DNS, Nginx, and TLS."
+  ],
+  "non_goals": [
+    "Performing the live DNS/TLS/Nginx production cutover itself (requires separate human approval)."
+  ],
+  "dependencies": [
+    "feat/domain-aividio"
+  ],
+  "stop_conditions": [
+    "Live production cutover requires Connor's explicit approval, GoDaddy DNS update, and Resend sender domain verification for `aividio.com`."
+  ],
+  "status": "proposed"
+}

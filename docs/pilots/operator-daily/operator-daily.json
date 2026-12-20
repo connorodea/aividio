@@ -1,0 +1,29 @@
+{
+  "audience": "Owners and operators of small businesses who do repetitive admin work by hand",
+  "niche": "practical business automation",
+  "language": "en",
+  "tone": "calm, direct, no hype",
+  "series": [
+    {"key": "automate-a-task", "title": "Automate a repetitive business task", "brief": "One manual chore, the exact steps to automate it, and the time it saves on synthetic example data."},
+    {"key": "ai-workflow", "title": "Demonstrate an AI workflow", "brief": "One AI-assisted workflow shown end to end, including where a person checks the output."},
+    {"key": "when-it-breaks", "title": "Where an automation fails and how to repair it", "brief": "A realistic failure in a common automation and the fix."}
+  ],
+  "template": "minimal",
+  "voice": "am_michael",
+  "speed": 1.0,
+  "caption_style": "boxed",
+  "visual_style": "clean, high-contrast, screen-first; no stock 'business people' footage",
+  "format": "short",
+  "duration_s": 60,
+  "research_sources": [],
+  "restrictions": [
+    "No earnings claims or income promises",
+    "No named real customers; examples use synthetic data only",
+    "No tool endorsements presented as sponsorships"
+  ],
+  "calls_to_action": ["Follow Operator Daily for one automation a day."],
+  "disclosures": {"synthetic_media": true, "made_for_kids": false, "description_notice": "Examples use made-up data. Narration is AI-generated."},
+  "timezone": "America/Denver",
+  "cadence": {"days": ["mon", "tue", "wed", "thu", "fri"], "times": ["09:00"]},
+  "spend": {"per_video_usd": 0.5, "per_period_usd": 20, "period": "month"}
+}

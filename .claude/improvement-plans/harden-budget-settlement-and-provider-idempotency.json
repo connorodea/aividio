@@ -1,0 +1,44 @@
+{
+  "id": "harden-budget-settlement-and-provider-idempotency",
+  "title": "Enforce settlement over-cap guards, fail-closed non-PG locking, and Replicate idempotency audit",
+  "category": "bug",
+  "impact": "high",
+  "effort": "medium",
+  "objective": "Close the remaining reliability gaps in feat/p0-budget-recovery (`b167df6`) so settled overages trigger alerts/caps, non-PostgreSQL deployments cannot silently skip concurrency locks, and Replicate retry behavior is verified.",
+  "context": "Audit finding REL-04 & review-p0.md: While b167df6 closed the 4 P1 blockers on feat/p0-budget-recovery, `budget.py:666-723` `settle()` still does not detect or alert when actual provider cost exceeds the reservation and pushes a tenant over cap; `_lock_scope()` (`budget.py:140-149`) is a silent no-op on non-PostgreSQL dialects; and `providers/replicate.py:210-211` sends an `Idempotency-Key` header whose server-side Replicate support is unverified.",
+  "source_of_truth": [
+    "docs/audits/2026-12-12-comprehensive-audit.md",
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/review-p0.md",
+    "src/video_studio/providers/budget.py",
+    "src/video_studio/providers/replicate.py"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Do not re-introduce read-then-write cap checks; all cap accounting must remain inside `_lock_scope`.",
+    "Never make live paid Replicate API calls during pytest runs; verify Replicate docs/contract separately and document findings in THIRD_PARTY_NOTICES.md / docs/BUDGET_RECOVERY.md."
+  ],
+  "execution_steps": [
+    "After `feat/p0-budget-recovery` merges to main, update `BudgetLedger.settle()` to compare `actual_usd - reserved_usd` under `_lock_scope`, record an `overage_usd` metric + audit event when tenant/deployment cap is exceeded, and mark the tenant cap exhausted immediately.",
+    "Update `_lock_scope()` to raise a clear configuration error (fail closed) whenever tenant or deployment caps are enabled on a non-PostgreSQL SQLAlchemy dialect (allowing SQLite only when caps are explicitly disabled for unit tests).",
+    "Fix `remaining_tenant_usd` in `budget.py` summary queries to compute spend for the requested `month` parameter rather than always using the current month.",
+    "Verify Replicate's official idempotency contract; if Replicate does not guarantee `Idempotency-Key` deduplication on `POST /v1/predictions`, mark pre-prediction-ID timeouts as `uncertain` instead of blindly re-POSTing.",
+    "Add regression tests in `tests/test_budget_recovery.py` covering settlement overage audit/metrics, non-PG fail-closed error, past-month summary accuracy, and pre-ID timeout handling."
+  ],
+  "acceptance_criteria": [
+    "`settle()` with `actual_usd` exceeding remaining tenant cap emits an audit record and increments an overage Prometheus counter while preserving accurate ledger totals.",
+    "Enabling tenant caps on a SQLite engine raises a configuration error instead of silently skipping `_lock_scope`.",
+    "`uv run pytest -q tests/test_budget_recovery.py` passes on PostgreSQL (:55432)."
+  ],
+  "non_goals": [
+    "Building tenant-facing invoicing or Stripe metered billing (tracked in VS-10-002)."
+  ],
+  "dependencies": [
+    "feat/p0-budget-recovery"
+  ],
+  "stop_conditions": [
+    "feat/p0-budget-recovery has not yet merged to main."
+  ],
+  "status": "proposed"
+}

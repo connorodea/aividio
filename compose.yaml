@@ -1,0 +1,96 @@
+name: video-studio
+
+x-app: &app
+  build: .
+  # Same least-privilege settings as production (deploy/server/compose.prod.yaml).
+  read_only: true
+  tmpfs:
+    - /tmp:exec,size=1g
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    VS_DATABASE_URL: postgresql+psycopg://video:video@postgres:5432/video_studio
+    VS_REDIS_URL: redis://:${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}@redis:6379/0
+    VS_DATA_DIR: /data
+  volumes:
+    - video_data:/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: video
+      POSTGRES_PASSWORD: video
+      POSTGRES_DB: video_studio
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U video -d video_studio"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}"]
+    environment:
+      REDISCLI_AUTH: ${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:56379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: .
+    environment:
+      VS_DATABASE_URL: postgresql+psycopg://video:video@postgres:5432/video_studio
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    command: ["uvicorn", "video_studio.api:app", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    <<: *app
+    command:
+      [
+        "celery",
+        "-A",
+        "video_studio.worker",
+        "worker",
+        "-Q",
+        "render,fast,publish",
+        "--loglevel=INFO",
+        "--concurrency=2",
+      ]
+    mem_limit: ${VS_WORKER_MEM_LIMIT:-4g}
+    pids_limit: 2048
+
+volumes:
+  pg_data:
+  video_data:

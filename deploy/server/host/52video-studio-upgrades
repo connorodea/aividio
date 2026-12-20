@@ -1,0 +1,4 @@
+// /etc/apt/apt.conf.d/52video-studio: also patch Docker, and reboot for kernel/libc fixes after the 03:30 backup.
+Unattended-Upgrade::Origins-Pattern { "origin=Docker,label=Docker CE"; };
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:30";

@@ -1,0 +1,38 @@
+{
+  "design_id": "departures",
+  "revision": 1,
+  "composition": {
+    "width": 720,
+    "height": 1280,
+    "fps": 24,
+    "frame_count": 72,
+    "background": "#17231E",
+    "layers": [
+      {
+        "use": "elements/station-header.json",
+        "sha256": "cd53a38cb5a9c62d95e391d099692ccd1627039407e3f5e25f168e433728ff1f"
+      },
+      {
+        "use": "elements/departure-panel.json",
+        "sha256": "9df6d57d46b2495a306033530f87c7308e8559a5726126454b01cad1cd8a7f85"
+      }
+    ]
+  },
+  "variables": [
+    {
+      "kind": "text",
+      "name": "station",
+      "default": "Terminus"
+    },
+    {
+      "kind": "text",
+      "name": "departure",
+      "default": "00:00"
+    },
+    {
+      "kind": "text",
+      "name": "platform",
+      "default": "00"
+    }
+  ]
+}

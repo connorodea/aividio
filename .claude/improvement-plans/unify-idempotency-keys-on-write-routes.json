@@ -1,0 +1,46 @@
+{
+  "id": "unify-idempotency-keys-on-write-routes",
+  "title": "Add Idempotency-Key replay and 409 conflict checks to batches, experiments, edits, and exports",
+  "category": "bug",
+  "impact": "high",
+  "effort": "medium",
+  "objective": "Make every billable/job-creating POST endpoint in src/video_studio/api.py safely retryable by AI agents via Idempotency-Key with tenant-scoped fingerprint conflict detection.",
+  "context": "Audit finding REL-03: Currently POST /v1/jobs (api.py:573) honors Idempotency-Key, but POST /v1/batches (api.py:1330), POST /v1/jobs/{job_id}/edits (api.py:1454), POST /v1/jobs/{job_id}/exports (api.py:1649), and POST /v1/experiments (api.py:1920) ignore it. Retrying after a 503 or client timeout duplicates multi-video batches or A/B variants and burns tenant quotas and paid provider spend.",
+  "source_of_truth": [
+    "src/video_studio/api.py",
+    "src/video_studio/api_errors.py",
+    "src/video_studio/db.py",
+    "docs/API.md",
+    "docs/ERRORS.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Return the uniform error envelope with `code: idempotency_conflict` (HTTP 409) when the same Idempotency-Key is replayed with a different request fingerprint.",
+    "Chain any new Alembic migration cleanly off the single current head revision."
+  ],
+  "execution_steps": [
+    "Design a reusable tenant-scoped idempotency helper (or extend existing job/batch/experiment models with `(tenant_id, idempotency_key)` unique index + canonical SHA-256 request digest).",
+    "Wire optional `Idempotency-Key` header handling into `create_batch`, `edit_job`, `export_job`, and `create_experiment` in `src/video_studio/api.py`.",
+    "Ensure replay returns the originally created batch/job/experiment (with identical IDs) without double-charging quotas or enqueueing duplicate Celery tasks; mismatched payload returns 409 `idempotency_conflict`.",
+    "Update `src/video_studio/client.py` (append/optional header parameter) and `docs/API.md` idempotency section.",
+    "Add positive replay, concurrent-race, cross-tenant key isolation, and 409 mismatch tests in `tests/test_idempotency_writes.py`."
+  ],
+  "acceptance_criteria": [
+    "Replaying identical POSTs to `/v1/batches`, `/v1/experiments`, `/v1/jobs/{id}/edits`, and `/v1/jobs/{id}/exports` with the same `Idempotency-Key` returns the same resource IDs and creates exactly one set of DB rows.",
+    "Replaying the same key with altered body returns HTTP 409 with `error.code == 'idempotency_conflict'`.",
+    "Two different tenants reusing the same `Idempotency-Key` string succeed independently without leaking data.",
+    "`uv run pytest -q tests/test_idempotency_writes.py tests/test_batches.py tests/test_experiment_api.py tests/test_edit_api.py` passes."
+  ],
+  "non_goals": [
+    "Changing the Descript adapter `/v1/descript/*` idempotency wire contract."
+  ],
+  "dependencies": [
+    "rechain-branch-alembic-migrations"
+  ],
+  "stop_conditions": [
+    "Alembic migration heads on main are not yet linearized."
+  ],
+  "status": "proposed"
+}

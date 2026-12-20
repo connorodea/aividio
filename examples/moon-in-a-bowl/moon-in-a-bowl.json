@@ -1,0 +1,1674 @@
+{
+  "id": "moon-in-a-bowl-essay-v1",
+  "name": "MOON IN A BOWL",
+  "version": 1,
+  "prior": "The Second Look",
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 24
+  },
+  "look": {
+    "lut_slot": "lut",
+    "lut_input": "Rec.709 display; Cineon conversion and 32 percent print look baked into the bound cube",
+    "grain_slot": "grain",
+    "grain_period_frames": 400,
+    "grain_opacity": 0.28
+  },
+  "transitions": {
+    "transition_frames": 14,
+    "opening_fade_frames": 18,
+    "closing_fade_frames": 42,
+    "burn_opacity": 0.45
+  },
+  "typography": {
+    "ass_header": "[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\nScaledBorderAndShadow: yes\nWrapStyle: 2\n[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\nStyle: Essay,Georgia,53,&H00F3FAFF,&H00FFFFFF,&H30151A23,&H60202126,0,0,0,0,100,100,0,0,1,2.1,1.5,2,100,100,191,1\nStyle: Title,Georgia,105,&H00E3EFFF,&H00FFFFFF,&H40201B20,&H60202126,0,0,0,0,100,100,1,0,1,1.5,2,5,70,70,60,1\nStyle: Series,Arial,27,&H00DCF2FF,&H00FFFFFF,&H35272224,&H60202126,0,0,0,0,100,100,4,0,1,1,1,5,60,60,60,1\n[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text\n",
+    "title": {
+      "in_frame": 8,
+      "out_frame": 75,
+      "series_xy": [
+        960,
+        436
+      ],
+      "title_xy": [
+        960,
+        531
+      ]
+    },
+    "studio_caption": {
+      "font_size": 53,
+      "text_color": "#FFF3FA",
+      "stroke_width": 2,
+      "y_ratio": 0.82,
+      "box_color": null
+    }
+  },
+  "sections": [
+    {
+      "id": "section-01",
+      "frames": 1269,
+      "shots": [
+        {
+          "id": "shot-001",
+          "at": 0,
+          "slot": "art-01",
+          "transition": "opening",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-002",
+          "at": 254,
+          "slot": "insert-01",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.48500000000000004
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-003",
+          "at": 480,
+          "slot": "art-02",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.51
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-004",
+          "at": 797,
+          "slot": "art-06",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-005",
+          "at": 1015,
+          "slot": "art-11",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.48500000000000004
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-02",
+      "frames": 1210,
+      "shots": [
+        {
+          "id": "shot-006",
+          "at": 0,
+          "slot": "art-07",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.51
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-007",
+          "at": 245,
+          "slot": "art-10",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.46
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-008",
+          "at": 506,
+          "slot": "insert-04",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.48500000000000004
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-009",
+          "at": 754,
+          "slot": "art-25",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.51
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-010",
+          "at": 987,
+          "slot": "insert-10",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.46
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-03",
+      "frames": 1226,
+      "shots": [
+        {
+          "id": "shot-011",
+          "at": 0,
+          "slot": "art-04",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-012",
+          "at": 248,
+          "slot": "art-03",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.51
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-013",
+          "at": 484,
+          "slot": "art-18",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.46
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-014",
+          "at": 756,
+          "slot": "art-12",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-015",
+          "at": 937,
+          "slot": "art-04",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.51
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.51
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-04",
+      "frames": 1187,
+      "shots": [
+        {
+          "id": "shot-016",
+          "at": 0,
+          "slot": "art-05",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-017",
+          "at": 237,
+          "slot": "insert-03",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.48500000000000004
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-018",
+          "at": 425,
+          "slot": "art-22",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.51
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-019",
+          "at": 704,
+          "slot": "art-23",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-020",
+          "at": 950,
+          "slot": "art-32",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.48500000000000004
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-05",
+      "frames": 1281,
+      "shots": [
+        {
+          "id": "shot-021",
+          "at": 0,
+          "slot": "art-02",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.51
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-022",
+          "at": 256,
+          "slot": "art-12",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.46
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-023",
+          "at": 512,
+          "slot": "insert-02",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.48500000000000004
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-024",
+          "at": 793,
+          "slot": "art-07",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.51
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-025",
+          "at": 1025,
+          "slot": "art-08",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.46
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-06",
+      "frames": 1183,
+      "shots": [
+        {
+          "id": "shot-026",
+          "at": 0,
+          "slot": "art-08",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-027",
+          "at": 174,
+          "slot": "art-15",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.51
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-028",
+          "at": 398,
+          "slot": "art-18",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.46
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-029",
+          "at": 573,
+          "slot": "art-16",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-030",
+          "at": 813,
+          "slot": "art-17",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.51
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-031",
+          "at": 986,
+          "slot": "art-26",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.4,
+              0.46
+            ],
+            "to": [
+              1.045,
+              0.46,
+              0.46
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-07",
+      "frames": 1253,
+      "shots": [
+        {
+          "id": "shot-032",
+          "at": 0,
+          "slot": "art-13",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-033",
+          "at": 160,
+          "slot": "insert-05",
+          "transition": "light",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.51
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-034",
+          "at": 377,
+          "slot": "art-14",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.46
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-035",
+          "at": 640,
+          "slot": "art-16",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-036",
+          "at": 835,
+          "slot": "insert-06",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.51
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-037",
+          "at": 1038,
+          "slot": "art-13",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.4,
+              0.46
+            ],
+            "to": [
+              1.045,
+              0.46,
+              0.46
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-08",
+      "frames": 1322,
+      "shots": [
+        {
+          "id": "shot-038",
+          "at": 0,
+          "slot": "art-11",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-039",
+          "at": 264,
+          "slot": "art-21",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.51
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-040",
+          "at": 510,
+          "slot": "art-18",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.46
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-041",
+          "at": 832,
+          "slot": "art-12",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-042",
+          "at": 1033,
+          "slot": "art-20",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.51
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.51
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-09",
+      "frames": 1222,
+      "shots": [
+        {
+          "id": "shot-043",
+          "at": 0,
+          "slot": "art-07",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-044",
+          "at": 231,
+          "slot": "art-02",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.48500000000000004
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-045",
+          "at": 499,
+          "slot": "art-06",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.51
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-046",
+          "at": 703,
+          "slot": "insert-07",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-047",
+          "at": 963,
+          "slot": "art-17",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.48500000000000004
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-10",
+      "frames": 1306,
+      "shots": [
+        {
+          "id": "shot-048",
+          "at": 0,
+          "slot": "insert-07",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.51
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-049",
+          "at": 261,
+          "slot": "art-09",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.46
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-050",
+          "at": 486,
+          "slot": "insert-02",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.48500000000000004
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-051",
+          "at": 785,
+          "slot": "art-25",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.51
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-052",
+          "at": 1045,
+          "slot": "art-30",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.46
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-11",
+      "frames": 1249,
+      "shots": [
+        {
+          "id": "shot-053",
+          "at": 0,
+          "slot": "art-19",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-054",
+          "at": 275,
+          "slot": "insert-08",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.51
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-055",
+          "at": 477,
+          "slot": "art-20",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.46
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-056",
+          "at": 767,
+          "slot": "insert-09",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-057",
+          "at": 1045,
+          "slot": "art-04",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.51
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.51
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-12",
+      "frames": 1198,
+      "shots": [
+        {
+          "id": "shot-058",
+          "at": 0,
+          "slot": "art-23",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-059",
+          "at": 192,
+          "slot": "art-32",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.48500000000000004
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-060",
+          "at": 426,
+          "slot": "art-22",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.51
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-061",
+          "at": 617,
+          "slot": "art-28",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-062",
+          "at": 799,
+          "slot": "art-18",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-063",
+          "at": 999,
+          "slot": "art-21",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.4,
+              0.51
+            ],
+            "to": [
+              1.045,
+              0.46,
+              0.51
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-13",
+      "frames": 1288,
+      "shots": [
+        {
+          "id": "shot-064",
+          "at": 0,
+          "slot": "insert-01",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-065",
+          "at": 271,
+          "slot": "art-25",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.48500000000000004
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-066",
+          "at": 493,
+          "slot": "art-09",
+          "transition": "light",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.51
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-067",
+          "at": 773,
+          "slot": "art-30",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-068",
+          "at": 1030,
+          "slot": "insert-10",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.48500000000000004
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-14",
+      "frames": 1294,
+      "shots": [
+        {
+          "id": "shot-069",
+          "at": 0,
+          "slot": "art-17",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.51
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-070",
+          "at": 259,
+          "slot": "insert-11",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.46
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-071",
+          "at": 518,
+          "slot": "art-11",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.48500000000000004
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-072",
+          "at": 776,
+          "slot": "art-27",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.51
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-073",
+          "at": 1026,
+          "slot": "art-26",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.46
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-15",
+      "frames": 1329,
+      "shots": [
+        {
+          "id": "shot-074",
+          "at": 0,
+          "slot": "art-21",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-075",
+          "at": 255,
+          "slot": "art-04",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.51
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-076",
+          "at": 532,
+          "slot": "art-20",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.46
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-077",
+          "at": 796,
+          "slot": "art-24",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-078",
+          "at": 1058,
+          "slot": "insert-03",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.51
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.51
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-16",
+      "frames": 1343,
+      "shots": [
+        {
+          "id": "shot-079",
+          "at": 0,
+          "slot": "art-29",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.48,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.52,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-080",
+          "at": 200,
+          "slot": "art-09",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.065,
+              0.36,
+              0.48500000000000004
+            ],
+            "to": [
+              1.045,
+              0.41,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-081",
+          "at": 384,
+          "slot": "art-30",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.14,
+              0.56,
+              0.51
+            ],
+            "to": [
+              1.045,
+              0.52,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-082",
+          "at": 563,
+          "slot": "insert-12",
+          "transition": "light",
+          "camera": {
+            "from": [
+              1.025,
+              0.58,
+              0.46
+            ],
+            "to": [
+              1.1400000000000001,
+              0.48,
+              0.46
+            ]
+          }
+        },
+        {
+          "id": "shot-083",
+          "at": 778,
+          "slot": "art-31",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.065,
+              0.45,
+              0.48500000000000004
+            ],
+            "to": [
+              1.1400000000000001,
+              0.49,
+              0.48500000000000004
+            ]
+          }
+        },
+        {
+          "id": "shot-084",
+          "at": 980,
+          "slot": "art-32",
+          "transition": "dissolve",
+          "camera": {
+            "from": [
+              1.025,
+              0.4,
+              0.51
+            ],
+            "to": [
+              1.045,
+              0.46,
+              0.51
+            ]
+          }
+        },
+        {
+          "id": "shot-085",
+          "at": 1151,
+          "slot": "art-29",
+          "transition": "cut",
+          "camera": {
+            "from": [
+              1.14,
+              0.43,
+              0.46
+            ],
+            "to": [
+              1.045,
+              0.51,
+              0.46
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

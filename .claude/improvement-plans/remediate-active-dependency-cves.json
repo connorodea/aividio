@@ -1,0 +1,46 @@
+{
+  "id": "remediate-active-dependency-cves",
+  "title": "Upgrade 6 vulnerable packages across uv.lock and web/pnpm-lock.yaml",
+  "category": "security",
+  "impact": "high",
+  "effort": "small",
+  "objective": "Resolve all 41 open Dependabot security alerts on active manifests (36 in uv.lock, 5 in web/pnpm-lock.yaml, including 1 critical cross-spawn command injection and 5 high CVEs) without regressing license compliance or tests.",
+  "context": "Audit finding SEC-01: Active lockfile alerts condense to 6 packages: uv.lock has filelock <4.3.0 (30 alerts: 5 medium, 25 low), pyasn1 <=0.6.4 (4 high DoS CVEs: CVE-2026-119194..119197), oauthlib <4.0.1 (1 high: CVE-2026-49272), and opentelemetry-api <=1.45.1 (1 medium: CVE-2026-126360); web/pnpm-lock.yaml has cross-spawn <7.1.1 (1 critical CVE-2026-137199 + 2 high) and minimatch <=11.0.7 (2 medium).",
+  "source_of_truth": [
+    "docs/audits/2026-12-12-comprehensive-audit.md",
+    "pyproject.toml",
+    "uv.lock",
+    "web/package.json",
+    "web/pnpm-lock.yaml",
+    "scripts/license_check.py"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "This task explicitly includes web/package.json and web/pnpm-lock.yaml overrides for cross-spawn and minimatch; do not modify application UI code in web/.",
+    "Re-run scripts/license_check.py to verify no upgraded transitive dependency introduces a disallowed copyleft license."
+  ],
+  "execution_steps": [
+    "Upgrade Python transitive pins via `uv lock --upgrade-package filelock --upgrade-package pyasn1 --upgrade-package oauthlib --upgrade-package opentelemetry-api` (adding minimum constraints in pyproject.toml only if needed to hold floors).",
+    "Verify resolved versions in uv.lock meet >=4.3.0 (filelock), >=0.6.5 (pyasn1), >=4.0.1 (oauthlib), and >=1.45.2 (opentelemetry-api) \u2014 or drop unused opentelemetry-api if no dependency requires it.",
+    "In web/, update pnpm overrides/lockfile so cross-spawn >=7.1.1 and minimatch >=11.0.8, then run `pnpm install --frozen-lockfile` check.",
+    "Run `uv run python scripts/license_check.py`, `uv run ruff check src tests`, and targeted tests touching OAuth/YouTube/storage/file locks plus `cd web && pnpm lint && pnpm typecheck`."
+  ],
+  "acceptance_criteria": [
+    "uv.lock resolves filelock >=4.3.0, pyasn1 >=0.6.5, oauthlib >=4.0.1, and opentelemetry-api >=1.45.2 (or absent).",
+    "web/pnpm-lock.yaml resolves cross-spawn >=7.1.1 and minimatch >=11.0.8.",
+    "`uv run python scripts/license_check.py` exits 0 with all runtime packages ALLOW.",
+    "Full `scripts/gate.sh --web` (with VS_GATE_REMOTE=0) passes; post-merge Dependabot reports 0 open alerts on uv.lock and web/pnpm-lock.yaml."
+  ],
+  "non_goals": [
+    "Major framework upgrades (Next.js, FastAPI, SQLAlchemy).",
+    "Touching legacy/filmfusion-v0/ (covered by remove-legacy-filmfusion-v0-cves)."
+  ],
+  "dependencies": [],
+  "stop_conditions": [
+    "A pinned upstream package (e.g. google-auth-oauthlib) has an incompatible upper bound blocking oauthlib >=4.0.1 without an upstream release.",
+    "An upgraded transitive package changes license to GPL/AGPL and fails scripts/license_check.py."
+  ],
+  "status": "proposed"
+}

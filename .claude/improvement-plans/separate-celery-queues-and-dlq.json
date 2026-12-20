@@ -1,0 +1,41 @@
+{
+  "id": "separate-celery-queues-and-dlq",
+  "title": "Isolate Celery task queues, bound JobDeferred retries, and add poison-pill DLQ quarantine",
+  "category": "architecture",
+  "impact": "high",
+  "effort": "medium",
+  "objective": "Prevent heavy video renders from starving agent schedules and publishing tasks by separating Celery queues, capping infinite JobDeferred retries, and quarantining poison-pill jobs into an inspectable dead-letter state.",
+  "context": "Audit finding REL-02: In src/video_studio/worker.py:180-232, heavy `video_studio.generate` renders, `agent_occurrence`, `agent_outcome`, and `publish_due` all share Celery's default queue (`--concurrency=2` in compose.prod.yaml:101). Furthermore, `worker.py:193` retries `JobDeferred` forever (`max_retries=None`, every 20s) with no TTL or cap, and repeatedly crashing worker-lost jobs have no quarantine/replay queue.",
+  "source_of_truth": [
+    "src/video_studio/worker.py",
+    "src/video_studio/jobs.py",
+    "deploy/server/compose.prod.yaml",
+    "docs/OPERATIONS.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Preserve backward compatibility when `VS_CELERY_EAGER=true` or single-worker local dev runs (`celery -Q render,fast,publish` default)."
+  ],
+  "execution_steps": [
+    "Configure explicit Celery `task_routes` in `src/video_studio/worker.py`: `video_studio.generate` -> `render`, `video_studio.agent_*` -> `fast`, `video_studio.publish_due` -> `publish`.",
+    "Update `deploy/server/compose.prod.yaml` so either dedicated fast/publish concurrency or a lightweight second worker process consumes `fast,publish` without being blocked by 2 saturated render slots (staying within the 8 GB host memory envelope).",
+    "Bound `JobDeferred` retries in `worker.py:192-193` using a configurable max deferral window (e.g., `VS_JOB_DEFER_MAX_SECONDS`, default 3600s) after which the job fails cleanly with a structured timeout/starvation reason instead of spinning forever.",
+    "Add a `quarantined` flag/metadata field (or dead-letter log table) when a job exhausts `max_attempts()` due to worker crashes, plus an operator/CLI inspect & requeue path.",
+    "Add unit/integration tests in `tests/test_worker_queues_dlq.py` covering queue routing, bounded deferral timeout, and poison-pill quarantine."
+  ],
+  "acceptance_criteria": [
+    "`celery_app.conf.task_routes` routes render, agent, and publish tasks to distinct queues.",
+    "`JobDeferred` no longer calls `self.retry(..., max_retries=None)` unboundedly and fails cleanly once max deferral age is exceeded.",
+    "`uv run pytest -q tests/test_worker_queues_dlq.py tests/test_jobs.py` passes."
+  ],
+  "non_goals": [
+    "Migrating away from Celery/Redis to another broker."
+  ],
+  "dependencies": [],
+  "stop_conditions": [
+    "Adding a second worker container on HetznerVS exceeds the 8 GB host RAM budget documented in compose.prod.yaml:102-103 (must size memory limits carefully)."
+  ],
+  "status": "proposed"
+}

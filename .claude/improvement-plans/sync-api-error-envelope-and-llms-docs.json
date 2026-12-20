@@ -1,0 +1,39 @@
+{
+  "id": "sync-api-error-envelope-and-llms-docs",
+  "title": "Sync docs/API.md error format and src/video_studio/llms.py with merged #375 envelope and CLI/SSE",
+  "category": "docs",
+  "impact": "medium",
+  "effort": "small",
+  "objective": "Eliminate documentation drift where `docs/API.md` contradicts the merged `#375` uniform error envelope (`docs/ERRORS.md`) and `GET /llms.txt` omits the error envelope, CLI agent flags, and SSE/Renders capabilities.",
+  "context": "Audit finding DOC-01: `docs/API.md:95` still claims 'Every non-2xx response is a JSON object with a single top-level `detail` field', contradicting `docs/ERRORS.md:3-34` merged in `#375` (which adds the structured `error` object and `X-Request-ID`). Likewise, `src/video_studio/llms.py:1-43` omits the structured error schema, CLI (`video-studio --json` / `--llms`), and SSE `/v1/jobs/{id}/events`.",
+  "source_of_truth": [
+    "docs/API.md",
+    "docs/ERRORS.md",
+    "src/video_studio/llms.py",
+    "tests/test_docs.py"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Verify every route, header, and error code documented in `docs/API.md` and `src/video_studio/llms.py` matches `src/video_studio/api_errors.py` and the live OpenAPI schema."
+  ],
+  "execution_steps": [
+    "Update `docs/API.md:93-113` (Errors section) to document both the backward-compatible `detail` field and the canonical `error: {code, message, status, retryable, request_id, details}` envelope plus `X-Request-ID`, cross-linking `docs/ERRORS.md`.",
+    "Update `src/video_studio/llms.py` to summarize the structured error envelope (`error.code`, `error.retryable`, `X-Request-ID`), `video-studio` CLI agent usage (`--json`, `--yes`, `--llms`), and SSE/Renders endpoints once merged.",
+    "Add a doc-contract test in `tests/test_docs.py` verifying `docs/API.md` references `docs/ERRORS.md` (and does not claim `detail` is the only top-level field) and that every code in `api_errors.py` is documented in `docs/ERRORS.md`."
+  ],
+  "acceptance_criteria": [
+    "`docs/API.md` and `docs/ERRORS.md` agree on the non-2xx JSON response format.",
+    "`GET /llms.txt` documents the error envelope and CLI agent conventions without broken `{format}` placeholders.",
+    "`uv run pytest -q tests/test_docs.py tests/test_api_errors.py` passes."
+  ],
+  "non_goals": [
+    "Auto-generating the entire 2,500-line `docs/API.md` from scratch."
+  ],
+  "dependencies": [],
+  "stop_conditions": [
+    "None expected."
+  ],
+  "status": "proposed"
+}
