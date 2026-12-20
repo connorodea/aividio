@@ -1,0 +1,119 @@
+{
+  "video_id": "_q15g2fEWOs",
+  "source_url": "https://www.youtube.com/watch?v=_q15g2fEWOs",
+  "title": "Before The Best Chapter Of Your Life, This Always Happens – Carl Jung",
+  "channel": "The Self Awakens",
+  "duration_s": 2724.0,
+  "duration_hhmmss": "00:45:24",
+  "structure": {
+    "scene_cuts": 57,
+    "avg_scene_length_s": 47.79,
+    "cuts_per_minute": 1.26
+  },
+  "narration": {
+    "total_words": 6255,
+    "wpm": 137.8,
+    "transcript_segments": 972,
+    "cadence": {
+      "median_gap_s": 0.0,
+      "p90_gap_s": 0.0,
+      "p99_gap_s": 0.0,
+      "long_pauses": 0
+    }
+  },
+  "hook": {
+    "window_s": [
+      0,
+      30
+    ],
+    "text": "Have you ever felt that just before your life was about to change, everything suddenly became heavier and more unclear? The old life no longer nourishes you. The things that once mattered begin to lose their meaning. And deep inside you carry a quiet feeling that you can no"
+  },
+  "cta_or_close": {
+    "window_s": [
+      2664.0,
+      2724.0
+    ],
+    "text": "accepted. No longer call endurance peace, and no longer see betraying yourself as the only way to survive. If something in this video made you pause longer than usual, listen to it a little more. Sometimes what makes us silent is not sorrow but the call of a new chapter quietly forming within. Like the video and subscribe to the channel to continue walking through journeys into the depths of the human mind through the lens of Carl Yung. And remember, the most beautiful chapter does not always begin with an outer miracle, but with the very small moment when you finally choose not to abandon yourself anymore."
+  },
+  "chapter_beats": [],
+  "visual_palette": [
+    {
+      "rgb": [
+        0,
+        0,
+        0
+      ],
+      "hex": "#000000",
+      "share": 0.1303
+    },
+    {
+      "rgb": [
+        0,
+        32,
+        32
+      ],
+      "hex": "#002020",
+      "share": 0.104
+    },
+    {
+      "rgb": [
+        0,
+        32,
+        64
+      ],
+      "hex": "#002040",
+      "share": 0.1033
+    },
+    {
+      "rgb": [
+        32,
+        32,
+        32
+      ],
+      "hex": "#202020",
+      "share": 0.0626
+    },
+    {
+      "rgb": [
+        32,
+        64,
+        64
+      ],
+      "hex": "#204040",
+      "share": 0.0556
+    }
+  ],
+  "metadata": {
+    "tags": [
+      "jung",
+      "carl jung",
+      "carl gustav jung",
+      "philosophy",
+      "psychology"
+    ],
+    "categories": [
+      "Education"
+    ],
+    "view_count": 4910,
+    "like_count": 177,
+    "upload_date": "20260531",
+    "fps": 30.0
+  },
+  "derived_style_brief": {
+    "narration_pace": "medium",
+    "narration_wpm_target": 138,
+    "visual_style": "slow b-roll w/ long dissolves",
+    "avg_scene_length_target_s": 47.8,
+    "tone_hint": "contemplative, philosophical",
+    "duration_target_s": 2724,
+    "open_with_hook": "Open with a probing question or vivid hypothetical in the first 15 seconds.",
+    "structure_hint": "Long-form essayistic monologue. No on-screen presenter. Voiceover over slow b-roll.",
+    "palette_hex": [
+      "#000000",
+      "#002020",
+      "#002040",
+      "#202020",
+      "#204040"
+    ]
+  }
+}

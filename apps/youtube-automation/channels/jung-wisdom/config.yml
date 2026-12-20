@@ -1,0 +1,97 @@
+# Channel: Jung Wisdom (faceless, long-form philosophy)
+# Modeled on reference video _q15g2fEWOs
+
+channel:
+  slug: jung-wisdom
+  name: Jung Wisdom
+  niche: jungian-philosophy
+  language: en-US
+  status: prototype                      # prototype | active | paused
+  # youtube_channel_id: UCxxxxxxxxxxxxxxxxxxxxxx
+  # ^ set once this channel exists, so ./benchmarks.py can compare our
+  #   views/day against the niche cohort age-band for age-band. Until then
+  #   benchmarks records the cohort baseline alone — the number to beat.
+
+format_spec_ref: specs/_q15g2fEWOs.json  # produced by ./format_spec.py
+
+content:
+  target_duration_min: 35                # 30-50 typical for the genre
+  posting_cadence: 3x/week
+  topic_themes:
+    - shadow work
+    - individuation
+    - synchronicity
+    - midlife transitions
+    - dreams & the unconscious
+    - the persona vs the self
+  forbidden_topics:
+    - politics
+    - current events
+    - real-named living people
+
+narration:
+  voice_provider: deepgram               # deepgram (aura) | elevenlabs | kokoro | piper | say
+  voice_id: "aura-orion-en"              # contemplative male voice; fits the genre
+  wpm_target: 138
+  pause_after_paragraph_ms: 800
+  pause_after_sentence_ms: 250
+
+visuals:
+  style: slow_ken_burns
+  avg_scene_length_s: 16                 # ~16s scenes → calmer pacing for contemplative content (12s read as too quick)
+  palette_hex: ["#0a0a14", "#0e1a2a", "#1a2438", "#2a3854", "#5a4a3a"]
+  broll_sources:
+    - pexels                             # license-safe stock
+    - pixabay
+  broll_query_seeds:
+    - "misty forest dawn"
+    - "lone figure walking"
+    - "moonlit ocean"
+    - "candle flame slow"
+    - "old library books"
+    - "stormy sky"
+    - "winter mountain trail"
+  music_bed:
+    mood: ambient_contemplative
+    bpm_range: [50, 75]
+    license: cc0_or_owned
+
+branding:
+  intro_card_ms: 0                       # cold open works better in this genre
+  end_card_ms: 8000
+  end_card_text: "Subscribe for more reflections on the inner life."
+  channel_logo_path: assets/jung-wisdom/logo.png
+
+publishing:
+  youtube_account_alias: jung-wisdom     # OAuth token stored separately
+  privacy: private                       # start private until human-reviewed
+  category_id: 22                        # People & Blogs
+  default_tags:
+    - carl jung
+    - jungian psychology
+    - individuation
+    - shadow work
+    - philosophy
+    - depth psychology
+
+guardrails:
+  human_review_required: true            # block auto-publish until set to false
+  max_videos_per_day: 1
+  duplicate_topic_block_days: 30         # don't repeat a topic within N days
+
+competitors:
+  # Mined by ./competitor_mine.py for what is working in the niche right now.
+  # Channel IDs were observed in live search results for this niche, not guessed.
+  channel_ids:
+    - UC4penoXvTD73bQwLvWPcPqQ            # The Shadow Work
+    - UC_PIqO_6zG6GerIq274zYfg            # The Self Awakens
+  search_seeds:
+    - "carl jung shadow"
+    - "jungian individuation"
+  # An outlier is a video in the top N-th percentile of its own age band.
+  # A percentile, not a multiple of the median: a real cohort is bimodal (a dead
+  # back-catalogue plus a few viral hits), which made every hit read as a
+  # four-digit multiple and flagged a third of the cohort.
+  outlier_percentile: 90
+  min_duration_s: 120                    # exclude Shorts; different view economics
+  max_age_days: 180                      # older than this says nothing about now

@@ -1,0 +1,6 @@
+target-version = "py39"
+line-length = 140
+
+[lint]
+select = ["E", "F", "W"]
+ignore = ["E501", "E402"]

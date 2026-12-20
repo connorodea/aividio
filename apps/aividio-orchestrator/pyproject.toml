@@ -1,0 +1,32 @@
+[project]
+name = "lanes-mcp"
+version = "0.1.0"
+description = "Tool layer for the AIVIDIO Hermes orchestrator: lanes, guard rails, runtime adapters"
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.7", "pyyaml>=6", "mcp>=2"]
+
+[project.scripts]
+lanes-mcp = "lanes_mcp.server:main"
+lanes-mcp-brain-gate = "lanes_mcp.brain_gate:main"
+lanes-gen = "lanes_mcp.lane_gen:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lanes_mcp"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

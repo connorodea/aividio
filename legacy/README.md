@@ -22,3 +22,15 @@ It was a v0.app-generated Next.js front end and a small FastAPI back end with St
 The live product is the code in `src/` and `web/`; do not import from git history either. Copy a piece out and
 bring it up to the current standards (tests, tenant isolation, license audit) if it is needed. Do not restore the
 old lockfiles to the tree.
+
+## aividio/
+
+History of `connorodea/aividio` (`main`), imported 2026-11-26 with `git filter-repo`. The earlier AIVIDIO platform
+(FastAPI + Next.js) that `src/` and `web/` replaced. Reference only: do not import from it.
+
+## ai-faceless-yt/
+
+History of `connorodea/ai-faceless-yt` (`main`), imported 2026-11-26. The first faceless-YouTube CLI prototype.
+Reference only.
+
+See [docs/MONOREPO.md](../docs/MONOREPO.md) for the full monorepo layout.

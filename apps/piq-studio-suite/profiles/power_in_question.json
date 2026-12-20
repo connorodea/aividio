@@ -1,0 +1,154 @@
+{
+  "channel_id": "power_in_question",
+  "channel_name": "Power In Question",
+  "profile_version": "2.2.0",
+  "editorial_mode": "investigative_documentary",
+  "require_competing_arguments": true,
+  "require_epistemic_badges": false,
+  "forbid_forced_scandal_framing": true,
+  "video": {
+    "width": 1920,
+    "height": 1080,
+    "fps_num": 30,
+    "fps_den": 1,
+    "short_width": 1080,
+    "short_height": 1920,
+    "proxy_width": 960,
+    "proxy_height": 540,
+    "min_clip_duration_sec": 3.2,
+    "min_real_video_duration_ratio": 0.72,
+    "max_still_hold_shot_ratio": 0.25,
+    "master_encoder": "auto",
+    "color_policy": "preserve_evidence_and_skin_tones"
+  },
+  "audio": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "fish_voice_id": "e686ae649ee44f219a108aacba206c1a",
+    "tts_latency": "normal",
+    "whisper_model": "base.en",
+    "curated_stems_dir": "/Volumes/G-DRIVE/Studio_Assets/Audio_Stems",
+    "target_integrated_lufs": -14.0,
+    "max_true_peak_dbtp": -1.5,
+    "music_base_gain_db": -15.5,
+    "music_duck_db": -8.5,
+    "ambience_gain_db": -28.0,
+    "pause_policy": {
+      "protect_rhetorical_up_to_ms": 950,
+      "protect_quote_margin_ms": 420,
+      "protect_dramatic_silence_up_to_ms": 1500,
+      "max_unmarked_pause_ms": 680,
+      "trimmed_unmarked_target_ms": 340,
+      "crossfade_ms": 16
+    },
+    "pronunciation_lexicon": {
+      "FY2026": "fiscal year 2026",
+      "10-K": "Form ten K",
+      "8-K": "Form eight K",
+      "BRT": "Bus Rapid Transit",
+      "LUFS": "L U F S"
+    }
+  },
+  "design_tokens": {
+    "surface_primary": "#101820",
+    "surface_elevated": "#172330",
+    "surface_document": "#F4F6F8",
+    "ink_on_dark": "#F4F6F8",
+    "ink_muted": "#A9B8C4",
+    "ink_on_light": "#101820",
+    "accent_primary": "#5AC8D8",
+    "accent_secondary": "#EAB25B",
+    "accent_warning": "#D96B43",
+    "border_subtle": "rgba(90, 200, 216, 0.45)",
+    "border_hairline": "rgba(255,255,255,0.14)",
+    "surface_glass": "rgba(16, 24, 32, 0.86)",
+    "surface_elevated_glass": "rgba(23, 35, 48, 0.88)",
+    "backdrop_blur": "blur(14px)",
+    "specular_top_highlight": "rgba(255,255,255,0.18)",
+    "tracking_heading": "-0.018em",
+    "tracking_body": "-0.004em",
+    "tracking_kicker": "1.6px",
+    "tracking_numeric": "-0.01em",
+    "numeric_font_variant": "tabular-nums",
+    "wcag_contrast_level": "AAA",
+    "min_evidence_hold_sec": 3.2,
+    "component_min_hold_sec": {
+      "quotation_card": 3.2,
+      "document_highlight": 3.2,
+      "comparison_matrix": 3.5,
+      "numerical_chart": 3.5,
+      "timeline_sequence": 3.5,
+      "lower_third_source_badge": 3.2,
+      "sponsor_disclosure_card": 3.5
+    },
+    "font_heading": "'Liberation Serif', 'DejaVu Serif', Georgia, serif",
+    "font_body": "'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif",
+    "font_mono": "'Liberation Mono', 'DejaVu Sans Mono', monospace",
+    "grid_margin_x_16x9": 96,
+    "grid_margin_y_16x9": 64,
+    "min_body_px_1080p": 22,
+    "min_heading_px_1080p": 30,
+    "max_words_per_card": 42,
+    "motion_curve": "cubic-bezier(0.22, 1.0, 0.36, 1.0)",
+    "entrance_frames": 8,
+    "exit_frames": 6,
+    "safe_zones_16x9": {
+      "caption_band": [
+        240,
+        888,
+        1680,
+        1026
+      ],
+      "lower_third_box": [
+        96,
+        700,
+        1280,
+        864
+      ],
+      "top_source_badge": [
+        1180,
+        48,
+        1824,
+        118
+      ],
+      "yt_duration_avoid": [
+        1580,
+        920,
+        1920,
+        1080
+      ],
+      "yt_scrub_bar_avoid": [
+        0,
+        1032,
+        1920,
+        1080
+      ],
+      "yt_watermark_avoid": [
+        1748,
+        888,
+        1908,
+        1032
+      ]
+    },
+    "safe_zones_9x16": {
+      "content_box": [
+        68,
+        240,
+        888,
+        1320
+      ],
+      "right_rail_avoid": [
+        912,
+        760,
+        1080,
+        1780
+      ],
+      "bottom_chrome_avoid": [
+        0,
+        1380,
+        1080,
+        1920
+      ]
+    }
+  }
+}

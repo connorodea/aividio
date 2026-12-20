@@ -1,0 +1,16 @@
+<rect width="1920" height="1080" fill="#b9a6dc"/>
+<rect y="880" width="1920" height="200" fill="#8f8f8f"/>
+<path d="M0 880 H1920" stroke="#1d1d1d" stroke-width="6"/>
+<g filter="url(#ink)" stroke="#1d1d1d" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+  <path d="M500 1080 Q505 780 800 560 Q1095 780 1100 1080 Z" fill="#9fbf9a"/>
+  <path d="M1090 820 Q1220 770 1340 930" stroke-width="64" fill="none"/>
+  <path d="M1090 820 Q1220 770 1340 930" stroke="#9fbf9a" stroke-width="50" fill="none" stroke-linecap="round"/>
+  <circle cx="1350" cy="935" r="46" fill="#fff"/>
+  <path d="M1355 915 L1440 830" stroke="#1d1d1d" stroke-width="44" fill="none" stroke-linecap="round"/>
+  <path d="M1355 915 L1440 830" stroke="#fff" stroke-width="30" fill="none" stroke-linecap="round"/>
+</g>
+<g filter="url(#ink)">
+  <g transform="translate(800 430) scale(2.4)"><use href="#head-happy"/></g>
+  <use href="#prop-heart" transform="translate(1260 360) scale(1.6)"/>
+  <use href="#prop-bulb" transform="translate(430 230) scale(1.1)"/>
+</g>

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign in — AIVIDIO</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/static/css/custom.css">
+</head>
+<body class="h-full font-sans antialiased" style="background: var(--bg); color: var(--text-primary)">
+    <div class="flex min-h-screen items-center justify-center px-4">
+        <div class="w-full max-w-sm">
+            <div class="mb-8">
+                <div class="mb-5 flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#12b98f] to-[#0d8c6d] font-bold text-white shadow-[0_0_24px_-4px_rgba(16,163,127,0.6)]">V</div>
+                <h1 class="text-2xl font-bold tracking-tight">Sign in to AIVIDIO</h1>
+                <p class="mt-1.5 text-sm" style="color: var(--text-muted)">Faceless video automation command center</p>
+            </div>
+
+            <form id="login-form" class="space-y-4">
+                <div>
+                    <label for="email" class="mb-1.5 block text-xs font-medium" style="color: var(--text-secondary)">Email</label>
+                    <input type="email" id="email" name="email" required autocomplete="email" class="field" placeholder="you@example.com">
+                </div>
+                <div>
+                    <label for="password" class="mb-1.5 block text-xs font-medium" style="color: var(--text-secondary)">Password</label>
+                    <input type="password" id="password" name="password" required autocomplete="current-password" class="field" placeholder="••••••••">
+                </div>
+                <p id="login-error" class="hidden text-sm" style="color: var(--error)"></p>
+                <button type="submit" class="btn-primary w-full justify-center">Sign in</button>
+            </form>
+
+            <div class="hairline my-6"></div>
+            <p class="text-xs" style="color: var(--text-muted)">
+                No account? Register via <code class="font-mono">aividio auth register</code> or the REST API.
+            </p>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById('login-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const errorEl = document.getElementById('login-error');
+            errorEl.classList.add('hidden');
+            const payload = {
+                email: document.getElementById('email').value,
+                password: document.getElementById('password').value,
+            };
+            try {
+                const res = await fetch('/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                if (!res.ok) {
+                    errorEl.textContent = 'Invalid credentials — try again.';
+                    errorEl.classList.remove('hidden');
+                    return;
+                }
+                const data = await res.json();
+                document.cookie = 'access_token=' + data.access_token +
+                    '; path=/; max-age=' + data.expires_in + '; SameSite=Lax';
+                window.location = '/';
+            } catch {
+                errorEl.textContent = 'Network error — is the server running?';
+                errorEl.classList.remove('hidden');
+            }
+        });
+    </script>
+</body>
+</html>

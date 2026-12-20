@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}{{ video.title or video.topic_prompt }} - AIVIDIO{% endblock %}
+{% block nav_videos %}bg-white/[0.06] text-white{% endblock %}
+
+{% block breadcrumb %}
+<svg class="w-4 h-4 text-[#444]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+<span class="text-[#10a37f] font-medium">{{ video.title or video.topic_prompt }}</span>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <div>
+        <h1 class="text-[32px] font-bold tracking-[-0.01em] text-white">{{ video.title or video.topic_prompt }}</h1>
+        <p class="mt-2 text-sm text-[var(--text-secondary)]">{{ video.topic_prompt }}</p>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div class="card p-5">
+            <p class="text-[11px] text-[var(--text-muted)] uppercase mb-1">Status</p>
+            <p class="text-sm font-medium text-[var(--text-primary)]">{{ video.status.value }}</p>
+        </div>
+        <div class="card p-5">
+            <p class="text-[11px] text-[var(--text-muted)] uppercase mb-1">Format</p>
+            <p class="text-sm font-medium text-[var(--text-primary)]">{{ video.format.value }}</p>
+        </div>
+        <div class="card p-5">
+            <p class="text-[11px] text-[var(--text-muted)] uppercase mb-1">Duration</p>
+            <p class="text-sm font-medium text-[var(--text-primary)]">{% if video.duration_seconds %}{{ (video.duration_seconds / 60)|round(1) }} min{% else %}—{% endif %}</p>
+        </div>
+        <div class="card p-5">
+            <p class="text-[11px] text-[var(--text-muted)] uppercase mb-1">Created</p>
+            <p class="text-sm font-medium text-[var(--text-primary)]">{{ video.created_at.strftime('%Y-%m-%d') }}</p>
+        </div>
+    </div>
+
+    {% if video.description %}
+    <div class="card p-6">
+        <p class="text-[11px] text-[var(--text-muted)] uppercase mb-2">Description</p>
+        <p class="text-sm text-[var(--text-secondary)] leading-relaxed">{{ video.description }}</p>
+    </div>
+    {% endif %}
+
+    {% if video.youtube_url %}
+    <div class="card p-6">
+        <p class="text-[11px] text-[var(--text-muted)] uppercase mb-2">Published</p>
+        <a href="{{ video.youtube_url }}" target="_blank" class="text-sm text-[#10a37f] hover:text-[#34d399]">{{ video.youtube_url }}</a>
+    </div>
+    {% endif %}
+
+    {% if video.error_message %}
+    <div class="rounded-xl bg-[#ef4444]/10 border border-[#ef4444]/30 px-4 py-3 text-sm text-[#ef4444]">
+        {{ video.error_message }}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

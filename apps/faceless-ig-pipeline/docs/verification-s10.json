@@ -1,0 +1,59 @@
+{
+  "work_package": "S10",
+  "cycle_id": "2026-10-27T11-S10",
+  "checked_at": "2026-10-27T12:06:06.347426+00:00",
+  "release": "0.3.1",
+  "scope": "Read-only observed-insights freshness/context reporting; no database migration",
+  "verification": {
+    "full_command": "TMPDIR=/private/tmp .venv/bin/python -m unittest discover -s tests -q",
+    "full_passed": 254,
+    "full_failed": 0,
+    "full_duration_seconds": 3.696,
+    "focused_command": "TMPDIR=/private/tmp .venv/bin/python -m unittest tests.test_analytics -q",
+    "focused_passed": 17,
+    "focused_failed": 0,
+    "focused_duration_seconds": 0.218,
+    "prior_suite_passed": 250,
+    "new_regression_tests": 4,
+    "syntax_command": ".venv/bin/python -m py_compile faceless_ig/analytics.py tests/test_analytics.py",
+    "syntax_passed": true,
+    "git_diff_check_passed": true
+  },
+  "environment": {
+    "execution": "Isolated temporary working tree on authorized macOS device",
+    "python": "3.13.13",
+    "dependencies": "Installed requirements.txt into repo-local temporary .venv",
+    "test_tmpdir": "/private/tmp",
+    "initial_attempts": [
+      "Unisolated Python 3.13 lacked Pillow and failed 13 test imports; no application failure inferred.",
+      "After installing dependencies, the default macOS TMPDIR caused one existing strict backup-restore path comparison to compare /var with its /private/var canonical path; canonical TMPDIR=/private/tmp resolved this without changing that test."
+    ]
+  },
+  "new_coverage": [
+    "Fresh/current, stale and never-observed snapshots separated from per-metric observed zero/unavailable/not-requested",
+    "Separate per-page and per-template freshness coverage for eligible published posts",
+    "Saved source domain and creative metadata included, without inventing legacy template values",
+    "Media rebindings ignore old media ID snapshots",
+    "Nonpublished/malformed legacy context cannot create fictitious observed coverage",
+    "CSV exports preserve original columns, distinguish unknowns, and neutralize formula-like source URLs"
+  ],
+  "source_hashes": {
+    "faceless_ig/analytics.py": "f9028c63c16e8abfd31b6d2af8fb6a1404cf3128cbba56aeea5bc93a30df0156",
+    "tests/test_analytics.py": "20adf5632d0453e796ce6370edf18b4d2b30d1eaed52fd30c1d376fcfd760522"
+  },
+  "limitations": [
+    "Offline mocked network and temporary SQLite tests; no live Meta/LLM/Pexels API requests or production metrics",
+    "Observation freshness does not prove an available metric or compare exposure, time of collection, audience or marketing effectiveness",
+    "No public Instagram publication, VPS deployment, affiliate enrollment, verified sales or bank receipt"
+  ],
+  "change_files": [
+    "faceless_ig/analytics.py",
+    "tests/test_analytics.py",
+    "README.md",
+    "CHANGELOG.md",
+    "docs/verification-s10.json",
+    "docs/verification.json",
+    "docs/sprint-state.json",
+    "docs/sprint-log.jsonl"
+  ]
+}

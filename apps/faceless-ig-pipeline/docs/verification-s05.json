@@ -1,0 +1,38 @@
+{
+  "cycle_id": "2026-10-27T06-S05",
+  "verified_at": "2026-10-27T06:55:11.317Z",
+  "application_version": "0.3.1",
+  "base_commit": "ee0bd78e823acf07d7fdb73071869bd073471b16",
+  "method": "Offline Python 3.13 unittest suite using a local archive whose faceless_ig/web.py, tests/test_funnel.py and their dependencies were matched to canonical GitHub blob SHAs before modification",
+  "commands": [
+    {
+      "command": "python3 -m unittest tests.test_funnel -q",
+      "tests_passed": 17,
+      "tests_failed": 0
+    },
+    {
+      "command": "python3 -m unittest discover -s tests -q",
+      "tests_passed": 224,
+      "tests_failed": 0,
+      "duration_seconds": 5.618
+    },
+    {
+      "command": "python3 -m py_compile faceless_ig/web.py tests/test_funnel.py",
+      "exit_code": 0
+    }
+  ],
+  "regressions": [
+    "Funnel initialization failure does not block otherwise valid pages, links, or media",
+    "Request counter write failure does not block validated published post or approved redirects and does not create fake counter/click rows",
+    "Measurement failures cannot bypass offer approval, source allowlist, or published-post privacy guards"
+  ],
+  "limitations": [
+    "No live Meta, LLM, Pexels, web server deployment, Instagram publishing, audience or sales measurement",
+    "Storage write errors produce sanitized operational warnings and may create gaps in request counts",
+    "Previously noted ResourceWarning from test fixture SQLite connection cleanup remains; suite succeeds"
+  ],
+  "source_git_blob_hashes": {
+    "faceless_ig/web.py": "3b5361527f0f9d8c154da23f95a1ecf79fb249b2",
+    "tests/test_funnel.py": "a8df83344ed80cb7e5a721ced0348d48d6f7d6cd"
+  }
+}

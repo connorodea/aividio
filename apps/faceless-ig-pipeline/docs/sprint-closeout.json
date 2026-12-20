@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "sprint_id": "faceless-ig-20261027T055119Z",
+  "status": "completed",
+  "deadline_utc": "2026-10-27T17:51:19Z",
+  "closeout_reviewed_at_utc": "2026-10-27T17:57:55Z",
+  "repository": "connorodea/Faceless-ig-pipeline",
+  "branch": "main",
+  "verified_pre_closeout_head": "5f4f22b746b99e680f39989d75257199b5faba00",
+  "completed_work_packages": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S08",
+    "S09",
+    "S10",
+    "S11",
+    "S12",
+    "S13"
+  ],
+  "work_packages_completed": 13,
+  "completion_scope": "Read-only remote-source and evidence review after deadline; repository metadata-only closeout, no new implementation.",
+  "last_actual_test_run": {
+    "cycle_id": "2026-10-27T16-S13-precloseout",
+    "checked_source_commit": "9629d5dc9294f4e615c305bd2cd5dfc036e8e3f6",
+    "evidence_file": "docs/verification-s13-precloseout.json",
+    "tests_passed": 275,
+    "tests_failed": 0,
+    "offline_cli_checks_passed": 8,
+    "rendered_1080x1350_rgb_jpegs": 9,
+    "sqlite_resource_warnings_observed": 0,
+    "network_or_provider_calls": false,
+    "note": "Tests and smoke checks were performed in the preceding 16Z pre-closeout audit, not rerun in this metadata-only closeout."
+  },
+  "remote_check": {
+    "method": "GitHub repository branch API and fetch_file pinned to main",
+    "instructions_read": [
+      "README.md",
+      "CHANGELOG.md",
+      "docs/verification.json",
+      "docs/sprint-state.json",
+      "docs/sprint-log.jsonl",
+      "docs/release-readiness.md",
+      "docs/verification-s13-precloseout.json"
+    ],
+    "AGENTS_md": "not present in repository root",
+    "source_changes_since_last_test_run": "Only 16Z lease and verification/documentation commits. Their changed files were confirmed documentation-only."
+  },
+  "production_readiness": "NO-GO",
+  "outstanding_live_requirements": [
+    "Real Meta professional-account authorization, official API version, account identity and permission checks",
+    "Production-host deployment, persistent storage, HTTPS media hosting and actual Meta-side media retrieval",
+    "Provider credentials and live source/LLM/photo commissioning with budget controls",
+    "Approved, enabled and compliant affiliate programs and links before any promotional post",
+    "Operational supervision, safe uncertain-publication recovery checks, monitored live metrics and reporting coverage"
+  ],
+  "publication_performed": false,
+  "deployment_performed": false,
+  "outreach_performed": false,
+  "live_affiliate_revenue_verified": false,
+  "daily_content_automation_modified": false,
+  "notes": "No claim of uninterrupted compute, production go-live, real posts, audience, sales or conversions."
+}

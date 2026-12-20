@@ -1,0 +1,20 @@
+<rect width="1920" height="1080" fill="#a8dcc4"/>
+<rect y="880" width="1920" height="200" fill="#8f8f8f"/>
+<path d="M0 880 H1920" stroke="#1d1d1d" stroke-width="6"/>
+<g filter="url(#ink)" stroke="#1d1d1d" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none">
+  <path d="M400 775 L390 880 M430 775 L445 880 M560 770 L545 880 M585 770 L600 880"/>
+  <path d="M392 720 Q345 715 350 650"/>
+  <path d="M725 830 q-14 -16 0 -32 t0 -32 M762 826 q-12 -14 0 -28 t0 -26"/>
+</g>
+<g filter="url(#ink)" stroke="#1d1d1d" stroke-width="7" stroke-linejoin="round">
+  <rect x="390" y="690" width="200" height="95" rx="46" fill="#d49a5a"/>
+  <ellipse cx="610" cy="770" rx="16" ry="30" transform="rotate(-20 610 770)" fill="#b07a3c"/>
+  <ellipse cx="625" cy="800" rx="55" ry="48" fill="#d49a5a"/>
+  <ellipse cx="672" cy="838" rx="32" ry="20" transform="rotate(30 672 838)" fill="#d49a5a"/>
+  <circle cx="640" cy="786" r="8" fill="#1d1d1d" stroke="none"/>
+  <circle cx="704" cy="864" r="8" fill="#1d1d1d" stroke="none"/>
+</g>
+<g filter="url(#ink)">
+  <use href="#prop-thought" transform="translate(900 520) scale(1.5)"/>
+  <use href="#prop-heart" transform="translate(922 498) scale(1.1)"/>
+</g>

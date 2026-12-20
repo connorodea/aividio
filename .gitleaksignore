@@ -3,3 +3,20 @@
 0516ab5921bd579bbba73573939534734a3cf3b3:README.md:curl-auth-header:61
 0516ab5921bd579bbba73573939534734a3cf3b3:README.md:curl-auth-header:67
 0516ab5921bd579bbba73573939534734a3cf3b3:README.md:curl-auth-header:73
+# Reviewed synthetic test and screenshot credentials from the preserved Video Studio history.
+dab5445fbdfd22a6e7e9d2db405c5a0c8fdf7db7:tests/test_billing_plans_v2.py:generic-api-key:46
+75f1852e1bd3d331cf8072824ab8d1817ab5247e:tests/test_style_from_url.py:generic-api-key:164
+4a96183f8993af4aa03ecdca03784a05b515279a:tests/test_billing_polar.py:generic-api-key:33
+d6b49fbc14ba4ad10395b883e9ea86b2d11dfe28:tests/test_gdrive_api.py:generic-api-key:223
+7ce1c43aa23eb2ddefc0244e11123be3d0ae39e3:tests/test_cli_json_sweep.py:generic-api-key:1691
+7ce1c43aa23eb2ddefc0244e11123be3d0ae39e3:tests/test_cli_json_sweep.py:generic-api-key:1692
+7ce1c43aa23eb2ddefc0244e11123be3d0ae39e3:tests/test_graphql_team.py:generic-api-key:145
+7ce1c43aa23eb2ddefc0244e11123be3d0ae39e3:tests/test_graphql_team.py:generic-api-key:147
+8852c99215663db55da656c613807e8962f16571:tests/test_cli_auth.py:generic-api-key:44
+8852c99215663db55da656c613807e8962f16571:tests/test_cli_auth.py:generic-api-key:69
+8852c99215663db55da656c613807e8962f16571:tests/test_cli_auth.py:generic-api-key:274
+8852c99215663db55da656c613807e8962f16571:tests/test_cli_auth.py:generic-api-key:281
+8852c99215663db55da656c613807e8962f16571:tests/test_config_production.py:generic-api-key:133
+8852c99215663db55da656c613807e8962f16571:tests/test_cli_json_sweep.py:generic-api-key:598
+8852c99215663db55da656c613807e8962f16571:tests/test_cli_json_sweep.py:generic-api-key:1578
+d29fdfe4fbac6ed738cb421b19f809a565d988be:web/scripts/screenshots.mjs:generic-api-key:44

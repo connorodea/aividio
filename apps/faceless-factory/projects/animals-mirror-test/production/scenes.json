@@ -1,0 +1,620 @@
+[
+ {
+  "id": "s001",
+  "section": 1,
+  "text": "Imagine you're a dog. You trot past a hallway mirror, and there's another dog looking back.",
+  "visual": "Mint background; a flat-drawn dog walking past a tall hallway mirror (prop-mirror) on the wall, with a dog-shaped reflection looking back out of the glass."
+ },
+ {
+  "id": "s002",
+  "section": 1,
+  "text": "Is that a rival? A friend? Or just a dog with terrible posture?",
+  "visual": "Peach background; the dog stops in front of the mirror with its head tilted, a prop-question floating above it and the reflected dog drawn as a big question mark shape in the glass."
+ },
+ {
+  "id": "s003",
+  "section": 1,
+  "text": "Would you know your own face in a crowd? Sure. But would your dog?",
+  "visual": "Lavender background; a stick figure with head-smug on the left next to a small doodled dog on the right, with a prop-question between them."
+ },
+ {
+  "id": "s004",
+  "section": 1,
+  "text": "Your dog, for the record, is not impressed by any of this.",
+  "visual": "Warm grey background; close-up of a dog with a flat, unimpressed face (one dot eye, flat mouth), with two small arrows pointing at it from the sides of the frame."
+ },
+ {
+  "id": "s005",
+  "section": 1,
+  "text": "Do animals actually know what they look like? Like, really know?",
+  "visual": "Sage background; stick figure in body-think pose with a hand to its chin, a prop-question above its head and a small prop-thought bubble containing a doodled animal silhouette."
+ },
+ {
+  "id": "s006",
+  "section": 1,
+  "text": "Your cat sits in the window, and another cat sits in the glass. Does she know that cat is her?",
+  "visual": "Off-white background with a darker floor band; a cat sitting on a window ledge, with a faint reflected cat drawn in the glass pane and a prop-question beside it."
+ },
+ {
+  "id": "s007",
+  "section": 1,
+  "text": "Does a chimp know the face in the mirror is its own?",
+  "visual": "Dusty rose background; a doodled chimp in front of a large prop-mirror scaled up 1.5x, with a prop-question floating above its head."
+ },
+ {
+  "id": "s008",
+  "section": 1,
+  "text": "Sounds like a simple yes or no question, right? It isn't.",
+  "visual": "Mustard background; a stick figure with head-neutral and body-shrug, a prop-check on the left and a prop-cross on the right, both drawn at the same size."
+ },
+ {
+  "id": "s009",
+  "section": 1,
+  "text": "Some animals pass a famous test, some flunk it, and one tiny fish has scientists squabbling about what the test means.",
+  "visual": "Salmon background; three doodled animals in a row, an elephant with a trunk, a dolphin and a small fish, each with a small prop-check or prop-cross above it."
+ },
+ {
+  "id": "s010",
+  "section": 1,
+  "text": "Scientists have a sneaky trick: they put a mark on an animal and watch what it does next.",
+  "visual": "Warm grey background; a scientist figure with glasses and a white lab-coat shape holding a prop-paper, beside a small fish with a red prop-dot on its throat."
+ },
+ {
+  "id": "s011",
+  "section": 1,
+  "text": "It matters more than it sounds. You recognise yourself every morning at the bathroom mirror, and you never think about it.",
+  "visual": "Peach background; a stick figure with head-happy standing in front of a prop-mirror scaled up 1.5x, with a small prop-heart floating beside the head."
+ },
+ {
+  "id": "s012",
+  "section": 1,
+  "text": "And the answer depends on which animal you ask, and which sense it uses. Grab a snack, because this one gets strange.",
+  "visual": "Mustard background; a stick figure with body-shrug flanked by a prop-eye and a prop-brain, with a small snack-shaped doodle (a round bowl or apple) in the bottom corner."
+ },
+ {
+  "id": "s013",
+  "section": 1,
+  "text": "By the end, you'll see why the answer is stranger than yes or no. Let's find out.",
+  "visual": "Sage background; close-up recipe with a big curious head (head-curious) and shoulders in a salmon shirt, with a prop-magnifier held up beside the face and the words Let's find out in large chalk text."
+ },
+ {
+  "id": "s014",
+  "section": 2,
+  "text": "So how did scientists actually find out? In nineteen seventy, a psychologist named Gordon Gallup gave some chimpanzees a mirror.",
+  "visual": "Lavender background; a scientist with glasses and a white lab coat holds a hand mirror up to a chimp doodle, with a big prop-question floating above."
+ },
+ {
+  "id": "s015",
+  "section": 2,
+  "text": "He left it with them for about ten days, and he watched.",
+  "visual": "Sage background; the scientist peers over his glasses while holding a clipboard (prop-paper), with a prop-clock beside him and a chimp at a mirror in the background."
+ },
+ {
+  "id": "s016",
+  "section": 2,
+  "text": "At first, the chimps treated the reflection like a rival. Threats, showing off, the usual chimp drama.",
+  "visual": "Salmon background; a chimp doodle with bristling hair and raised fists faces a mirror, and the reflection shows a second angry chimp with raised fists."
+ },
+ {
+  "id": "s017",
+  "section": 2,
+  "text": "They were trying to intimidate a chimp that was really just their own reflection.",
+  "visual": "Mint background; a chimp puffs out its chest in front of a mirror while the reflected chimp puffs out its chest in exactly the same way."
+ },
+ {
+  "id": "s018",
+  "section": 2,
+  "text": "After a few days, things changed. They used it to peek at places they normally can't see, like inside their mouths.",
+  "visual": "Peach background; a chimp leans close to a mirror with its mouth open, pointing at its teeth, with a prop-eye above the mirror."
+ },
+ {
+  "id": "s019",
+  "section": 2,
+  "text": "Imagine going from \"that guy's a threat\" to \"wait, is that my tooth?\"",
+  "visual": "Mustard background; the chimp stands at a mirror with a prop-thought bubble above its head showing a single tooth, and a small prop-question beside it."
+ },
+ {
+  "id": "s020",
+  "section": 2,
+  "text": "Gallup got sneaky, painting an odourless red mark on a brow and the top of an ear while they were anaesthetised.",
+  "visual": "Dusty rose background; the scientist kneels beside a sleeping chimp on a blanket, dabbing a small red dot onto its brow with a brush, and a small drip bottle sits nearby."
+ },
+ {
+  "id": "s021",
+  "section": 2,
+  "text": "When they woke and saw the mirror, they touched the marks, then sniffed their fingers.",
+  "visual": "Off-white background with a light floor band; an awake chimp sits up beside a mirror, one hand touching the red dot on its brow and the other hand raised to its nose."
+ },
+ {
+  "id": "s022",
+  "section": 2,
+  "text": "Let that sink in. The mark was on their own bodies, and they went for it.",
+  "visual": "Lavender background; a close-up chimp head with a red dot on its brow and on the top of one ear, with a prop-magnifier held up beside it."
+ },
+ {
+  "id": "s023",
+  "section": 2,
+  "text": "Chimps that had never seen a mirror? They ignored the marks.",
+  "visual": "Sage background; two chimps sit on the floor with no mirror in sight, one with a red dot on its brow looking away, and a prop-cross in the corner."
+ },
+ {
+  "id": "s024",
+  "section": 2,
+  "text": "The monkeys he tested did not pass, which made the chimps stand out.",
+  "visual": "Salmon background; a monkey doodle sits beside a chimp doodle, with a prop-cross above the monkey and a prop-check above the chimp."
+ },
+ {
+  "id": "s025",
+  "section": 2,
+  "text": "This is the famous mark test, also called the mirror test.",
+  "visual": "Mint background; the scientist holds up a paper labelled MARK TEST in large chalk-style text (four words at most), with a prop-magnifier beside it."
+ },
+ {
+  "id": "s026",
+  "section": 2,
+  "text": "It asks one simple question: does the animal know that the face in the mirror is its own?",
+  "visual": "Peach background; a close-up chimp head looks curiously at a mirror where the reflection is the same chimp, with a big prop-question overhead."
+ },
+ {
+  "id": "s027",
+  "section": 2,
+  "text": "Why does this matter? You can only fix a smudge on your face if you know that face is yours.",
+  "visual": "Mustard background; a figure with a worried head-expression has a small red smudge on its nose, a mirror at its side, and a prop-check off to the other side."
+ },
+ {
+  "id": "s028",
+  "section": 2,
+  "text": "Human babies usually pass a version of it, a rouge dot on the nose, around eighteen to twenty-four months.",
+  "visual": "Sage background; a small toddler figure stands before a mirror with a red dot on its nose, the dot clearly visible in the reflection."
+ },
+ {
+  "id": "s029",
+  "section": 2,
+  "text": "Which means you once passed a version of this test, with zero memory of it.",
+  "visual": "Dusty rose background; an adult head with a smug expression sits next to a faint dotted outline of a baby head, with a prop-clock in the corner."
+ },
+ {
+  "id": "s030",
+  "section": 2,
+  "text": "Next time a toddler stares at a mirror, you're basically watching the test in action.",
+  "visual": "Mint background; a close-up toddler head with a happy expression and a red dot on its nose, with the edge of a mirror frame in the corner."
+ },
+ {
+  "id": "s031",
+  "section": 2,
+  "text": "So which other animals can actually get into this exclusive club?",
+  "visual": "Off-white background with a light floor band; an elephant, a dolphin, a magpie and a small fish stand in a line behind a velvet rope, with a prop-question above the rope and the words THE CLUB in chalk-style text."
+ },
+ {
+  "id": "s032",
+  "section": 3,
+  "text": "So who actually got into the club? Only a handful of animals, and the list is weirder than you'd expect.",
+  "visual": "Lavender background, a velvet rope in front of a club door, a bouncer with a clipboard, and an elephant, a dolphin and a magpie waiting in line."
+ },
+ {
+  "id": "s033",
+  "section": 3,
+  "text": "In two thousand six, at the Bronx Zoo, researchers painted a white X on the heads of three Asian elephants.",
+  "visual": "Mint background, a figure with glasses and a paintbrush dabbing a white X onto an elephant's forehead, with a small clipboard."
+ },
+ {
+  "id": "s034",
+  "section": 3,
+  "text": "One of them, Happy, kept walking up to a giant mirror and touching that X with her trunk.",
+  "visual": "Sage background, an elephant with a white X on its head reaching its trunk up to touch the mark, in front of a large mirror prop."
+ },
+ {
+  "id": "s035",
+  "section": 3,
+  "text": "Think about that. She spotted a mark on her own head, in a mirror, and went straight for it.",
+  "visual": "Peach background, close-up of the elephant's head with a thought bubble holding a small mirror and a question mark."
+ },
+ {
+  "id": "s036",
+  "section": 3,
+  "text": "The researchers also tried an invisible fake mark. Happy ignored it.",
+  "visual": "Salmon background, an elephant turning its head away from a faint dotted outline on its forehead, with a prop-cross beside it."
+ },
+ {
+  "id": "s037",
+  "section": 3,
+  "text": "Only one of the three passed. Happy got the club card, and the other two stayed outside.",
+  "visual": "Mustard background, an elephant holding up a golden card at a velvet rope, with two other elephants standing behind the rope."
+ },
+ {
+  "id": "s038",
+  "section": 3,
+  "text": "Then came the dolphins. In two thousand one, scientists at New York's Aquarium inked marks on spots the dolphins couldn't see.",
+  "visual": "Dusty rose background, a dolphin in a tank with red dots on its side, and a figure with glasses holding a clipboard beside it."
+ },
+ {
+  "id": "s039",
+  "section": 3,
+  "text": "No hands, so no touching. Instead, they swam to the mirror and twisted their bodies to check the spot.",
+  "visual": "Off-white background with a grey floor, a dolphin curling its body in front of a mirror to look at the red dot on its flank."
+ },
+ {
+  "id": "s040",
+  "section": 3,
+  "text": "Which is a clever workaround. You don't need hands to figure out your own body.",
+  "visual": "Peach background, a prop-bulb above a dolphin's head, with a small arrow pointing from the dolphin to the mirror."
+ },
+ {
+  "id": "s041",
+  "section": 3,
+  "text": "Then came the Eurasian magpies, in two thousand eight. A small sticker went on their throats, visible only in a mirror.",
+  "visual": "Sage background, a magpie in front of a mirror prop with a yellow dot sticker on its throat feathers."
+ },
+ {
+  "id": "s042",
+  "section": 3,
+  "text": "Some scratched at it until it came off. Swap in a black sticker, though, and they left it alone.",
+  "visual": "Salmon background, a magpie scratching at a yellow sticker that is flying off, with a second magpie beside it ignoring a black dot."
+ },
+ {
+  "id": "s043",
+  "section": 3,
+  "text": "Honestly, a magpie scratching at a sticker is the most relatable thing you'll see all week.",
+  "visual": "Dusty rose background, close-up of a magpie with a shrug-like tilt of its head, one wing raised toward its throat."
+ },
+ {
+  "id": "s044",
+  "section": 3,
+  "text": "The magpies were the first non-mammals to pass. Birds, in other words, the least likely suspects.",
+  "visual": "Lavender background, the bouncer ticking a magpie off on the clipboard as it steps past the velvet rope."
+ },
+ {
+  "id": "s045",
+  "section": 3,
+  "text": "Think about what that takes. Notice a mark, realize it's on you, and do something about it.",
+  "visual": "Mint background, a stick figure at a mirror with a prop-magnifier, pointing at a red dot on its own forehead, with a prop-check beside it."
+ },
+ {
+  "id": "s046",
+  "section": 3,
+  "text": "So what counts as passing? Touching the mark? Twisting to see it? Scratching it off?",
+  "visual": "Off-white background with a grey floor, a figure with a thinking pose and a prop-question, with three small icons floating around it: a hand, a twist arrow, a scratch."
+ },
+ {
+  "id": "s047",
+  "section": 3,
+  "text": "Elephants, dolphins, birds. Different bodies, different senses, and somehow the same basic move.",
+  "visual": "Peach background, an elephant, a dolphin and a magpie standing side by side in a row, each one next to a small mirror."
+ },
+ {
+  "id": "s048",
+  "section": 3,
+  "text": "The club is small, the rules are strange, and nobody agrees on the membership fee.",
+  "visual": "Lavender background, a hand-drawn club sign with a crossed-out rules paper pinned beside the velvet rope, and a prop-question above it."
+ },
+ {
+  "id": "s049",
+  "section": 3,
+  "text": "Every member has a strange story. But then a fish showed up, and things got messy.",
+  "visual": "Mustard background, a small fish at the club door with a red mark on its throat, while the bouncer stares with a surprised face."
+ },
+ {
+  "id": "s050",
+  "section": 4,
+  "text": "Meet the cleaner wrasse. It's a small fish, about ten centimetres long, and it makes a living eating parasites off other fish.",
+  "visual": "Mint background; a small blue-grey fish in a cleaning pose beside a bigger fish with tiny bug dots on it."
+ },
+ {
+  "id": "s051",
+  "section": 4,
+  "text": "Not a chimp, not an elephant, not a magpie. A fish.",
+  "visual": "Off-white background; three small animal silhouettes in a row (chimp, elephant, magpie), each with a prop-cross, and a small fish in the centre with a prop-check."
+ },
+ {
+  "id": "s052",
+  "section": 4,
+  "text": "In twenty nineteen, Masanori Kohda and his colleagues put these fish to the mirror test.",
+  "visual": "Lavender background; a figure with glasses and a white lab coat holding prop-paper, a small fish beside a standing mirror, the year 2019 written above."
+ },
+ {
+  "id": "s053",
+  "section": 4,
+  "text": "They injected a brown mark under the skin of its throat, one that looked like a parasite.",
+  "visual": "Peach background; close-up of a fish's throat with a brown bug-shaped blob on it and a prop-magnifier beside it."
+ },
+ {
+  "id": "s054",
+  "section": 4,
+  "text": "Problem is, the fish can't see its own throat. Only the mirror shows it.",
+  "visual": "Sage background; a fish turning its head toward a prop-mirror, with a thought bubble above it showing a question mark."
+ },
+ {
+  "id": "s055",
+  "section": 4,
+  "text": "Then the fish looked into the mirror. And it started scraping its throat on the sand and rocks.",
+  "visual": "Mustard background; a fish next to a prop-mirror, its throat rubbing against rocks on the floor band."
+ },
+ {
+  "id": "s056",
+  "section": 4,
+  "text": "It's as if the fish saw a bug on its own throat and went to scrape it off.",
+  "visual": "Dusty rose background; a fish with a small bug icon near its throat and a curved arrow pointing at the throat."
+ },
+ {
+  "id": "s057",
+  "section": 4,
+  "text": "Here's the kicker. Without a mirror, the fish didn't scrape. And without the mark, it didn't either.",
+  "visual": "Warm grey background; two small panels side by side, one with a mirror and one with no mirror, each with a prop-cross under the empty one."
+ },
+ {
+  "id": "s058",
+  "section": 4,
+  "text": "So the fish passed, right? Well, the answer's messier than that.",
+  "visual": "Blue background; a fish with a prop-check on one side and a large prop-question on the other."
+ },
+ {
+  "id": "s059",
+  "section": 4,
+  "text": "Gallup himself, the guy behind the original test, wasn't convinced.",
+  "visual": "Salmon background; a close-up of a figure with glasses and arms folded, a prop-question floating beside the head."
+ },
+ {
+  "id": "s060",
+  "section": 4,
+  "text": "He said that scraping a throat, on its own, doesn't prove self-awareness.",
+  "visual": "Lavender background; a figure with a prop-magnifier looking at a small fish, a prop-paper with a single line in the figure's hand."
+ },
+ {
+  "id": "s061",
+  "section": 4,
+  "text": "Did the fish know that mark was its own? Or was it just reacting to something weird?",
+  "visual": "Dusty rose background; a fish with a thought bubble showing a question mark and a small bug icon inside, a prop-question beside it."
+ },
+ {
+  "id": "s062",
+  "section": 4,
+  "text": "So is it a self, or just an itch? Nobody has settled that one.",
+  "visual": "Warm grey background; a fish scratching its throat with a prop-question above it and a prop-clock beside it."
+ },
+ {
+  "id": "s063",
+  "section": 4,
+  "text": "Which is a lot of drama for a fish that's ten centimetres long.",
+  "visual": "Mint background; a small fish standing tall with a large prop-brain above it, and a prop-gear beside the brain."
+ },
+ {
+  "id": "s064",
+  "section": 4,
+  "text": "Then, in twenty twenty-three, Kohda ran a follow-up that got even weirder.",
+  "visual": "Peach background; a figure with glasses and a lab coat, prop-paper in hand, the year 2023 above, a small fish beside a mirror."
+ },
+ {
+  "id": "s065",
+  "section": 4,
+  "text": "Wrasse that had used a mirror were less aggressive toward photos of their own face than toward photos of strangers.",
+  "visual": "Sage background; two photo cards on a table, one showing a fish's own face with a prop-heart, the other showing a stranger's face with a prop-cross."
+ },
+ {
+  "id": "s066",
+  "section": 4,
+  "text": "Think about that. They appear to recognise their own face.",
+  "visual": "Mustard background; a fish with a thought bubble showing a small fish face with a prop-heart inside."
+ },
+ {
+  "id": "s067",
+  "section": 4,
+  "text": "So here's the big question. Is the mirror test measuring self-awareness, or something else?",
+  "visual": "Off-white background; a close-up of a fish with a huge prop-question in front of its face, and a prop-magnifier in the corner."
+ },
+ {
+  "id": "s068",
+  "section": 5,
+  "text": "Hold on. Failing a mirror test doesn't automatically mean an animal is clueless.",
+  "visual": "Lavender background; a stick figure raises one palm in a stop gesture, with a small prop-question floating above its head."
+ },
+ {
+  "id": "s069",
+  "section": 5,
+  "text": "Think about what the test asks: can you tell the face in the glass is yours?",
+  "visual": "Mint background; a stick figure stands at a hallway mirror pointing at its reflection, with a prop-question above."
+ },
+ {
+  "id": "s070",
+  "section": 5,
+  "text": "Take gorillas. Most of them fail, and the few exceptions are disputed.",
+  "visual": "Peach background; a gorilla silhouette sits in front of a mirror with its head turned away from the reflection."
+ },
+ {
+  "id": "s071",
+  "section": 5,
+  "text": "One idea? In gorilla society, a direct stare can be a threat.",
+  "visual": "Dusty rose background; two gorilla silhouettes face each other, one glaring with a furrowed brow, eyes locked."
+ },
+ {
+  "id": "s072",
+  "section": 5,
+  "text": "So the gorilla looks away from the stranger in the glass. Polite, maybe. Not clueless.",
+  "visual": "Sage background; a gorilla looks away from a mirror, and the gorilla reflected in the glass is drawn as a stranger."
+ },
+ {
+  "id": "s073",
+  "section": 5,
+  "text": "Now let's talk about dogs, who fail the visual mirror test.",
+  "visual": "Peach background; a dog stands in front of a hallway mirror with its head tilted, a prop-question above it."
+ },
+ {
+  "id": "s074",
+  "section": 5,
+  "text": "But dogs live in a world of smell, not sight.",
+  "visual": "Mint background; a dog with its nose raised, wavy smell lines drifting around its head."
+ },
+ {
+  "id": "s075",
+  "section": 5,
+  "text": "Smell is how a dog reads almost everything, so a mirror is a weird tool for them.",
+  "visual": "Mustard background; a dog stares at a small mirror on the floor while a big nose icon hovers beside it."
+ },
+ {
+  "id": "s076",
+  "section": 5,
+  "text": "So in twenty seventeen, Alexandra Horowitz built an olfactory mirror, made entirely of smell.",
+  "visual": "Off-white background with a pale floor; a figure with glasses and a white lab coat holds a clipboard, with the words twenty seventeen overhead."
+ },
+ {
+  "id": "s077",
+  "section": 5,
+  "text": "She gave dogs their own urine sample. Some had an extra scent slipped in.",
+  "visual": "Mint background; two sample cups on a table, one with little sparkle lines, and a dog leaning in to sniff them."
+ },
+ {
+  "id": "s078",
+  "section": 5,
+  "text": "The dogs sniffed the altered samples for longer. Like: that's me... but something's different.",
+  "visual": "Lavender background; a dog with its nose stretched toward a cup, and a thought bubble holding a small dog icon and a prop-question."
+ },
+ {
+  "id": "s079",
+  "section": 5,
+  "text": "Maybe a dog's version of seeing itself is shaped like a smell.",
+  "visual": "Sage background; a dog's outline drawn from wavy smell lines floats above the ground."
+ },
+ {
+  "id": "s080",
+  "section": 5,
+  "text": "That's a smarter question than just 'can you see yourself?'",
+  "visual": "Mustard background; a figure holds a prop-bulb over a mirror, with a prop-arrow pointing from the mirror to a dog's nose."
+ },
+ {
+  "id": "s081",
+  "section": 5,
+  "text": "Rhesus monkeys normally fail the mark test too. Until somebody trained them.",
+  "visual": "Mint background; a rhesus monkey stands in front of a mirror with a red dot on its face."
+ },
+ {
+  "id": "s082",
+  "section": 5,
+  "text": "In twenty fifteen, Neng Gong's lab in Shanghai spent weeks training them with a mirror and a laser spot.",
+  "visual": "Off-white background with a pale floor; a figure with glasses beside a monkey, a laser dot on its face, and a small mirror on a stand."
+ },
+ {
+  "id": "s083",
+  "section": 5,
+  "text": "Then they started passing the mark test. They even used mirrors to check body parts they couldn't normally see.",
+  "visual": "Dusty rose background; a monkey at a mirror touches a red dot on its face, with a prop-magnifier pointing at its arm."
+ },
+ {
+  "id": "s084",
+  "section": 5,
+  "text": "Those monkeys weren't just staring at the glass. They were checking out their own bodies.",
+  "visual": "Lavender background; a monkey looks down at its own back and feet, with a mirror angled up to show them."
+ },
+ {
+  "id": "s085",
+  "section": 5,
+  "text": "So sometimes a fail is a training gap, not an empty mind.",
+  "visual": "Peach background; a monkey holds a prop-gear, with a prop-brain floating above its head and a prop-check nearby."
+ },
+ {
+  "id": "s086",
+  "section": 5,
+  "text": "Which brings us to the big criticism, and it's a fair one.",
+  "visual": "Warm grey background; a stick-figure scientist holds a clipboard and wears a serious face, with a prop-magnifier in hand."
+ },
+ {
+  "id": "s087",
+  "section": 5,
+  "text": "Here's the real problem with the test. It makes two big assumptions.",
+  "visual": "Mint background; a figure holds up a clipboard with two empty tick boxes, one labelled with an eye and one with a red dot."
+ },
+ {
+  "id": "s088",
+  "section": 5,
+  "text": "First, that vision is the main sense. Second, that the animal cares about a mark.",
+  "visual": "Lavender background; a big prop-eye sits beside a red prop-dot, with a shrugging stick figure and a question mark above them."
+ },
+ {
+  "id": "s089",
+  "section": 5,
+  "text": "So failing doesn't prove an animal lacks a sense of self.",
+  "visual": "Dusty rose background; a happy dog sits beside a prop-heart, with a faded prop-question in the corner."
+ },
+ {
+  "id": "s090",
+  "section": 5,
+  "text": "It only proves it didn't pass a test built for eyes.",
+  "visual": "Mustard background; a test card reads eyes only with a prop-cross over it, and a dog sniffs the air beside the card."
+ },
+ {
+  "id": "s091",
+  "section": 5,
+  "text": "So the test measures one kind of self-knowledge, through one sense. Here's where it gets complicated.",
+  "visual": "Lavender background; a mirror sits in the middle with a single eye icon in the glass, a prop-question overhead, and the floor empty."
+ },
+ {
+  "id": "s092",
+  "section": 6,
+  "text": "So does the answer have to be yes or no?",
+  "visual": "Lavender background; a close-up of a curious head and shoulders with a large prop-question floating beside it."
+ },
+ {
+  "id": "s093",
+  "section": 6,
+  "text": "Maybe self-awareness is less like a light switch and more like a dial.",
+  "visual": "Mint background; a big chunky dial with a needle next to a toggle switch, both drawn with thick outlines."
+ },
+ {
+  "id": "s094",
+  "section": 6,
+  "text": "You turn it up or down depending on the sense an animal lives by.",
+  "visual": "Peach background; a simple dog silhouette with a large nose and a small eye, a sniff cloud drifting up from the floor."
+ },
+ {
+  "id": "s095",
+  "section": 6,
+  "text": "Chimps touched a red mark. Elephants reached for a white X. Dolphins twisted to find an inked spot.",
+  "visual": "Sage background; a chimp in front of a standing mirror touching a red dot on its brow, an elephant head with trunk raised beside it."
+ },
+ {
+  "id": "s096",
+  "section": 6,
+  "text": "Magpies scratched stickers off their throats, and a tiny fish scraped its own.",
+  "visual": "Dusty rose background; a magpie pecking at a small sticker on its throat, and a small fish rubbing its throat against the sand on the floor band."
+ },
+ {
+  "id": "s097",
+  "section": 6,
+  "text": "Yes, that's a fish. Yes, it's a mirror test. Stay with me.",
+  "visual": "Off-white background with a pale floor; a figure with a shrugging body and raised eyebrows, a tiny fish drawn at its feet, and a prop-question above."
+ },
+ {
+  "id": "s098",
+  "section": 6,
+  "text": "Then there are the rhesus monkeys, who only got in the club after weeks of training.",
+  "visual": "Mustard background; a monkey in front of a mirror with a red dot on its face, and a prop-clock beside it showing time passing."
+ },
+ {
+  "id": "s099",
+  "section": 6,
+  "text": "Notice the mirror isn't the only way to know yourself, and it may not be the best one.",
+  "visual": "Lavender background; a pair of thick-outlined spotlight-like rays from one side pointing at a mirror prop, with a prop-eye drawn to show the other way of knowing."
+ },
+ {
+  "id": "s100",
+  "section": 6,
+  "text": "Dogs fail the visual mirror test. That doesn't mean a dog has no idea who it is.",
+  "visual": "Salmon background; a dog sitting in front of a mirror prop with a prop-cross beside it, its head tilted and nose lifted."
+ },
+ {
+  "id": "s101",
+  "section": 6,
+  "text": "Next time your dog ignores the hallway mirror, maybe the mirror is just the wrong test.",
+  "visual": "Warm grey background; a dog walking past a hallway mirror prop with a prop-question above its head and a small prop-check beside the mirror."
+ },
+ {
+  "id": "s102",
+  "section": 6,
+  "text": "Back to that dog: it doesn't need to see itself, because it just smells it.",
+  "visual": "Mint background; a dog with its nose to the floor and a thought bubble holding a sniff cloud with a small prop-heart inside."
+ },
+ {
+  "id": "s103",
+  "section": 6,
+  "text": "If this changed how you see your pet, subscribe. There's a lot more strange science where this came from.",
+  "visual": "Lavender background; a close-up of a smiling head with a prop-heart, one hand pointing toward the viewer, a prop-bulb above."
+ }
+]
