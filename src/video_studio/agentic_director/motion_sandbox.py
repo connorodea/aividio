@@ -222,6 +222,15 @@ def is_external_volume(path: Path) -> bool:
     return resolved.startswith("/Volumes/") or resolved.startswith("/media/") or resolved.startswith("/mnt/")
 
 
+def _local_scratch_root() -> Path:
+    root = Path(tempfile.gettempdir())
+    if is_external_volume(root):
+        # TMPDIR can point at the archive disk; Chromium profiles must not inherit it.
+        # Only a base directory; mkdtemp creates the private, unpredictable child.
+        root = Path("/private/var/tmp" if sys.platform == "darwin" else "/tmp")  # noqa: S108
+    return root
+
+
 def resolve_local_staging_dir(output_dir: Path, configured_tmp: Path | None = None) -> tuple[Path, bool]:
     """Return `(staging_dir, used_local_ssd)` — ops lesson (j): stage headless Chrome & temp files on local SSD."""
     if configured_tmp is not None:
@@ -229,7 +238,7 @@ def resolve_local_staging_dir(output_dir: Path, configured_tmp: Path | None = No
         base.mkdir(parents=True, exist_ok=True)
         return Path(tempfile.mkdtemp(prefix="vs-director-stage-", dir=base)), True
     if is_external_volume(output_dir):
-        local_root = Path(tempfile.gettempdir())
+        local_root = _local_scratch_root()
         return Path(tempfile.mkdtemp(prefix="vs-director-stage-", dir=local_root)), True
     stage = output_dir / ".staging"
     stage.mkdir(parents=True, exist_ok=True)
@@ -337,7 +346,7 @@ def stage_chromium_to_local_ssd(executable: Path, local_tmp_dir: Path | None = N
     """If `executable` resides on an external USB volume, copy its bundle to local SSD cache (Fable lesson j)."""
     if not is_external_volume(executable):
         return executable, False
-    cache_root = (local_tmp_dir or Path(tempfile.gettempdir())) / "vs-director-chromium-cache"
+    cache_root = (local_tmp_dir or _local_scratch_root()) / "vs-director-chromium-cache"
     cache_root.mkdir(parents=True, exist_ok=True)
     # Copy the parent bundle dir (e.g. chrome-headless-shell-mac-arm64) so sibling .dylib/.pak files stay next to it.
     bundle_dir = executable.parent

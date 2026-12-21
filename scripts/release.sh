@@ -8,6 +8,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 ACTION="${1:?usage: release.sh plan|publish X.Y.Z}"
 VERSION="${2:?version required}"
+SERVER_URL="${VS_SERVER_URL:-https://studio.aividio.com}"
 shift 2
 [[ "$ACTION" == plan || "$ACTION" == publish ]] || { echo 'use plan or publish' >&2; exit 2; }
 NOTES="" MAC=0
@@ -51,7 +52,7 @@ scripts/gate.sh --web
 mkdir "$OUT"
 uv build --out-dir "$OUT"
 if (( MAC )); then
-  AIVIDIO_MAC_BUILD_DIR="$OUT/mac-build" macapp/build.sh "$VERSION" "${VS_SERVER_URL:-https://studio.aividio.com}"
+  AIVIDIO_MAC_BUILD_DIR="$OUT/mac-build" macapp/build.sh "$VERSION" "$SERVER_URL"
   cp "$OUT/mac-build/Aividio-$VERSION.dmg" "$OUT/"
 fi
 args=()

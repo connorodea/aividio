@@ -3813,6 +3813,7 @@ video-studio doctor --json
 
 | Argument | Type | Required | Default | Choices | Help |
 |---|---|---|---|---|---|
+| `--local` | `boolean` | no | `false` | — | check local media dependencies without API login or network access |
 | `--media` | `boolean` | no | `false` | — | include local media tool versions, FFmpeg codecs/filters, ImageMagick formats, and missing capabilities |
 
 

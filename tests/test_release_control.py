@@ -61,13 +61,14 @@ def server(tmp_path):
     (app / "schema.0.7.0").write_text("schema_a\n")
     fake = bins / "docker"
     fake.write_text("""#!/usr/bin/env python3
-import os, pathlib, sys
+import os, pathlib, sys, time
 p=pathlib.Path(os.environ["VS_DEPLOY_APP_DIR"]); a=sys.argv[1:]; tag=os.environ.get("VS_IMAGE_TAG", "")
 with (p/"commands").open("a") as f: f.write(tag+" "+" ".join(a)+"\\n")
 if a[:2]==["image","inspect"]: print("sha256:"+a[-1]); sys.exit(0)
 if a[0]=="inspect": print("true 0"); sys.exit(0)
 if "psql" in a: print((p/"database-schema").read_text().strip()); sys.exit(0)
 if a[-2:]==["config","--services"]:
+    time.sleep(float(os.environ.get("DELAY_CONFIG", "0")))
     if os.environ.get("FAIL_COMPOSE"): sys.exit(1)
     print("api\\nworker\\nweb"); sys.exit(0)
 if a[-3:]==["run","--rm","migrate"] and os.environ.get("NEW_SCHEMA"):
@@ -79,6 +80,7 @@ if "up" in a and "api" in a: (p/"running-tag").write_text(tag)
     curl.write_text("""#!/usr/bin/env python3
 import os,pathlib,sys
 p=pathlib.Path(os.environ["VS_DEPLOY_APP_DIR"])
+if os.environ.get("REQUIRE_CURL_TIMEOUT") and "--max-time" not in sys.argv: sys.exit(99)
 if (p/"running-tag").read_text().strip() == os.environ.get("FAIL_VERSION"): sys.exit(22)
 if "%{http_code}" in sys.argv: print("307",end="")
 """)
@@ -118,6 +120,21 @@ def test_update_records_version_and_backup_and_manual_rollback_skips_migrations(
     assert result.returncode == 0, result.stdout + result.stderr
     assert (app / "CURRENT_TAG").read_text().strip() == "0.7.0"
     assert (app / "commands").read_text().count("run --rm migrate") == before
+
+
+def test_health_still_probes_after_slow_service_lookup_and_bounds_http_requests(server):
+    app, run = server
+    result = run("0.8.0", DELAY_CONFIG="1.1", REQUIRE_CURL_TIMEOUT="1")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (app / "CURRENT_TAG").read_text().strip() == "0.8.0"
+
+
+@pytest.mark.parametrize("timeout", ["0", "-1", "no-timeout"])
+def test_invalid_health_deadline_is_refused_before_any_server_command(server, timeout):
+    app, run = server
+    result = run("0.8.0", VS_DEPLOY_HEALTH_TIMEOUT_S=timeout)
+    assert result.returncode == 2
+    assert not (app / "commands").exists()
 
 
 def test_failed_health_restores_previous_same_schema_version(server):

@@ -53,6 +53,8 @@ Keep mechanical changes (reformats, renames) in their own PR so the squash commi
 
 ## Releasing
 
-From a clean, up-to-date `main` (a worktree on `main` works): bump `pyproject.toml` and
-`src/video_studio/__init__.py` in a PR, merge it, then `scripts/release.sh X.Y.Z [--server-only]`.
-The script gates, deploys with health-check rollback, and tags `vX.Y.Z`.
+From clean, synchronized `main`, first integrate the reviewed version change. Use `scripts/release.sh plan X.Y.Z`
+for a read-only manifest, then `AIVIDIO_RELEASE_DIR=<external-release-archive> scripts/release.sh publish X.Y.Z
+--notes-file <release-notes>` to run the gate, build verified artifacts, tag the source, and create a draft release.
+Add `--mac` when a signed Mac installer is required. Release creation does not deploy a server. Review the draft's
+artifacts before publishing it; server updates and rollback are separate operations. See [Release controls](docs/RELEASES.md).

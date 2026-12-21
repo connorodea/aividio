@@ -6,6 +6,9 @@ import importlib.util
 import os
 import subprocess
 import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -19,6 +22,87 @@ assert _spec is not None and _spec.loader is not None
 lsp = importlib.util.module_from_spec(_spec)
 sys.modules["local_sharded_pytest"] = lsp
 _spec.loader.exec_module(lsp)
+
+
+def test_failed_shard_retains_complete_output_not_only_tail(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        lsp,
+        "pytest_command_for_shard",
+        lambda *args, **kwargs: [sys.executable, "-c", "print('full diagnostic evidence'); raise SystemExit(1)"],
+    )
+    run = lsp._run_one_shard(
+        index=0,
+        files=["tests/fixture.py"],
+        root=tmp_path,
+        run_dir=tmp_path,
+        db_url="postgresql://unused",
+        db_name="unused",
+        redis_url="redis://127.0.0.1:6379/15",
+        redis_db=15,
+        fast=False,
+        tail_chars=5,
+        extra_args=(),
+        active_procs=set(),
+        proc_lock=threading.Lock(),
+    )
+    assert run.returncode == 1
+    assert run.tail == "ence\n"
+    assert (tmp_path / "shard-0.log").read_text() == "full diagnostic evidence\n"
+
+
+def test_failed_gate_preserves_its_evidence_directory(monkeypatch, tmp_path):
+    observed = []
+    monkeypatch.setattr(lsp, "discover_test_files", lambda *args, **kwargs: {"tests/fixture.py": 1})
+    monkeypatch.setattr(lsp, "cleanup_shard_databases", lambda urls: None)
+
+    def failed(**kwargs):
+        path = kwargs["run_dir"] / "shard-0.log"
+        path.write_text("retained failure")
+        observed.append(path)
+        return lsp.ShardRun(0, kwargs["files"], 1, None, "retained failure", 0.1, "unused", 15)
+
+    monkeypatch.setattr(lsp, "_run_one_shard", failed)
+    assert lsp.main(["--root", str(tmp_path), "--shards", "1"]) == 1
+    assert observed[0].read_text() == "retained failure"
+
+
+def test_shard_progress_is_readable_before_the_child_finishes(monkeypatch, tmp_path):
+    release = tmp_path / "release-child"
+    code = (
+        "import pathlib,time; print('live progress',flush=True); "
+        f"p=pathlib.Path({str(release)!r}); "
+        "\nwhile not p.exists(): time.sleep(0.01)"
+    )
+    monkeypatch.setattr(lsp, "pytest_command_for_shard", lambda *a, **kw: [sys.executable, "-c", code])
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(
+            lsp._run_one_shard,
+            index=0,
+            files=[],
+            root=tmp_path,
+            run_dir=tmp_path,
+            db_url="postgresql://unused",
+            db_name="unused",
+            redis_url="redis://127.0.0.1:6379/15",
+            redis_db=15,
+            fast=False,
+            tail_chars=100,
+            extra_args=(),
+            active_procs=set(),
+            proc_lock=threading.Lock(),
+        )
+        try:
+            log = tmp_path / "shard-0.log"
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                if log.exists() and "live progress" in log.read_text():
+                    break
+                time.sleep(0.01)
+            assert "live progress" in log.read_text()
+            assert not future.done()
+        finally:
+            release.touch()
+        assert future.result(timeout=5).returncode == 0
 
 
 @pytest.mark.parametrize(

@@ -10,6 +10,7 @@ TAG="${1:?usage: vs-deploy.sh [--rollback] X.Y.Z}"
 [[ $# == 1 && "$TAG" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'invalid release version' >&2; exit 2; }
 CURRENT_FILE="$APP_DIR/CURRENT_TAG"
 HEALTH_TIMEOUT_S="${VS_DEPLOY_HEALTH_TIMEOUT_S:-180}"
+[[ "$HEALTH_TIMEOUT_S" =~ ^[1-9][0-9]*$ ]] || { echo 'health timeout must be a positive integer' >&2; exit 2; }
 cd "$APP_DIR"
 exec 9>"$APP_DIR/.deploy.lock"
 flock -n 9 || { echo 'another deploy is running' >&2; exit 1; }
@@ -31,12 +32,21 @@ app_services_for() {
   done
   if grep -qx worker-fast <<< "$available"; then echo 'api worker worker-fast web'; else echo 'api worker web'; fi
 }
+health_request() {
+  local deadline="$1" remaining
+  shift
+  remaining=$((deadline - SECONDS))
+  (( remaining > 0 )) || remaining=1
+  curl --connect-timeout "$remaining" --max-time "$remaining" "$@"
+}
 healthy() {
-  local target="$1" deadline=$((SECONDS + HEALTH_TIMEOUT_S)) state svc services
+  local target="$1" deadline state svc services
   services="$(app_services_for "$target")" || return 1
-  while (( SECONDS < deadline )); do
-    if curl -fsS -o /dev/null http://127.0.0.1:8080/ready && curl -fsS -o /dev/null http://127.0.0.1:3100/login \
-      && [[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/)" == 307 ]]; then
+  deadline=$((SECONDS + HEALTH_TIMEOUT_S))
+  while :; do
+    if health_request "$deadline" -fsS -o /dev/null http://127.0.0.1:8080/ready \
+      && health_request "$deadline" -fsS -o /dev/null http://127.0.0.1:3100/login \
+      && [[ "$(health_request "$deadline" -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/)" == 307 ]]; then
       local good=1
       for svc in $services; do
         [[ "$svc" == worker* ]] || continue
@@ -45,6 +55,7 @@ healthy() {
       done
       [[ "$good" == 0 ]] || return 0
     fi
+    (( SECONDS < deadline )) || return 1
     sleep 3
   done
   return 1
