@@ -1,10 +1,7 @@
-import copy
-import json
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import patch
 
 from faceless_ig.engine import future_slots, publish_one, recover_publication
 from faceless_ig.store import Store
@@ -43,19 +40,32 @@ class EngineTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.tmp.name) / "state.sqlite3")
-        self.post = {"id": "abcdef1234567890", "page_id": "operator-daily", "slot": "2026-10-27T17:30:00+00:00",
-                     "source_url": "https://example.com/story", "content_hash": "a", "status": "ready",
-                     "payload": {}, "image_path": "x.jpg", "caption": "Original caption", "offer_id": None}
+        self.post = {
+            "id": "abcdef1234567890",
+            "page_id": "operator-daily",
+            "slot": "2026-10-27T17:30:00+00:00",
+            "source_url": "https://example.com/story",
+            "content_hash": "a",
+            "status": "ready",
+            "payload": {},
+            "image_path": "x.jpg",
+            "caption": "Original caption",
+            "offer_id": None,
+        }
         self.store.add(self.post)
         self.config = {"publishing_enabled": True, "public_base_url": "https://media.example.com"}
-        self.page = {"id": "operator-daily", "auto_publish": True,
-                     "instagram": {"expected_username": "operator_daily", "login_method": "facebook", "account_id": "123"}}
+        self.page = {
+            "id": "operator-daily",
+            "auto_publish": True,
+            "instagram": {"expected_username": "operator_daily", "login_method": "facebook", "account_id": "123"},
+        }
 
     def tearDown(self):
         self.store.close()
         self.tmp.cleanup()
 
     def test_uncertain_publish_is_not_repeated(self):
+        self.store._injected_clock = datetime.fromisoformat(self.post["slot"])
         publisher = FakePublisher(uncertain=True)
         publish_one(self.config, self.page, self.store, self.store.get(self.post["id"]), publisher)
         self.assertEqual(self.store.get(self.post["id"])["status"], "publish_unknown")
@@ -83,12 +93,12 @@ class EngineTests(unittest.TestCase):
 
     def test_spring_forward_nonexistent_time_is_skipped(self):
         page = {"timezone": "America/Denver", "slots": ["02:30", "11:30"]}
-        slots = future_slots(page, datetime(2026, 3, 8, 7, tzinfo=timezone.utc))
+        slots = future_slots(page, datetime(2026, 3, 8, 7, tzinfo=UTC))
         self.assertEqual(slots, ["2026-03-08T17:30:00+00:00"])
 
     def test_fall_back_slot_happens_once(self):
         page = {"timezone": "America/Denver", "slots": ["01:30"]}
-        slots = future_slots(page, datetime(2026, 11, 1, 6, tzinfo=timezone.utc))
+        slots = future_slots(page, datetime(2026, 11, 1, 6, tzinfo=UTC))
         self.assertEqual(slots, ["2026-11-01T07:30:00+00:00"])
 
 

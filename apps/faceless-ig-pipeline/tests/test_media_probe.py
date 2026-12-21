@@ -5,18 +5,17 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import sqlite3
 import socket
+import sqlite3
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
-from contextlib import redirect_stdout
 
-from PIL import Image
-
-from faceless_ig.media_probe import probe_public_media, _download_public_jpeg
+from faceless_ig.media_probe import _download_public_jpeg, probe_public_media
 from faceless_ig.store import Store
+from PIL import Image
 
 
 class MediaProbeTests(unittest.TestCase):
@@ -33,24 +32,32 @@ class MediaProbeTests(unittest.TestCase):
         self.image_path.write_bytes(self.original)
         self.database = self.data / "state.sqlite3"
         store = Store(self.database)
-        store.add({
-            "id": self.POST_ID, "page_id": "operator-daily",
-            "slot": "2026-10-27T17:30:00+00:00",
-            "source_url": "https://example.com/story",
-            "content_hash": "s07-test", "status": "ready",
-            "payload": {"draft": {"headline": "Example"}},
-            "image_path": str(self.image_path), "caption": "Example", "offer_id": None,
-        })
+        store.add(
+            {
+                "id": self.POST_ID,
+                "page_id": "operator-daily",
+                "slot": "2026-10-27T17:30:00+00:00",
+                "source_url": "https://example.com/story",
+                "content_hash": "s07-test",
+                "status": "ready",
+                "payload": {"draft": {"headline": "Example"}},
+                "image_path": str(self.image_path),
+                "caption": "Example",
+                "offer_id": None,
+            }
+        )
         store.close()
         self.config = {
             "data_dir": str(self.data),
             "public_base_url": "https://media.example.com",
             "pages": [{"id": "operator-daily", "enabled": True}],
         }
-        self.dns = patch(
-            "faceless_ig.media_probe.socket.getaddrinfo",
-            return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.1.1.1", 443))],
-        )
+
+        def resolve_fixture(host, port, **kwargs):
+            address = "127.0.0.1" if host == "127.0.0.1" else "1.1.1.1"
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))]
+
+        self.dns = patch("faceless_ig.media_probe.socket.getaddrinfo", side_effect=resolve_fixture)
         self.dns.start()
         self.addCleanup(self.dns.stop)
 
@@ -71,7 +78,7 @@ class MediaProbeTests(unittest.TestCase):
 
         def chunk(maximum):
             nonlocal position
-            answer = payload[position:position + maximum]
+            answer = payload[position : position + maximum]
             position += len(answer)
             return answer
 
@@ -107,8 +114,7 @@ class MediaProbeTests(unittest.TestCase):
             pinned(("media.example.com", 443), 8)
         dial.assert_called_once_with(("1.1.1.1", 443), timeout=8, source_address=None)
         connection.request.assert_called_once()
-        self.assertEqual(connection.request.call_args.args[:2],
-                         ("GET", "/media/" + self.POST_ID + ".jpg"))
+        self.assertEqual(connection.request.call_args.args[:2], ("GET", "/media/" + self.POST_ID + ".jpg"))
         self.assertEqual(connection.request.call_args.kwargs["headers"]["Accept-Encoding"], "identity")
 
     def test_rejects_redirect_and_html_instead_of_jpeg(self):
@@ -128,7 +134,7 @@ class MediaProbeTests(unittest.TestCase):
             probe_public_media(self.config, self.POST_ID)
 
     def test_rejects_wrong_local_dimensions_and_corrupt_bytes_before_network(self):
-        for content in (self.jpeg(size=(800, 800)), b"\xFF\xD8truncated"):
+        for content in (self.jpeg(size=(800, 800)), b"\xff\xd8truncated"):
             with self.subTest(content=content[:6]):
                 self.image_path.write_bytes(content)
                 with patch("faceless_ig.media_probe.http.client.HTTPSConnection") as network:
@@ -138,21 +144,32 @@ class MediaProbeTests(unittest.TestCase):
 
     def test_refuses_private_or_mixed_dns_and_unsafe_origins(self):
         for ip_list in [("127.0.0.1",), ("1.1.1.1", "10.0.0.1"), ("fe80::1",)]:
-            with self.subTest(ip_list=ip_list), patch(
-                "faceless_ig.media_probe.socket.getaddrinfo",
-                return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443)) for ip in ip_list]
-            ), patch("faceless_ig.media_probe.http.client.HTTPSConnection") as network:
+            with (
+                self.subTest(ip_list=ip_list),
+                patch(
+                    "faceless_ig.media_probe.socket.getaddrinfo",
+                    return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443)) for ip in ip_list],
+                ),
+                patch("faceless_ig.media_probe.http.client.HTTPSConnection") as network,
+            ):
                 with self.assertRaises(ValueError):
                     probe_public_media(self.config, self.POST_ID)
                 network.assert_not_called()
-        for origin in ("http://media.example.com", "https://localhost",
-                       "https://127.0.0.1", "https://media.example.com:8080",
-                       "https://user:pass@media.example.com", "https://media.example.com/subdir",
-                       "https://media.example.com#frag", "https://media.example.com\\\\evil"):
-            with self.subTest(origin=origin):
+        for origin in (
+            "http://media.example.com",
+            "https://localhost",
+            "https://127.0.0.1",
+            "https://media.example.com:8080",
+            "https://user:pass@media.example.com",
+            "https://media.example.com/subdir",
+            "https://media.example.com#frag",
+            "https://media.example.com\\\\evil",
+        ):
+            with self.subTest(origin=origin), patch("faceless_ig.media_probe.http.client.HTTPSConnection") as network:
                 self.config["public_base_url"] = origin
                 with self.assertRaises(ValueError):
                     probe_public_media(self.config, self.POST_ID)
+                network.assert_not_called()
 
     def test_missing_post_db_disabled_page_and_symlink_fail_without_network(self):
         with self.assertRaises(ValueError):
@@ -177,7 +194,9 @@ class MediaProbeTests(unittest.TestCase):
         connection = self.stub_http()
         _download_public_jpeg("media.example.com", "/media/a.jpg", ["1.1.1.1"], len(self.original))
         self.assertGreater(connection.getresponse.return_value.read1.call_count, 0)
-        self.assertTrue(all(call.args[0] <= 65_536 for call in connection.getresponse.return_value.read1.call_args_list))
+        self.assertTrue(
+            all(call.args[0] <= 65_536 for call in connection.getresponse.return_value.read1.call_args_list)
+        )
         connection.close.assert_called()
 
     def test_slow_drip_is_rejected_after_bounded_total_time(self):
@@ -188,6 +207,7 @@ class MediaProbeTests(unittest.TestCase):
 
     def test_probe_media_cli_without_meta_or_queue_writes(self):
         from faceless_ig.__main__ import main
+
         raw = json.loads((Path(__file__).resolve().parent.parent / "config.example.json").read_text())
         raw["data_dir"] = str(self.data)
         raw["public_base_url"] = self.config["public_base_url"]
