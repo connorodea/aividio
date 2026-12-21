@@ -2,14 +2,19 @@ import AppKit
 import WebKit
 import Foundation
 
+struct ReleaseAsset: Codable {
+    let name: String
+}
+
 struct UpdateInfo: Codable {
     let tagName: String
     let htmlUrl: String
     let body: String?
+    let assets: [ReleaseAsset]?
     enum CodingKeys: String, CodingKey {
         case tagName = "tag_name"
         case htmlUrl = "html_url"
-        case body
+        case body, assets
     }
 }
 
@@ -190,6 +195,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKDownloadDelegate, WK
                         alert.messageText = "You're up to date"
                         alert.informativeText = "Aividio \(Self.currentVersion) is the latest version."
                         alert.runModal()
+                    }
+                    return
+                }
+                guard info.assets?.contains(where: { $0.name.hasSuffix(".dmg") }) == true else {
+                    if !automatic {
+                        self.showError("No Mac Update", "The latest source release has no Mac installer.")
                     }
                     return
                 }

@@ -35,7 +35,7 @@ plutil -lint "$APP/Contents/Info.plist" >/dev/null
 # Icon: a generated 1024px master scaled into an iconset.
 ICONSET="$OUT/AppIcon.iconset"
 mkdir -p "$ICONSET"
-python3 "$HERE/make_icon.py" "$OUT/icon_1024.png"
+uv run --no-sync python "$HERE/make_icon.py" "$OUT/icon_1024.png"
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" "$OUT/icon_1024.png" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
   double=$((size * 2))

@@ -517,7 +517,10 @@ def _console():
         record_to = os.environ.get("VS_CLI_RECORD")
         _CONSOLE = Console(record=bool(record_to), width=100 if record_to else None)
         if record_to:
-            atexit.register(lambda: _CONSOLE.save_svg(record_to, title="video-studio"))
+            from video_studio import cli_output
+
+            record_title = cli_output.current_context().prog
+            atexit.register(lambda: _CONSOLE.save_svg(record_to, title=record_title))
     return _CONSOLE
 
 
@@ -3169,6 +3172,7 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
         json_mode=pre_json,
         output_format=pre_format,
         explicit_no_input=pre_no_input,
+        prog=prog or "video-studio",
     )
 
     try:
@@ -3203,6 +3207,7 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
             api_key=getattr(args, "api_key", None),
             idempotency_key=getattr(args, "idempotency_key", None),
             timeout=getattr(args, "client_timeout", None),
+            prog=parser.prog,
         )
         if args.no_color:
             os.environ["NO_COLOR"] = "1"

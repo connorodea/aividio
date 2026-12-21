@@ -67,7 +67,9 @@ with (p/"commands").open("a") as f: f.write(tag+" "+" ".join(a)+"\\n")
 if a[:2]==["image","inspect"]: print("sha256:"+a[-1]); sys.exit(0)
 if a[0]=="inspect": print("true 0"); sys.exit(0)
 if "psql" in a: print((p/"database-schema").read_text().strip()); sys.exit(0)
-if a[-2:]==["config","--services"]: print("api\\nworker\\nweb"); sys.exit(0)
+if a[-2:]==["config","--services"]:
+    if os.environ.get("FAIL_COMPOSE"): sys.exit(1)
+    print("api\\nworker\\nweb"); sys.exit(0)
 if a[-3:]==["run","--rm","migrate"] and os.environ.get("NEW_SCHEMA"):
     (p/"database-schema").write_text(os.environ["NEW_SCHEMA"]+"\\n")
 if "up" in a and "api" in a: (p/"running-tag").write_text(tag)
@@ -157,3 +159,21 @@ def test_release_tag_and_compose_cannot_be_replaced(server):
     result = run("../../other")
     assert result.returncode == 2
     assert not (app / "running-tag").exists()
+
+
+def test_downgrade_requires_the_explicit_rollback_path(server):
+    app, run = server
+    result = run("0.6.0")
+    assert result.returncode == 1
+    assert "downgrades require --rollback" in result.stdout
+    assert not (app / "running-tag").exists()
+    assert "run --rm migrate" not in (app / "commands").read_text()
+
+
+def test_invalid_compose_never_migrates_or_starts_services(server):
+    app, run = server
+    result = run("0.8.0", FAIL_COMPOSE="1")
+    assert result.returncode == 1
+    assert "invalid compose services" in result.stdout
+    assert not (app / "running-tag").exists()
+    assert "run --rm migrate" not in (app / "commands").read_text()

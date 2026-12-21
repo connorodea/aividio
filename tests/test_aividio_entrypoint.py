@@ -40,3 +40,20 @@ def test_canonical_subcommand_help_uses_the_canonical_command(capsys):
         main(["caption", "--help"])
     assert result.value.code == 0
     assert "Usage: aividio caption" in capsys.readouterr().out
+
+
+def test_canonical_structured_version_has_the_product_name(capsys):
+    import json
+
+    assert main(["--json", "version"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["name"] == "aividio"
+    assert result["version"] == __version__
+
+
+@pytest.mark.parametrize("shell", ["bash", "zsh", "fish"])
+def test_canonical_shell_completion_targets_aividio(shell, capsys):
+    assert main(["completion", shell]) == 0
+    script = capsys.readouterr().out
+    assert "aividio" in script
+    assert "video-studio" not in script

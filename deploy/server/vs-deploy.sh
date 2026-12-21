@@ -24,15 +24,21 @@ schema() {
   compose "$1" exec -T postgres psql -U video -d video_studio -At -c 'SELECT version_num FROM alembic_version ORDER BY version_num'
 }
 app_services_for() {
-  if compose "$1" config --services | grep -qx worker-fast; then echo 'api worker worker-fast web'; else echo 'api worker web'; fi
+  local available
+  available="$(compose "$1" config --services)" || return 1
+  for required in api worker web; do
+    grep -qx "$required" <<< "$available" || return 1
+  done
+  if grep -qx worker-fast <<< "$available"; then echo 'api worker worker-fast web'; else echo 'api worker web'; fi
 }
 healthy() {
-  local target="$1" deadline=$((SECONDS + HEALTH_TIMEOUT_S)) state svc
+  local target="$1" deadline=$((SECONDS + HEALTH_TIMEOUT_S)) state svc services
+  services="$(app_services_for "$target")" || return 1
   while (( SECONDS < deadline )); do
     if curl -fsS -o /dev/null http://127.0.0.1:8080/ready && curl -fsS -o /dev/null http://127.0.0.1:3100/login \
       && [[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/)" == 307 ]]; then
       local good=1
-      for svc in $(app_services_for "$target"); do
+      for svc in $services; do
         [[ "$svc" == worker* ]] || continue
         state="$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "video-studio-$svc-1")" || state=''
         [[ "$state" == 'true 0' ]] || good=0
@@ -66,6 +72,16 @@ else
     cp compose.prod.yaml "compose.prod.$TAG.yaml"
   fi
 fi
+if (( ! ROLLBACK )) && [[ -n "$previous" && "$TAG" != "$previous" ]]; then
+  IFS=. read -r major minor patch <<< "$TAG"
+  IFS=. read -r old_major old_minor old_patch <<< "$previous"
+  if (( 10#$major < 10#$old_major ||
+        (10#$major == 10#$old_major && 10#$minor < 10#$old_minor) ||
+        (10#$major == 10#$old_major && 10#$minor == 10#$old_minor && 10#$patch < 10#$old_patch) )); then
+    log 'downgrades require --rollback and a retained compatible version'; exit 1
+  fi
+fi
+services="$(app_services_for "$TAG")" || { log 'invalid compose services; need api, worker and web'; exit 1; }
 prior_schema=''
 if [[ -n "$previous" ]]; then
   prior_schema="$(schema "$previous")"
@@ -87,7 +103,7 @@ if (( ! ROLLBACK )); then
 fi
 # Database downgrades are never automatic. Existing data and credentials stay in place.
 # shellcheck disable=SC2046
-if compose "$TAG" up -d --remove-orphans $(app_services_for "$TAG") && healthy "$TAG"; then
+if compose "$TAG" up -d --remove-orphans $services && healthy "$TAG"; then
   current_schema="$(schema "$TAG")"
   [[ -n "$current_schema" ]] || { log 'cannot record deployed database schema'; exit 1; }
   printf '%s\n' "$current_schema" > "schema.$TAG"
@@ -104,7 +120,8 @@ if [[ -n "$previous" && "$previous" != "$TAG" ]]; then
   if [[ -n "$live" && "$live" == "$prior_schema" ]]; then
     log "rolling back to $previous"
     # shellcheck disable=SC2046
-    if compose "$previous" up -d --remove-orphans $(app_services_for "$previous") && healthy "$previous"; then
+    rollback_services="$(app_services_for "$previous")" || { log 'invalid rollback compose'; exit 1; }
+    if compose "$previous" up -d --remove-orphans $rollback_services && healthy "$previous"; then
       log "rolled back to $previous"
     else
       log "rollback to $previous is unhealthy; inspect service logs"
