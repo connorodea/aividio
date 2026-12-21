@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKDownloadDelegate, WK
     private var serverURL: URL!
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
 
-    private static let releasesAPI = URL(string: "https://api.github.com/repos/connorodea/video-studio-releases/releases/latest")!
+    private static let releasesAPI = URL(string: "https://api.github.com/repos/connorodea/aividio/releases/latest")!
     private static let updateCheckInterval: TimeInterval = 24 * 60 * 60
     private static var currentVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKDownloadDelegate, WK
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = "Video Studio"
+        window.title = "Aividio"
         window.minSize = NSSize(width: 900, height: 640)
         window.center()
 
@@ -65,16 +65,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKDownloadDelegate, WK
         let mainMenu = NSMenu()
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About Video Studio",
+        appMenu.addItem(withTitle: "About Aividio",
                         action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdatesMenuItem(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Server URL…", action: #selector(changeServerURL(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide Video Studio", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Hide Aividio", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Video Studio", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Aividio", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
@@ -115,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKDownloadDelegate, WK
     @objc private func changeServerURL(_ sender: Any?) {
         let alert = NSAlert()
         alert.messageText = "Server URL"
-        alert.informativeText = "Address of the Video Studio dashboard."
+        alert.informativeText = "Address of the Aividio dashboard."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
         field.stringValue = serverURL.absoluteString
         alert.accessoryView = field
@@ -167,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKDownloadDelegate, WK
         defaults.set(now, forKey: "lastUpdateCheck")
 
         var request = URLRequest(url: Self.releasesAPI)
-        request.setValue("VideoStudio-macOS", forHTTPHeaderField: "User-Agent")
+        request.setValue("Aividio-macOS", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 15
         let task = URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
             Task { @MainActor in
@@ -188,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKDownloadDelegate, WK
                     if !automatic {
                         let alert = NSAlert()
                         alert.messageText = "You're up to date"
-                        alert.informativeText = "Video Studio \(Self.currentVersion) is the latest version."
+                        alert.informativeText = "Aividio \(Self.currentVersion) is the latest version."
                         alert.runModal()
                     }
                     return
@@ -202,7 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKDownloadDelegate, WK
     private func showUpdateAlert(_ info: UpdateInfo) {
         let version = info.tagName.hasPrefix("v") ? String(info.tagName.dropFirst()) : info.tagName
         let alert = NSAlert()
-        alert.messageText = "Video Studio \(version) is available"
+        alert.messageText = "Aividio \(version) is available"
         var notes = info.body ?? ""
         if notes.count > 600 {
             notes = String(notes.prefix(600)) + "…"

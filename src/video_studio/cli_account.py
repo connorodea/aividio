@@ -151,13 +151,17 @@ def _doctor(args: argparse.Namespace) -> int:
     from video_studio.client import ClientError
     from video_studio.menu.logic import run_doctor
 
-    try:
-        client = cli._client()
-    except ClientError:
-        client = None  # run_doctor reports "logged in" as a failed check
-    checks = run_doctor(client)
+    local_only = bool(getattr(args, "local", False))
+    if local_only:
+        checks = []
+    else:
+        try:
+            client = cli._client()
+        except ClientError:
+            client = None  # run_doctor reports "logged in" as a failed check
+        checks = run_doctor(client)
     failed = [c for c in checks if not c.ok]
-    include_media = bool(getattr(args, "media", False))
+    include_media = local_only or bool(getattr(args, "media", False))
     media_report = None
     if include_media:
         from video_studio.media_precheck import format_media_report, media_dependency_report
@@ -197,6 +201,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     sp.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="print the raw JSON")
     sp.set_defaults(func=_account_spend)
     p = sub.add_parser("doctor", help="Check the API, its dependencies and local tools; exit 1 if any fails")
+    p.add_argument(
+        "--local", action="store_true", help="check local media dependencies without API login or network access"
+    )
     p.add_argument(
         "--media",
         action="store_true",

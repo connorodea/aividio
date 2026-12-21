@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build "Video Studio.app" and a DMG.
+# Build "Aividio.app" and a DMG.
 #   macapp/build.sh <version> <server-url> [--unsigned]
 # Signs with the first "Developer ID Application" identity in the keychain and notarizes with the notarytool
 # keychain profile $VS_NOTARY_PROFILE (default vs-notary). --unsigned skips both, for local testing only.
@@ -13,12 +13,12 @@ UNSIGNED=0
 [[ "$SERVER_URL" =~ ^https:// ]] || { echo "server url must be https://" >&2; exit 2; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-OUT="$HERE/build"
-APP="$OUT/Video Studio.app"
-DMG="$OUT/VideoStudio-$VERSION.dmg"
+OUT="${AIVIDIO_MAC_BUILD_DIR:?set AIVIDIO_MAC_BUILD_DIR to a new external build directory}"
+[[ ! -e "$OUT" ]] || { echo "build directory exists; preserve it and choose a new directory" >&2; exit 1; }
+APP="$OUT/Aividio.app"
+DMG="$OUT/Aividio-$VERSION.dmg"
 NOTARY_PROFILE="${VS_NOTARY_PROFILE:-vs-notary}"
 
-rm -rf "$APP" "$DMG" "$OUT/dmg"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OUT/dmg"
 
 for arch in arm64 x86_64; do
@@ -34,7 +34,7 @@ plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 # Icon: a generated 1024px master scaled into an iconset.
 ICONSET="$OUT/AppIcon.iconset"
-rm -rf "$ICONSET" && mkdir -p "$ICONSET"
+mkdir -p "$ICONSET"
 python3 "$HERE/make_icon.py" "$OUT/icon_1024.png"
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" "$OUT/icon_1024.png" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
@@ -54,7 +54,7 @@ fi
 
 cp -R "$APP" "$OUT/dmg/"
 ln -s /Applications "$OUT/dmg/Applications"
-hdiutil create -volname "Video Studio $VERSION" -srcfolder "$OUT/dmg" -ov -format UDZO "$DMG" >/dev/null
+hdiutil create -volname "Aividio $VERSION" -srcfolder "$OUT/dmg" -ov -format UDZO "$DMG" >/dev/null
 
 if (( ! UNSIGNED )); then
   codesign --force --timestamp --sign "$IDENTITY" "$DMG"

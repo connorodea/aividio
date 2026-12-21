@@ -582,11 +582,12 @@ def _format_root_help(parser: argparse.ArgumentParser, *, color_enabled: bool) -
     all_names = [name for name, _ in entries]
     cmd_width = max((len(n) for n in all_names), default=12)
 
-    header_title = style(f"{CLI_NAME} {__version__}", _BOLD, enabled=color_enabled)
+    program = parser.prog or CLI_NAME
+    header_title = style(f"{program} {__version__}", _BOLD, enabled=color_enabled)
     lines: list[str] = [
         f"{header_title} — {CLI_TAGLINE}",
         "",
-        f"{style('Usage:', _BOLD, enabled=color_enabled)} {CLI_NAME} <command>",
+        f"{style('Usage:', _BOLD, enabled=color_enabled)} {program} <command>",
     ]
 
     order_index = {name: i for i, name in enumerate(COMMAND_SECTIONS)}
@@ -627,12 +628,13 @@ def _examples_for_command(parser: argparse.ArgumentParser, path: str) -> list[st
 
 def _format_subparser_help(parser: argparse.ArgumentParser, *, color_enabled: bool) -> str:
     path_tokens: tuple[str, ...] = getattr(parser, "_whop_command_path", ())
+    program = (parser.prog or CLI_NAME).split()[0]
     if path_tokens:
-        full_name = f"{CLI_NAME} {' '.join(path_tokens)}"
+        full_name = f"{program} {' '.join(path_tokens)}"
         path_str = " ".join(path_tokens)
     else:
         full_name = parser.prog or CLI_NAME
-        path_str = full_name.removeprefix(f"{CLI_NAME} ").strip()
+        path_str = full_name.removeprefix(f"{program} ").strip()
 
     summary = _summary_for_parser(parser)
     sub_entries = sorted(_subcommand_entries(parser), key=lambda pair: pair[0])
@@ -699,6 +701,8 @@ def _format_subparser_help(parser: argparse.ArgumentParser, *, color_enabled: bo
             lines.append("")
             lines.append(style("Examples:", _BOLD, enabled=color_enabled))
             for ex in examples:
+                if ex.startswith(f"{CLI_NAME} "):
+                    ex = program + ex[len(CLI_NAME) :]
                 lines.append(f"  {ex}")
 
     lines.append("")

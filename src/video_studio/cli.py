@@ -2629,14 +2629,14 @@ def _menu(args: argparse.Namespace) -> int:
     return run(no_color=args.no_color)
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(prog: str = "video-studio") -> argparse.ArgumentParser:
     """The whole CLI parser: built-in commands and every group module. `main` runs it; tests parse with it."""
     from video_studio import cli_style
 
     parser = _StudioArgumentParser(
-        prog="video-studio",
+        prog=prog,
         description=cli_style.CLI_TAGLINE,
-        epilog=MAIN_EPILOG,
+        epilog=MAIN_EPILOG.replace("video-studio ", f"{prog} "),
         formatter_class=cli_style.WhopStyleHelpFormatter,
     )
     parser._is_root_parser = True
@@ -3154,7 +3154,7 @@ def _pre_extract_format(argv: list[str]) -> str | None:
     return None
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     import os
 
     from video_studio import cli_catalog, cli_output
@@ -3172,7 +3172,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     try:
-        parser = build_parser()
+        parser = build_parser() if prog is None else build_parser(prog=prog)
         sub = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
 
         # Handle `--llms` / `--llms-full` manifest flag at root or scoped to a top-level group.
@@ -3229,6 +3229,11 @@ def main(argv: list[str] | None = None) -> int:
             raise
     finally:
         cli_output.reset_context()
+
+
+def aividio_main(argv: list[str] | None = None) -> int:
+    """Run the canonical command through the same parser, client, and execution paths."""
+    return main(argv, prog="aividio")
 
 
 if __name__ == "__main__":

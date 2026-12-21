@@ -9,6 +9,15 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ## [Unreleased]
 
+### Aividio 0.7.0 candidate
+
+- Consolidate the current editing application and historical video automation sources into `connorodea/aividio`.
+- Add the canonical `aividio` command, a locked uv/pnpm setup and account-free local media checks.
+- Show live agent action status, elapsed time, action counts, safe approval choices and session resume guidance.
+- Bind releases to source revisions, dependency locks, database revisions and verified artifacts in the same repo.
+- Separate release publication from production deployment; retain versioned images/compose files and block unsafe
+  database rollback. This is a release candidate until the integrated commit is tagged and published.
+
 ### Added
 
 - illustrate: bundle the doodle SVG kit and validate scene fragments before composition (VS-15-002)

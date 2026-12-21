@@ -1,0 +1,8 @@
+{
+  "repository": "connorodea/crayo_ai_competitor_aividio",
+  "source_commit": "0a843acec3b2fbf3cea91b292abfefde0a32e56d",
+  "destination": "legacy/automation-prototypes/crayo_ai_competitor_aividio",
+  "excluded": [],
+  "history_archive": "crayo_ai_competitor_aividio.bundle",
+  "status": "source-preserved; superseded runtime is not installed"
+}

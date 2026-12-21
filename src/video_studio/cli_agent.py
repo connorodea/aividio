@@ -268,6 +268,8 @@ def converse(
             else:
                 conversation_id = c.agent_start(title=_title(first))["id"]
         started = True
+        if rails is not None:
+            rails.info("Session saved", f'aividio ask --conversation {conversation_id} "continue"')
         seen_videos: set[str] = set()
         run_ids: list[str] = []
         after, message = 0, first
@@ -354,6 +356,43 @@ def _follow(
     timeout_s: float = RUN_TIMEOUT_S,
     rails=None,
 ) -> tuple[int, dict]:
+    """Keep live activity visible while events stream; always stop before returning or raising."""
+    from video_studio.cli_activity import AgentActivity
+
+    with AgentActivity(console, enabled=not (json_mode or jsonl_mode or quiet)) as activity:
+        return _follow_events(
+            c,
+            console,
+            conversation_id,
+            run_id,
+            after,
+            headless=headless,
+            json_mode=json_mode,
+            jsonl_mode=jsonl_mode,
+            quiet=quiet,
+            auto_approve=auto_approve,
+            timeout_s=timeout_s,
+            rails=rails,
+            activity=activity,
+        )
+
+
+def _follow_events(
+    c,
+    console,
+    conversation_id: str,
+    run_id: str,
+    after: int,
+    *,
+    headless: bool = False,
+    json_mode: bool = False,
+    jsonl_mode: bool = False,
+    quiet: bool = False,
+    auto_approve: bool | None = None,
+    timeout_s: float = RUN_TIMEOUT_S,
+    rails=None,
+    activity=None,
+) -> tuple[int, dict]:
     """Follows a turn's events until run_finished, waiting without approval in headless mode, or timeout."""
     from video_studio import cli_output
 
@@ -377,12 +416,18 @@ def _follow(
                 if not machine_mode:
                     _say(console, text)
             elif kind == "tool_started":
+                if activity is not None:
+                    activity.started(
+                        str(data.get("tool_use_id") or data.get("tool") or event["seq"]), _tool_label(data.get("tool"))
+                    )
                 if not machine_mode and not quiet:
                     if rails is not None:
                         rails.info(f"running {_tool_label(data.get('tool'))}…")
                     else:
                         _say(console, f"  running {_tool_label(data.get('tool'))}...", style="dim")
             elif kind == "tool_finished":
+                if activity is not None:
+                    activity.finished_action(str(data.get("tool_use_id") or data.get("tool") or event["seq"]))
                 if not machine_mode and not quiet:
                     label = f"{_tool_label(data.get('tool'))}: {'done' if data.get('ok') else 'failed'}"
                     if rails is not None:
@@ -411,11 +456,14 @@ def _follow(
                     }
                 else:
                     names = ", ".join(_tool_label(ask.get("name")) for ask in asks)
-                    if rails is not None:
-                        approve = rails.confirm(f"Allow the agent to {names}?")
-                    else:
-                        _say(console, f"The agent wants to {names}.")
-                        approve = _read_line("Allow it? [y/N] ").lower() in ("y", "yes")
+                    from contextlib import nullcontext
+
+                    with activity.pause() if activity is not None else nullcontext():
+                        if rails is not None:
+                            approve = rails.confirm(f"Allow the agent to {names}?")
+                        else:
+                            _say(console, f"The agent wants to {names}.")
+                            approve = _read_line("Allow it? [y/N] ").lower() in ("y", "yes")
                     c.agent_answer(conversation_id, run_id, approve)
             elif kind == "run_finished":
                 status = str(data.get("status") or "unknown")

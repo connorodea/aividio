@@ -2530,3 +2530,15 @@ video-studio director download <run_id> output.mp4 -o ./final.mp4 [--json]
 - For standalone in-process live runs without starting the HTTP server:
   `uv run python scripts/director_live_run.py --brief "..." --format 16:9 --duration 180 --budget 15 --voice-model fal-ai/gemini-tts:gemini-2.5-pro-tts --voice Charon --music auto --out-dir ./var/director-live-run [--json]`
 - Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error. Details: `docs/AGENTIC_DIRECTOR.md`.
+
+## Live Aividio activity
+
+`aividio ask "edit my video"` shows public assistant messages and completed actions in order. While the agent is
+working, a terminal status shows the current action, elapsed time and number of completed actions. The status
+pauses before an approval choice and closes on success, failure, timeout or interruption. Unknown-length work
+uses an activity indicator, not a guessed percentage. Upload and video-job watchers retain their live progress bars.
+
+Interactive approval menus support arrow keys and Enter. Denial is the default. `--once`, `--no-input`, JSON and
+JSONL never force a prompt; waiting requests return the approval instructions and session identifiers. Continue
+a saved session with `aividio ask --conversation ID "continue"`. Plain redirected output has no animation.
+`--quiet` disables activity, and `NO_COLOR` / `--no-color` disable color. JSON/JSONL output remains machine-readable.

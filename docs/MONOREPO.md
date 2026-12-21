@@ -1,7 +1,7 @@
 # Monorepo layout
 
-`video-studio` is the single home for all of Connor's video and faceless-content tooling.
-The AIVIDIO product (`src/video_studio`, `web/`, `macapp/`, `services/`) stays exactly where it was. Related projects
+`aividio` is the single home for all of Connor's video and faceless-content tooling.
+The Aividio product (`src/aividio`, `src/video_studio`, `web/`, `macapp/`, `services/`) stays exactly where it was. Related projects
 that used to live in separate repositories were merged in under `apps/` (active) and `legacy/` (reference only),
 **each with its git history**, so `git log -- apps/<name>` and `git blame` still work.
 
@@ -64,3 +64,19 @@ Repository-specific notes:
   YouTube outlier discovery (`apps/faceless-factory/factory/discover.py`) → `video_studio.intel` providers (VS-09-011 protocols);
   reference ingest/PDF (`apps/faceless-factory/factory/ingest.py`) → VS-15-001 `intel profile`;
   doodle SVG style + 16:9 assembler → VS-15-002 / VS-15-003.
+
+
+## Canonical destination (owner clarification, 2026-12-20)
+
+The destination is `connorodea/aividio`, with a real local checkout at `~/Developer/aividio`. Earlier reverse-direction
+plans that made `video-studio` the destination are superseded. The earlier app and the current Studio implementation
+now share one distribution and environment; the editing backend retains its `video_studio` module namespace for
+compatibility. Use `aividio`, `aividio-mcp`, and `aividio-creator` for new integrations.
+
+Additional AI-video/YouTube automation prototypes are source-preserved under `legacy/automation-prototypes/` with
+per-source revisions and import manifests. They are not installed as competing applications. Exact source histories,
+large reference media, old environments, and uncommitted working files are retained in the G-Drive archive. Importing
+source does not assert that an old prototype has passed the current product gate or that all its draft changes were
+accepted. Native caption, brand, enhancement, narration, media and audio features use the one current implementation.
+
+See [Aividio setup](AIVIDIO_SETUP.md) for the managed installation and the archive/source boundaries.

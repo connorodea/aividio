@@ -20,3 +20,9 @@ d6b49fbc14ba4ad10395b883e9ea86b2d11dfe28:tests/test_gdrive_api.py:generic-api-ke
 8852c99215663db55da656c613807e8962f16571:tests/test_cli_json_sweep.py:generic-api-key:598
 8852c99215663db55da656c613807e8962f16571:tests/test_cli_json_sweep.py:generic-api-key:1578
 d29fdfe4fbac6ed738cb421b19f809a565d988be:web/scripts/screenshots.mjs:generic-api-key:44
+# Reviewed provider model slugs and forbidden-field-name test literals in preserved source history.
+07dfda4d3127aad5891526ed72541b8aafe622a2:src/video_studio/providers/hosted_tts.py:generic-api-key:119
+07dfda4d3127aad5891526ed72541b8aafe622a2:src/video_studio/providers/hosted_tts.py:generic-api-key:191
+07dfda4d3127aad5891526ed72541b8aafe622a2:src/video_studio/providers/hosted_tts.py:generic-api-key:195
+07dfda4d3127aad5891526ed72541b8aafe622a2:src/video_studio/providers/hosted_tts.py:generic-api-key:483
+18819085aa9013f490156a6b83fd214ab14e50c0:tests/test_channel_presets.py:generic-api-key:35

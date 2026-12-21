@@ -1,0 +1,159 @@
+"""Release identity, tamper detection and server recovery without touching production."""
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from scripts.release_manifest import REPOSITORY, manifest, migration_heads, verify_assets
+
+ROOT = Path(__file__).resolve().parents[1]
+DEPLOY = ROOT / "deploy/server/vs-deploy.sh"
+
+
+def test_manifest_pins_exact_source_locks_schema_and_artifacts(tmp_path):
+    import tomllib
+
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    asset = tmp_path / "aividio.whl"
+    asset.write_bytes(b"release artifact")
+    data = manifest(ROOT, version, [asset])
+    assert data["repository"] == REPOSITORY
+    assert data["tag"] == f"v{version}"
+    assert data["database_revisions"] == migration_heads(ROOT)
+    assert len(data["source_commit"]) == 40
+    assert all(len(value) == 64 for value in data["pinned_files"].values())
+    verify_assets(data, tmp_path)
+    asset.write_bytes(b"tampered artifact")
+    with pytest.raises(ValueError, match="verification failed"):
+        verify_assets(data, tmp_path)
+
+
+@pytest.mark.parametrize("version", ["../1", "01.2.3", "1.2", "1.2.3;touch bad", "1.2.3-beta"])
+def test_release_rejects_invalid_versions(version):
+    with pytest.raises(ValueError, match="version must"):
+        manifest(ROOT, version, [])
+
+
+def test_release_rejects_mixed_component_versions():
+    with pytest.raises(ValueError, match="must all match"):
+        manifest(ROOT, "999.0.0", [])
+
+
+@pytest.mark.parametrize("name", ["../secret", "/secret", "..", "folder\\secret"])
+def test_manifest_rejects_path_traversal(name, tmp_path):
+    data = {"format": 1, "repository": REPOSITORY, "version": "1.0.0", "tag": "v1.0.0", "assets": [{"name": name}]}
+    with pytest.raises(ValueError, match="unsafe"):
+        verify_assets(data, tmp_path)
+
+
+@pytest.fixture
+def server(tmp_path):
+    app = tmp_path / "server"
+    app.mkdir()
+    bins = tmp_path / "bin"
+    bins.mkdir()
+    (app / "CURRENT_TAG").write_text("0.7.0\n")
+    (app / "database-schema").write_text("schema_a\n")
+    (app / "compose.prod.yaml").write_text("services: {}\n")
+    (app / "compose.prod.0.7.0.yaml").write_text("services: {}\n")
+    (app / "schema.0.7.0").write_text("schema_a\n")
+    fake = bins / "docker"
+    fake.write_text("""#!/usr/bin/env python3
+import os, pathlib, sys
+p=pathlib.Path(os.environ["VS_DEPLOY_APP_DIR"]); a=sys.argv[1:]; tag=os.environ.get("VS_IMAGE_TAG", "")
+with (p/"commands").open("a") as f: f.write(tag+" "+" ".join(a)+"\\n")
+if a[:2]==["image","inspect"]: print("sha256:"+a[-1]); sys.exit(0)
+if a[0]=="inspect": print("true 0"); sys.exit(0)
+if "psql" in a: print((p/"database-schema").read_text().strip()); sys.exit(0)
+if a[-2:]==["config","--services"]: print("api\\nworker\\nweb"); sys.exit(0)
+if a[-3:]==["run","--rm","migrate"] and os.environ.get("NEW_SCHEMA"):
+    (p/"database-schema").write_text(os.environ["NEW_SCHEMA"]+"\\n")
+if "up" in a and "api" in a: (p/"running-tag").write_text(tag)
+""")
+    fake.chmod(0o755)
+    curl = bins / "curl"
+    curl.write_text("""#!/usr/bin/env python3
+import os,pathlib,sys
+p=pathlib.Path(os.environ["VS_DEPLOY_APP_DIR"])
+if (p/"running-tag").read_text().strip() == os.environ.get("FAIL_VERSION"): sys.exit(22)
+if "%{http_code}" in sys.argv: print("307",end="")
+""")
+    curl.chmod(0o755)
+    # No real waiting or locking utility is needed in the isolated single-process fixture.
+    for name in ("flock", "sleep"):
+        p = bins / name
+        p.write_text("#!/bin/sh\nexit 0\n")
+        p.chmod(0o755)
+    backup = app / "vs-backup.sh"
+    backup.write_text('#!/bin/sh\nprintf verified > "$VS_DEPLOY_APP_DIR/backup-verified"\n')
+    backup.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": str(bins) + os.pathsep + os.environ["PATH"],
+        "VS_DEPLOY_APP_DIR": str(app),
+        "VS_DEPLOY_HEALTH_TIMEOUT_S": "1",
+    }
+
+    def run(*args, **extra):
+        return subprocess.run(
+            ["bash", str(DEPLOY), *args], env={**env, **extra}, capture_output=True, text=True, timeout=15
+        )
+
+    return app, run
+
+
+def test_update_records_version_and_backup_and_manual_rollback_skips_migrations(server):
+    app, run = server
+    result = run("0.8.0")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (app / "backup-verified").exists()
+    assert (app / "CURRENT_TAG").read_text().strip() == "0.8.0"
+    assert (app / "PREVIOUS_TAG").read_text().strip() == "0.7.0"
+    before = (app / "commands").read_text().count("run --rm migrate")
+    result = run("--rollback", "0.7.0")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (app / "CURRENT_TAG").read_text().strip() == "0.7.0"
+    assert (app / "commands").read_text().count("run --rm migrate") == before
+
+
+def test_failed_health_restores_previous_same_schema_version(server):
+    app, run = server
+    result = run("0.8.0", FAIL_VERSION="0.8.0")
+    assert result.returncode == 1
+    assert "rolled back to 0.7.0" in result.stdout
+    assert (app / "running-tag").read_text() == "0.7.0"
+    assert (app / "CURRENT_TAG").read_text().strip() == "0.7.0"
+
+
+def test_changed_schema_never_automatically_rolls_back_or_downgrades(server):
+    app, run = server
+    result = run("0.8.0", NEW_SCHEMA="schema_b", FAIL_VERSION="0.8.0")
+    assert result.returncode == 1
+    assert "automatic rollback blocked" in result.stdout
+    assert (app / "database-schema").read_text().strip() == "schema_b"
+    assert (app / "running-tag").read_text() == "0.8.0"
+    result = run("--rollback", "0.7.0")
+    assert result.returncode == 1
+    assert "database schema differs" in result.stdout
+
+
+def test_update_refuses_missing_verified_backup(server):
+    app, run = server
+    (app / "vs-backup.sh").chmod(0o644)
+    result = run("0.8.0")
+    assert result.returncode == 1
+    assert "verified backup" in result.stdout
+    assert not (app / "running-tag").exists()
+
+
+def test_release_tag_and_compose_cannot_be_replaced(server):
+    app, run = server
+    (app / "compose.prod.0.8.0.yaml").write_text("other source\n")
+    result = run("0.8.0")
+    assert result.returncode == 1
+    assert "compose file was replaced" in result.stdout
+    result = run("../../other")
+    assert result.returncode == 2
+    assert not (app / "running-tag").exists()

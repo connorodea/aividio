@@ -1,0 +1,3262 @@
+[
+  {
+    "repository": "connorodea/AI-video-automation-nodejs",
+    "source_commit": "7c5e6a855ae1d7365390e750883394659a61e2b6",
+    "destination": "legacy/automation-prototypes/AI-video-automation-nodejs",
+    "files": [
+      {
+        "path": "overlays/Film Matte 2.png",
+        "sha": "e91fff2f6c4254ad837b271b24566ca5af0048c8"
+      },
+      {
+        "path": "package.json",
+        "sha": "1ea7164764cc51cb0547c1fb33c4a2b576aeb1cd"
+      },
+      {
+        "path": "yt_video_automation.js",
+        "sha": "338ddc3cad93190c992f82b154810496c572eccd"
+      }
+    ],
+    "excluded": [
+      {
+        "path": "music/Dark Ambient Hour Meditations .mp3",
+        "sha": "d59916f3d7b63e33e2b661cd91c3333a76d0acbc",
+        "reason": "large media retained in verified source-history archive"
+      },
+      {
+        "path": "overlays/burn_flicker.mp4",
+        "sha": "a0c7b3e26b156316207427df970f28e426608262",
+        "reason": "large media retained in verified source-history archive"
+      },
+      {
+        "path": "overlays/burn_transition.mp4",
+        "sha": "d8fcf32a89ae7d9ee5cf76ade174fd187aa958bd",
+        "reason": "large media retained in verified source-history archive"
+      },
+      {
+        "path": "overlays/grunge_film_look.mp4",
+        "sha": "4a36569676cb0391339a0fadea9942a589c08c61",
+        "reason": "large media retained in verified source-history archive"
+      },
+      {
+        "path": "overlays/lightleak_transition.mp4",
+        "sha": "abe4f241ef0cdbb98a6f304f00598e7303ec0969",
+        "reason": "large media retained in verified source-history archive"
+      },
+      {
+        "path": "overlays/lightleaks_lower_right.mp4",
+        "sha": "b990f4abfdaca823c50456cb5618302a17c16ba5",
+        "reason": "large media retained in verified source-history archive"
+      },
+      {
+        "path": "overlays/modern_film_look.mp4",
+        "sha": "5ea5087f920d2a4823dbad6511dfc117c8e4bf3c",
+        "reason": "large media retained in verified source-history archive"
+      },
+      {
+        "path": "overlays/strong_lightleak_transition.mp4",
+        "sha": "adf32f0ff93662311bea4c9a630ed97a46208110",
+        "reason": "large media retained in verified source-history archive"
+      },
+      {
+        "path": ".DS_Store",
+        "sha": "1d5ff7e4e23a1097105387b9445e81c64ce8a236",
+        "reason": "generated packaging or Mac metadata retained in archive only"
+      },
+      {
+        "path": "Transitions/FG_Transition_01_D.mp4",
+        "sha": "41c5d2eb6fd79c52e760ef68a4ef4b303cc714b5",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "Transitions/FG_Transition_01_M.mp4",
+        "sha": "de5505da00986a29a4e23a53eda65a4458bbb63f",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "Transitions/FG_Transition_02_M.mp4",
+        "sha": "85cccad96ce61443d94778d8a7281be79965eb44",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "Transitions/FG_Transition_03_M.mp4",
+        "sha": "b5e7a568de333cb8646d83183a24ad2e191b20d8",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "Transitions/FG_Transition_04_D.mp4",
+        "sha": "0ecc060d7ea3b5609894c9c7913748e30defefe3",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "Transitions/FG_Transition_04_M.mp4",
+        "sha": "369943937368f3438ce491f70481a79e046765ab",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "Transitions/FG_Transition_05_M.mp4",
+        "sha": "281e69f4a9ac4ea1461dc2d808051dabaff0e87f",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "Transitions/FG_Transition_06_M.mp4",
+        "sha": "3fe8fda14f968da639e4ffb62c5fecca1de4785c",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "Transitions/FG_Transition_07_M.mp4",
+        "sha": "927a07c8ce34984f169ba5ea155c645267e34090",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "Transitions/GE_Transition_01_S-Top.mp4",
+        "sha": "3e04926dc38c9e480aaf7811a88cee57810841cf",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "Transitions/GE_Transition_02_D.mp4",
+        "sha": "2fe8f8dda321affd1a5f1e5b47280844012fb430",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "Transitions/GE_Transition_03_S-Top.mp4",
+        "sha": "95789e092ea731f6fe2c2b29703a82fc06476304",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "Transitions/GE_Transition_04_M.mp4",
+        "sha": "80d7def70d4b87e0c933f99cbbd54ef2466997fe",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "Transitions/GE_Transition_05_N.mp4",
+        "sha": "ddad11d404162653e6883eb9194e4502158cb027",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "Transitions/GE_Transition_05_S-Top.mp4",
+        "sha": "7249b9a059f58ac3b7d360f10c14272bef112339",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "overlays/Film Burn Transition 2.mp4",
+        "sha": "708b992d0fe178a7440f3b4bbd943d7cf3f58eab",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "overlays/film_flicker_overlay.mp4",
+        "sha": "1b56d5381520e05abf8d13aa027010a54631ff69",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "overlays/film_grain.mp4",
+        "sha": "08a58dca3bc39179e3bae62ac2f8e4ca0c266b0e",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "overlays/film_shutter_transition.mp4",
+        "sha": "6fb70e97867b1f5623bd8db84a118b30b7323039",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "overlays/vhs overlay 8mm chromatic .mp4",
+        "sha": "d22a1011029de4e7d8e7e028571911ae37a3a197",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      }
+    ],
+    "history_archive": "AI-video-automation-nodejs.bundle",
+    "status": "source-preserved; superseded runtime is not installed"
+  },
+  {
+    "repository": "connorodea/ai-youtube-pipeline-deepinfra",
+    "source_commit": "cd7549b5322ca7aa6691dafe7a4cac4b9573541d",
+    "destination": "legacy/automation-prototypes/ai-youtube-pipeline-deepinfra",
+    "files": [
+      {
+        "path": ".gitignore",
+        "sha": "f869b383e9154a58ab152c53930141f04f5797d5"
+      },
+      {
+        "path": "README.md",
+        "sha": "68ae051d8852fa902f5b2657cad6a84d1585ed47"
+      },
+      {
+        "path": "SETUP.md",
+        "sha": "84c74366587e75926502eeb0256edf9928ad9adf"
+      },
+      {
+        "path": "main.py",
+        "sha": "c00b0ff3f864562404f9117562e71d65944e8ab8"
+      },
+      {
+        "path": "modules/database.py",
+        "sha": "0aad3338f16baaee5d1550e7fb16a07b6a2a2afd"
+      },
+      {
+        "path": "modules/metadata_generator.py",
+        "sha": "7e6f418c11b288b57e377be0e289b5a341faf121"
+      },
+      {
+        "path": "modules/script_writer.py",
+        "sha": "3661f361f91221221c536dee9980b119f4dd6d27"
+      },
+      {
+        "path": "modules/topic_generator.py",
+        "sha": "f08e22cb0996883eb4c4ffc967f24a772f5e2e70"
+      },
+      {
+        "path": "modules/tts_generator.py",
+        "sha": "b676f1df76b1e36d2ab377ed6f672a9da522f263"
+      },
+      {
+        "path": "modules/uploader.py",
+        "sha": "cddf8959b09012fae235328ca583ce06e30d089d"
+      },
+      {
+        "path": "modules/video_editor.py",
+        "sha": "7e9107abca1c21e748f81ec30cd53d037e795049"
+      },
+      {
+        "path": "modules/visual_generator.py",
+        "sha": "417ff000e49f0447cc5846fee96c0730dfa50a4f"
+      },
+      {
+        "path": "package.json",
+        "sha": "c03de20430eb619490819b39737a9615b59e27dc"
+      },
+      {
+        "path": "pipeline.py",
+        "sha": "357fe6877171688fc032ff420915032ac6181e3b"
+      },
+      {
+        "path": "pnpm-lock.yaml",
+        "sha": "49fffeb8a84af54024447d0689573c2462331de7"
+      },
+      {
+        "path": "requirements.txt",
+        "sha": "f993c52853563fc11d11ff001519de57d91b8f53"
+      },
+      {
+        "path": "scheduler.py",
+        "sha": "f1b662937340dd8850397c11b67bed7784dcfab6"
+      },
+      {
+        "path": "scripts/init_database.sql",
+        "sha": "535ac043cbb9bafd099063641fc5e1946d04c1d6"
+      },
+      {
+        "path": "templates/index.html",
+        "sha": "708501c7d88210c59275d3db891e22913f81fdb0"
+      },
+      {
+        "path": "utils/config_loader.py",
+        "sha": "59c0dedd74dcc50a1b7facb420c501b39468f5fb"
+      },
+      {
+        "path": "utils/deepinfra_client.py",
+        "sha": "b5dd0a67f2561309f8fab42d5a629208f412edc3"
+      }
+    ],
+    "excluded": [],
+    "history_archive": "ai-youtube-pipeline-deepinfra.bundle",
+    "status": "source-preserved; superseded runtime is not installed"
+  },
+  {
+    "repository": "connorodea/ai-youtube-pipeline-deepinfra-frontend",
+    "source_commit": "e67dcce94ea76ccff74f3546c96b325d6bec4173",
+    "destination": "legacy/automation-prototypes/ai-youtube-pipeline-deepinfra-frontend",
+    "files": [
+      {
+        "path": ".gitignore",
+        "sha": "a547bf36d8d11a4f89c59c144f24795749086dd1"
+      },
+      {
+        "path": "README.md",
+        "sha": "7e35fa3aa66c776e26edeb71f39295f4a4c3a061"
+      },
+      {
+        "path": "bun.lockb",
+        "sha": "f41003f46ec30e09b6b5787170776b3b9fd487f4"
+      },
+      {
+        "path": "components.json",
+        "sha": "62e101166a31ade477811bd31f6be1ae44d45423"
+      },
+      {
+        "path": "eslint.config.js",
+        "sha": "40f72cc45a46993d3d02da765842abb2703a64c1"
+      },
+      {
+        "path": "index.html",
+        "sha": "aecdeb8e063cbbd939903887ce2703d279414447"
+      },
+      {
+        "path": "package-lock.json",
+        "sha": "2c21943231f12aa8f314431acdd636d8f056e6ee"
+      },
+      {
+        "path": "package.json",
+        "sha": "af4d93f80a4f90181c23ac2aa4052fb538f687de"
+      },
+      {
+        "path": "postcss.config.js",
+        "sha": "2aa7205d4b402a1bdfbe07110c61df920b370066"
+      },
+      {
+        "path": "public/favicon.ico",
+        "sha": "dd5a12627d36db7eb9c19fa2f931ff1509f0323e"
+      },
+      {
+        "path": "public/placeholder.svg",
+        "sha": "e763910b27fdd9ac872f56baede51bc839402347"
+      },
+      {
+        "path": "public/robots.txt",
+        "sha": "6018e701fc7dd0317cda9eceea390524322e8a05"
+      },
+      {
+        "path": "src/App.css",
+        "sha": "b9d355df2a5956b526c004531b7b0ffe412461e0"
+      },
+      {
+        "path": "src/App.tsx",
+        "sha": "18daf2e9004ae5e366e0127f288b7ca9d3a71db5"
+      },
+      {
+        "path": "src/components/ChannelCard.tsx",
+        "sha": "5d94f66eb7516d6be337e29cbf4b029221ce90ad"
+      },
+      {
+        "path": "src/components/StatsCard.tsx",
+        "sha": "85ed8d6d1b44a47a25ef6726e2be6200cdee43b8"
+      },
+      {
+        "path": "src/components/UploadLogsTable.tsx",
+        "sha": "a0e9b65193f2bb7c529eaab1eac06e1a75a8f606"
+      },
+      {
+        "path": "src/components/ui/accordion.tsx",
+        "sha": "1e7878cede299282b94353d31e073bca26f85811"
+      },
+      {
+        "path": "src/components/ui/alert-dialog.tsx",
+        "sha": "6dfbfb49fedb30753b1b2c08402953d40cc3389c"
+      },
+      {
+        "path": "src/components/ui/alert.tsx",
+        "sha": "2efc3c8ba4b70709df7a82ab6f3e5d07a25c2f62"
+      },
+      {
+        "path": "src/components/ui/aspect-ratio.tsx",
+        "sha": "c9e6f4bf9e1c01d6d7022b53e68438e61746c86c"
+      },
+      {
+        "path": "src/components/ui/avatar.tsx",
+        "sha": "68d21bbf6d29fc68b1a19d10e4eaf1e72fa2d68c"
+      },
+      {
+        "path": "src/components/ui/badge.tsx",
+        "sha": "0853c441dffc3ca2251118d2cca041423023f1a6"
+      },
+      {
+        "path": "src/components/ui/breadcrumb.tsx",
+        "sha": "ca91ff53267af649575ad2f5daaec2104395aea5"
+      },
+      {
+        "path": "src/components/ui/button.tsx",
+        "sha": "cdedd4f43da30732ce09e289a3c373a34c932078"
+      },
+      {
+        "path": "src/components/ui/calendar.tsx",
+        "sha": "900a69e45bafe9f68c2bf073b7441b9a943555fd"
+      },
+      {
+        "path": "src/components/ui/card.tsx",
+        "sha": "e28274800fdd298091b911ecadafcf544284df9d"
+      },
+      {
+        "path": "src/components/ui/carousel.tsx",
+        "sha": "3aa0f31fbe1f99ce6bdb1c3dd94e9f74f1d17bb8"
+      },
+      {
+        "path": "src/components/ui/chart.tsx",
+        "sha": "08d40d90d48fe18e27b17ea9bd37d6122e36f3ea"
+      },
+      {
+        "path": "src/components/ui/checkbox.tsx",
+        "sha": "759a41ce202eb6da0310bcb05bb697bc9fe611dd"
+      },
+      {
+        "path": "src/components/ui/collapsible.tsx",
+        "sha": "5c28cbcc3bce7cbda84857bd218da20dd7d3770f"
+      },
+      {
+        "path": "src/components/ui/command.tsx",
+        "sha": "68d537865fbffd5f621330b9d48955d36a808f59"
+      },
+      {
+        "path": "src/components/ui/context-menu.tsx",
+        "sha": "b5d9db065a5a149e0f269e1ce89d152d546c74cf"
+      },
+      {
+        "path": "src/components/ui/dialog.tsx",
+        "sha": "8249e2f0a047f20a712e369ce56b8bc0c3ecdec2"
+      },
+      {
+        "path": "src/components/ui/drawer.tsx",
+        "sha": "a2a435de93737ebbc73cd62de4e6a3d4617ca444"
+      },
+      {
+        "path": "src/components/ui/dropdown-menu.tsx",
+        "sha": "ddabcfdd60883e3b869a1b047577219e210a9810"
+      },
+      {
+        "path": "src/components/ui/form.tsx",
+        "sha": "439029fcffd79c94249c92772ff47ee3ad65eff9"
+      },
+      {
+        "path": "src/components/ui/hover-card.tsx",
+        "sha": "6ee6892d3627aeef35bd49332094312162d1edcf"
+      },
+      {
+        "path": "src/components/ui/input-otp.tsx",
+        "sha": "0e3fa02c744b6243154aff5089e5087114756b85"
+      },
+      {
+        "path": "src/components/ui/input.tsx",
+        "sha": "09700f605e069e1856565869ac994f978d1be0b3"
+      },
+      {
+        "path": "src/components/ui/label.tsx",
+        "sha": "80e30eec8d12ded7da1f57c8bb83f461bc1a5d25"
+      },
+      {
+        "path": "src/components/ui/menubar.tsx",
+        "sha": "15687e4c9263aff8bbee9d6c90b4889be1f5ff0c"
+      },
+      {
+        "path": "src/components/ui/navigation-menu.tsx",
+        "sha": "c9fcd7adf74d76a34ff619c536217ee4cc27aa2b"
+      },
+      {
+        "path": "src/components/ui/pagination.tsx",
+        "sha": "31ae1be10ef2eaf17c2e3682ee61f1d7a176be5c"
+      },
+      {
+        "path": "src/components/ui/popover.tsx",
+        "sha": "59dd5252e9f4fe4c1a2da378af41ca4b0eea072b"
+      },
+      {
+        "path": "src/components/ui/progress.tsx",
+        "sha": "f9f131e9b5b88cb76a1dcda6cb971bf2dbafe223"
+      },
+      {
+        "path": "src/components/ui/radio-group.tsx",
+        "sha": "5d32e58a4efc47c81ec86c0d31831dfab9c87c2e"
+      },
+      {
+        "path": "src/components/ui/resizable.tsx",
+        "sha": "4a1bd8c87ed744ff8659660306763a4f6026c7a2"
+      },
+      {
+        "path": "src/components/ui/scroll-area.tsx",
+        "sha": "8d29b27e58e20cad63e349991dfe1d61c2c146a9"
+      },
+      {
+        "path": "src/components/ui/select.tsx",
+        "sha": "6f2525465bc450154ac8083461d0f84b2c1360f2"
+      },
+      {
+        "path": "src/components/ui/separator.tsx",
+        "sha": "e20c3f4c40ca530616e3e6a5ad6a868c89c53cc6"
+      },
+      {
+        "path": "src/components/ui/sheet.tsx",
+        "sha": "c414714b3eca22b7ccfca8238c0407a7a8c6a38b"
+      },
+      {
+        "path": "src/components/ui/sidebar.tsx",
+        "sha": "beb1a591fc0375c035cf89966fd7ccab3a1baabd"
+      },
+      {
+        "path": "src/components/ui/skeleton.tsx",
+        "sha": "6690a131f28488723d7b4bb7d952e12ea3d03ee7"
+      },
+      {
+        "path": "src/components/ui/slider.tsx",
+        "sha": "360d681b378defb20aa42e876cdb4e118c0b6316"
+      },
+      {
+        "path": "src/components/ui/sonner.tsx",
+        "sha": "b7f198b5928a228fb55ef595e26d9d74ac0241f2"
+      },
+      {
+        "path": "src/components/ui/switch.tsx",
+        "sha": "a76b76120b8d862d349a0ee226ff2188cd8afec7"
+      },
+      {
+        "path": "src/components/ui/table.tsx",
+        "sha": "991cdbf3ba12cf4d8e768a7b161471077568d4a6"
+      },
+      {
+        "path": "src/components/ui/tabs.tsx",
+        "sha": "ba20fbb1b869b15d60f3e79507b68ebd2ee577ce"
+      },
+      {
+        "path": "src/components/ui/textarea.tsx",
+        "sha": "4a5643e87fe235bde0aa67a092a4d5d585618eaf"
+      },
+      {
+        "path": "src/components/ui/toast.tsx",
+        "sha": "0699548f55d2b920820a3e19d8b6b4807df8b599"
+      },
+      {
+        "path": "src/components/ui/toaster.tsx",
+        "sha": "2cba1c825a884050a4917d1a198726fbd7d888ee"
+      },
+      {
+        "path": "src/components/ui/toggle-group.tsx",
+        "sha": "8deae16fe1b4aa1992efccd8c93feae791e230d0"
+      },
+      {
+        "path": "src/components/ui/toggle.tsx",
+        "sha": "de5dfc5ad8cca9ad540eead9303b3f09c6f2963e"
+      },
+      {
+        "path": "src/components/ui/tooltip.tsx",
+        "sha": "2dece61d05221533410c21ed07bd1fae8e91dbb5"
+      },
+      {
+        "path": "src/components/ui/use-toast.ts",
+        "sha": "b0aef21be259883fe159d3176ab46c6841c28a07"
+      },
+      {
+        "path": "src/hooks/use-mobile.tsx",
+        "sha": "502fd323934501eab408a396a9ae4a07c0ae3560"
+      },
+      {
+        "path": "src/hooks/use-toast.ts",
+        "sha": "ca1316d678d31c11c213ce717c5e064a17e85ecd"
+      },
+      {
+        "path": "src/index.css",
+        "sha": "470e42bfcaa7462d517324eae3f943af89ec76a1"
+      },
+      {
+        "path": "src/lib/utils.ts",
+        "sha": "a5ef193506d07d0459fec4f187af08283094d7c8"
+      },
+      {
+        "path": "src/main.tsx",
+        "sha": "68176a72f30ae0650f5093c8b6a7b01016acf07a"
+      },
+      {
+        "path": "src/pages/Index.tsx",
+        "sha": "7f593e779518a60535b9033351740416dcf8dbe0"
+      },
+      {
+        "path": "src/pages/NotFound.tsx",
+        "sha": "f9cf7c5a6ad23a52af236041992b8d82683f17f3"
+      },
+      {
+        "path": "src/vite-env.d.ts",
+        "sha": "11f02fe2a0061d6e6e1f271b21da95423b448b32"
+      },
+      {
+        "path": "tailwind.config.ts",
+        "sha": "45ddb2242a75781b231268e08969345e24fb933d"
+      },
+      {
+        "path": "tsconfig.app.json",
+        "sha": "0b0e43e6bc8079ff97d899dddb025d5b09f20ee2"
+      },
+      {
+        "path": "tsconfig.json",
+        "sha": "251877308f4857a3cfb6526844157ae73597deff"
+      },
+      {
+        "path": "tsconfig.node.json",
+        "sha": "3133162c20350e1741b94b8d2ff77b811bec8363"
+      },
+      {
+        "path": "vite.config.ts",
+        "sha": "da25c6dd73c9a7abdad9d9ef858cb4408a9799f9"
+      }
+    ],
+    "excluded": [],
+    "history_archive": "ai-youtube-pipeline-deepinfra-frontend.bundle",
+    "status": "source-preserved; superseded runtime is not installed"
+  },
+  {
+    "repository": "connorodea/aividio-shorts-maker",
+    "source_commit": "022ee68afab4e5c318c8e3efedea0f2793be1d23",
+    "destination": "legacy/automation-prototypes/aividio-shorts-maker",
+    "files": [
+      {
+        "path": ".gitignore",
+        "sha": "a547bf36d8d11a4f89c59c144f24795749086dd1"
+      },
+      {
+        "path": "README.md",
+        "sha": "33dd00edc385b62fbe127c4630e621ea947b3d29"
+      },
+      {
+        "path": "bun.lockb",
+        "sha": "160304d398161f97165233dfe6636caa631bfdfb"
+      },
+      {
+        "path": "components.json",
+        "sha": "f29e3f1610677762f3d97aaefc9ce40a9d410948"
+      },
+      {
+        "path": "eslint.config.js",
+        "sha": "e67846f70fbbe40407fc84875913595ab31c4a47"
+      },
+      {
+        "path": "index.html",
+        "sha": "8c12ed3ac135529f10b7b95b240efbf7bf8975d8"
+      },
+      {
+        "path": "package-lock.json",
+        "sha": "fcb663da4d861af1bc49b115cdf3d7ad00754a64"
+      },
+      {
+        "path": "package.json",
+        "sha": "95aad28f202001eff2e37d9bfa5175192e0112d3"
+      },
+      {
+        "path": "postcss.config.js",
+        "sha": "2e7af2b7f1a6f391da1631d93968a9d487ba977d"
+      },
+      {
+        "path": "public/favicon.ico",
+        "sha": "dd5a12627d36db7eb9c19fa2f931ff1509f0323e"
+      },
+      {
+        "path": "public/placeholder.svg",
+        "sha": "e763910b27fdd9ac872f56baede51bc839402347"
+      },
+      {
+        "path": "public/robots.txt",
+        "sha": "6018e701fc7dd0317cda9eceea390524322e8a05"
+      },
+      {
+        "path": "src/App.css",
+        "sha": "b9d355df2a5956b526c004531b7b0ffe412461e0"
+      },
+      {
+        "path": "src/App.tsx",
+        "sha": "18daf2e9004ae5e366e0127f288b7ca9d3a71db5"
+      },
+      {
+        "path": "src/components/Features.tsx",
+        "sha": "5f780d718b7889905588aa54ced77262eeee8854"
+      },
+      {
+        "path": "src/components/Footer.tsx",
+        "sha": "df9d93a50417d3d7f88cf6f7b59753ad36449964"
+      },
+      {
+        "path": "src/components/Header.tsx",
+        "sha": "04186f1103e2aa1c00410c92e7f5e201d3a76046"
+      },
+      {
+        "path": "src/components/Hero.tsx",
+        "sha": "d77f27545bbb774b0d8749da633921f8117e0d16"
+      },
+      {
+        "path": "src/components/Pricing.tsx",
+        "sha": "ba446d4f38a2e08b6d7d2770c1023a59afcd88a7"
+      },
+      {
+        "path": "src/components/Testimonials.tsx",
+        "sha": "6bfa79b979af3cac025da4a61bbf64a46362e16f"
+      },
+      {
+        "path": "src/components/VideoGallery.tsx",
+        "sha": "69aa78a035b6426e3a1aa77fc2576cd69829c2b0"
+      },
+      {
+        "path": "src/components/VideoGenerator.tsx",
+        "sha": "1a07644e7c23e669ef908be8d6412b0325206654"
+      },
+      {
+        "path": "src/components/ui/accordion.tsx",
+        "sha": "e6a723d06574ee5cec8b00759b98f3fbe1ac7cc9"
+      },
+      {
+        "path": "src/components/ui/alert-dialog.tsx",
+        "sha": "8722561cf6bda62d62f9a0c67730aefda971873a"
+      },
+      {
+        "path": "src/components/ui/alert.tsx",
+        "sha": "41fa7e0561a3fdb5f986c1213a35e563de740e96"
+      },
+      {
+        "path": "src/components/ui/aspect-ratio.tsx",
+        "sha": "c4abbf37f217c715a0eaade7f45ac78600df419f"
+      },
+      {
+        "path": "src/components/ui/avatar.tsx",
+        "sha": "991f56ecb117e96284bf0f6cad3b14ea2fdf5264"
+      },
+      {
+        "path": "src/components/ui/badge.tsx",
+        "sha": "f000e3ef5176395b067dfc3f3e1256a80c450015"
+      },
+      {
+        "path": "src/components/ui/breadcrumb.tsx",
+        "sha": "71a5c325cdce2e6898d11cfeb4f2fdd458e3e2da"
+      },
+      {
+        "path": "src/components/ui/button.tsx",
+        "sha": "36496a28727a3643b4212a14225d4f6cbd50bda5"
+      },
+      {
+        "path": "src/components/ui/calendar.tsx",
+        "sha": "3160ad0f396d96ec2f499e3e76aae44656f58497"
+      },
+      {
+        "path": "src/components/ui/card.tsx",
+        "sha": "afa13ecfa3bd0f4a553a510b856c5800382e139b"
+      },
+      {
+        "path": "src/components/ui/carousel.tsx",
+        "sha": "9c2b9bf3705d8421bef00704c0c52e83d371ca11"
+      },
+      {
+        "path": "src/components/ui/chart.tsx",
+        "sha": "a21d77ee708c3d861fb246ecab7f6dc36e0e605b"
+      },
+      {
+        "path": "src/components/ui/checkbox.tsx",
+        "sha": "ddbdd01d8d1491ab772790db8d40c5ac0a2630f3"
+      },
+      {
+        "path": "src/components/ui/collapsible.tsx",
+        "sha": "a23e7a281287e18b1c332498491b6bcc8d8e2b70"
+      },
+      {
+        "path": "src/components/ui/command.tsx",
+        "sha": "56a0979c02183994b324f8039cf710cdf786bcb7"
+      },
+      {
+        "path": "src/components/ui/context-menu.tsx",
+        "sha": "3e5299917fb55decf8ba88f03c964d984c43cb18"
+      },
+      {
+        "path": "src/components/ui/dialog.tsx",
+        "sha": "c23630eb841533af4030574e54106f0fdf0fc677"
+      },
+      {
+        "path": "src/components/ui/drawer.tsx",
+        "sha": "c17b0ccaa95dccfb96c75618e078efd263e54fd0"
+      },
+      {
+        "path": "src/components/ui/dropdown-menu.tsx",
+        "sha": "769ff7aa709f0d7a1afe2a87d180447fc26749e4"
+      },
+      {
+        "path": "src/components/ui/form.tsx",
+        "sha": "4603f8b3d5eee5fe162bb69a02ce8546d4358cc3"
+      },
+      {
+        "path": "src/components/ui/hover-card.tsx",
+        "sha": "863ff0148f0bb239b93c44a93baf14073cd3ae23"
+      },
+      {
+        "path": "src/components/ui/input-otp.tsx",
+        "sha": "ebf5c281ee7fbbf86462b33b7b9955d884d57580"
+      },
+      {
+        "path": "src/components/ui/input.tsx",
+        "sha": "68551b9276b4164a8263aa58d385db30f81a4453"
+      },
+      {
+        "path": "src/components/ui/label.tsx",
+        "sha": "683faa793819982d64e21cb2939666fd6d4a7b13"
+      },
+      {
+        "path": "src/components/ui/menubar.tsx",
+        "sha": "d11c2993f279769a0df4ba4313e1f0c7c7c7cd28"
+      },
+      {
+        "path": "src/components/ui/navigation-menu.tsx",
+        "sha": "1419f56695be517ec78fe8ad26a6f7da3a7d53b2"
+      },
+      {
+        "path": "src/components/ui/pagination.tsx",
+        "sha": "ea40d196dc72673f36c4084bf56457385edc855e"
+      },
+      {
+        "path": "src/components/ui/popover.tsx",
+        "sha": "bbba7e0ebf26c29526552f2dc4e8e3ecea3d641a"
+      },
+      {
+        "path": "src/components/ui/progress.tsx",
+        "sha": "105fb650055b71797510142dfa041b5d80808041"
+      },
+      {
+        "path": "src/components/ui/radio-group.tsx",
+        "sha": "43b43b48b84d3045a442409006d5cb8c5f35adfd"
+      },
+      {
+        "path": "src/components/ui/resizable.tsx",
+        "sha": "cd3cb0ec783fcd72906f275a372d50259d5853b8"
+      },
+      {
+        "path": "src/components/ui/scroll-area.tsx",
+        "sha": "cf253cf17056ce04827219643e484ea99c77cf6b"
+      },
+      {
+        "path": "src/components/ui/select.tsx",
+        "sha": "fe56d4d3ad53f9c3ec9434f2d39feb7571a3b52f"
+      },
+      {
+        "path": "src/components/ui/separator.tsx",
+        "sha": "6d7f12265ba0338704f013930ce4d52c56527dd1"
+      },
+      {
+        "path": "src/components/ui/sheet.tsx",
+        "sha": "7b1dbe4c4515258f91cad0234c685771859e962a"
+      },
+      {
+        "path": "src/components/ui/sidebar.tsx",
+        "sha": "1a566bf5537500fec3e02f3e6249e51d0ec23cea"
+      },
+      {
+        "path": "src/components/ui/skeleton.tsx",
+        "sha": "01b8b6d4f716ff7c26065bc9e46aebd932729fc1"
+      },
+      {
+        "path": "src/components/ui/slider.tsx",
+        "sha": "e161daec03130190dcfb597c8632f9df4ba407f5"
+      },
+      {
+        "path": "src/components/ui/sonner.tsx",
+        "sha": "35418149c0656c2257baf517e85496ef759677f5"
+      },
+      {
+        "path": "src/components/ui/switch.tsx",
+        "sha": "aa58baa29c676db7b14a37436a9662107b0111ec"
+      },
+      {
+        "path": "src/components/ui/table.tsx",
+        "sha": "7f3502f8b2820be1d6f0aa4c1ffaa351799c1ed3"
+      },
+      {
+        "path": "src/components/ui/tabs.tsx",
+        "sha": "f57fffdb5a07cd21b12f8c014513475a6980a469"
+      },
+      {
+        "path": "src/components/ui/textarea.tsx",
+        "sha": "9f9a6dc56193b728feda6d9b1a3d9302b8880f0b"
+      },
+      {
+        "path": "src/components/ui/toast.tsx",
+        "sha": "a822477534192c4df5073e4015f7461e739d3344"
+      },
+      {
+        "path": "src/components/ui/toaster.tsx",
+        "sha": "6c67edff67a48c6ac1c46f25a6d468dd461e66cb"
+      },
+      {
+        "path": "src/components/ui/toggle-group.tsx",
+        "sha": "afe5da62559ca05a0eb5c9415a1e20bd47b37af9"
+      },
+      {
+        "path": "src/components/ui/toggle.tsx",
+        "sha": "9ecac28ee639d98fbc161a904b5bca0e022e28d6"
+      },
+      {
+        "path": "src/components/ui/tooltip.tsx",
+        "sha": "e121f0aea0b32952ae54d7db8965a2c15168b13e"
+      },
+      {
+        "path": "src/components/ui/use-toast.ts",
+        "sha": "b0aef21be259883fe159d3176ab46c6841c28a07"
+      },
+      {
+        "path": "src/hooks/use-mobile.tsx",
+        "sha": "2b0fe1dfef3b17850bbac040665f514a8ffd0f15"
+      },
+      {
+        "path": "src/hooks/use-toast.ts",
+        "sha": "2c14125ac48b874740770da80d9e424daf1db58b"
+      },
+      {
+        "path": "src/index.css",
+        "sha": "e45b1c2235bba203a8cd1b4fbc0b484a905c7236"
+      },
+      {
+        "path": "src/lib/utils.ts",
+        "sha": "bd0c391ddd1088e9067844c48835bf4abcd61783"
+      },
+      {
+        "path": "src/main.tsx",
+        "sha": "719464e3da4bc77d3adebed4b6c12d3327f5b89f"
+      },
+      {
+        "path": "src/pages/Index.tsx",
+        "sha": "b39bd5982677d23ecbd80862e29736c5388ab590"
+      },
+      {
+        "path": "src/pages/NotFound.tsx",
+        "sha": "cda36dad66f37ea2f094f433985694a220a70d63"
+      },
+      {
+        "path": "src/vite-env.d.ts",
+        "sha": "11f02fe2a0061d6e6e1f271b21da95423b448b32"
+      },
+      {
+        "path": "tailwind.config.ts",
+        "sha": "8bbc34dc1e2a0d992ec40700c1e6cc13ca04e4dd"
+      },
+      {
+        "path": "tsconfig.app.json",
+        "sha": "0b0e43e6bc8079ff97d899dddb025d5b09f20ee2"
+      },
+      {
+        "path": "tsconfig.json",
+        "sha": "129b1a30fdbe84d753a2526f13a20e0857f420ba"
+      },
+      {
+        "path": "tsconfig.node.json",
+        "sha": "3133162c20350e1741b94b8d2ff77b811bec8363"
+      },
+      {
+        "path": "vite.config.ts",
+        "sha": "25c5589eb018f93b59ab282662f2f787330af483"
+      }
+    ],
+    "excluded": [],
+    "history_archive": "aividio-shorts-maker.bundle",
+    "status": "source-preserved; superseded runtime is not installed"
+  },
+  {
+    "repository": "connorodea/aividio_frontend",
+    "source_commit": "d93aaa583a108fbc7da55722644fcf0e933f27d4",
+    "destination": "legacy/automation-prototypes/aividio_frontend",
+    "files": [
+      {
+        "path": ".gitignore",
+        "sha": "edfbcc72a9130738bd46d877e9c581c9a800143b"
+      },
+      {
+        "path": "README.md",
+        "sha": "d57388888e421203452afd54ad549394aa44df31"
+      },
+      {
+        "path": "app/(auth)/forgot-password/page.tsx",
+        "sha": "fc0a2560bdaaaab3a7a99aa6a141b3a2581aed81"
+      },
+      {
+        "path": "app/(auth)/layout.tsx",
+        "sha": "eb2d589b3d6392818f3bd6bc00f7af760dae25ae"
+      },
+      {
+        "path": "app/(auth)/login/page.tsx",
+        "sha": "b0aabd580e304d558ab68c8a5c244afeed8f93cb"
+      },
+      {
+        "path": "app/(auth)/reset-password/page.tsx",
+        "sha": "91632d39347c12a7869bdb04cf2e2eab9d00e70c"
+      },
+      {
+        "path": "app/(auth)/signup/page.tsx",
+        "sha": "83cb129e6d03944f0220a99a4f069b8a0092de94"
+      },
+      {
+        "path": "app/(dashboard)/analytics/page.tsx",
+        "sha": "d519b56b6be32cd0b1306a3936bfb887f9f7e7ab"
+      },
+      {
+        "path": "app/(dashboard)/channels/page.tsx",
+        "sha": "b16611d57a65bfa682f9dfff55364b6a75424759"
+      },
+      {
+        "path": "app/(dashboard)/content/page.tsx",
+        "sha": "9d98aefe8830ae809829dcc634245557e2169621"
+      },
+      {
+        "path": "app/(dashboard)/dashboard/page.tsx",
+        "sha": "e79fd33584fd9160291b04f7d8c74794a6a488c6"
+      },
+      {
+        "path": "app/(dashboard)/jobs/page.tsx",
+        "sha": "3960efc9af5d188323802af3f7e3ceb30adb446d"
+      },
+      {
+        "path": "app/(dashboard)/layout.tsx",
+        "sha": "175be961904396eacd84c8f124136d74e09b4df4"
+      },
+      {
+        "path": "app/(dashboard)/schedule/page.tsx",
+        "sha": "9c6f4945213a9eaab7f2069b0df9802b8541e5a5"
+      },
+      {
+        "path": "app/(dashboard)/settings/page.tsx",
+        "sha": "6cd03d820bbe3d5bc20cf026134dbd71e619c4d7"
+      },
+      {
+        "path": "app/(dashboard)/videos/[id]/page.tsx",
+        "sha": "f5526519eedfd305f416e513826a501627d8db45"
+      },
+      {
+        "path": "app/(dashboard)/videos/new/page.tsx",
+        "sha": "d4d676496197a2ba78d55fcd371876b58a66010d"
+      },
+      {
+        "path": "app/(dashboard)/videos/page.tsx",
+        "sha": "a1d49f4b75be0f66059ffe58d4c518b9f30dbf20"
+      },
+      {
+        "path": "app/(dashboard)/voices/page.tsx",
+        "sha": "3a4c8138c9afc37fdd17024b4bdc0a33e1e804ca"
+      },
+      {
+        "path": "app/(marketing)/layout.tsx",
+        "sha": "3b749ce0acee544f38cedeaf0b411ed78307b217"
+      },
+      {
+        "path": "app/(marketing)/pricing/page.tsx",
+        "sha": "354f07be617b76b3213b627241438967eddadb9c"
+      },
+      {
+        "path": "app/globals.css",
+        "sha": "b7d842c2562ac2947c57c310404df04239ec0d85"
+      },
+      {
+        "path": "app/layout.tsx",
+        "sha": "e7fe4b0fb74098524f8bcb78e60046c213518d8b"
+      },
+      {
+        "path": "app/page.tsx",
+        "sha": "2e1c8ec466dc66d231bb6a1e413a385dd2d12a79"
+      },
+      {
+        "path": "components.json",
+        "sha": "4ee62ee10547066d7ee70f94d79c786226c3c12c"
+      },
+      {
+        "path": "components/dashboard/sidebar-nav.tsx",
+        "sha": "f6da286bcc42c7032e851f1d561e2a3a26952e85"
+      },
+      {
+        "path": "components/landing/landing-page.tsx",
+        "sha": "fabcb1afad054c5d011cf30bad699883eb4b4fb3"
+      },
+      {
+        "path": "components/logo.tsx",
+        "sha": "eee3ab7636c0365e9b34585c0856d93eadbe366c"
+      },
+      {
+        "path": "components/theme-provider.tsx",
+        "sha": "55c2f6eb60b22a313a4c27bd0b2d728063cb8ab9"
+      },
+      {
+        "path": "components/ui/accordion.tsx",
+        "sha": "e538a33b9946acb372e2f569a7cb4b22b17cff12"
+      },
+      {
+        "path": "components/ui/alert-dialog.tsx",
+        "sha": "9704452664dabbb8cef88fa154c12f81b243120d"
+      },
+      {
+        "path": "components/ui/alert.tsx",
+        "sha": "e6751abe6a83bc38bbb422f7fc47a534ec65f459"
+      },
+      {
+        "path": "components/ui/aspect-ratio.tsx",
+        "sha": "40bb1208dbbf471b59cac12b60b992cb3cfd30dd"
+      },
+      {
+        "path": "components/ui/avatar.tsx",
+        "sha": "aa98465a30f89336a5205d3298bc5bf836baa1fd"
+      },
+      {
+        "path": "components/ui/badge.tsx",
+        "sha": "fc4126b7a6f1f09b1d57018fdf85fea6bd8dd5a3"
+      },
+      {
+        "path": "components/ui/breadcrumb.tsx",
+        "sha": "1750ff26a6f95d49cece850873e367f51c0be252"
+      },
+      {
+        "path": "components/ui/button-group.tsx",
+        "sha": "09d443097b193b4c26cd0f37cb4b1ab2e2c6e47b"
+      },
+      {
+        "path": "components/ui/button.tsx",
+        "sha": "f64632d152a02f587eb5d01268c05b26b66e2716"
+      },
+      {
+        "path": "components/ui/calendar.tsx",
+        "sha": "eaa373e25f99cd03cf06d7c11bec3fac969ad38d"
+      },
+      {
+        "path": "components/ui/card.tsx",
+        "sha": "db7dd3cc949cfc85f2a05d1e934f551d7ad10dec"
+      },
+      {
+        "path": "components/ui/carousel.tsx",
+        "sha": "d4a768e7a271261ebc8e9dcf82516718f14ffab3"
+      },
+      {
+        "path": "components/ui/chart.tsx",
+        "sha": "56225f8e9dfb96a5f252bd0cb53102ca865a8ab5"
+      },
+      {
+        "path": "components/ui/checkbox.tsx",
+        "sha": "37d340ffac49369c6ed0a17cffe7ddcae845495f"
+      },
+      {
+        "path": "components/ui/collapsible.tsx",
+        "sha": "3cbdff6f560169302bf4ead5eedab3facde313e4"
+      },
+      {
+        "path": "components/ui/command.tsx",
+        "sha": "4833ca8a03d95f94fadd5377900e573dec6d3f3f"
+      },
+      {
+        "path": "components/ui/context-menu.tsx",
+        "sha": "9e536f286329b906ed6ef139ed15379aaba859ed"
+      },
+      {
+        "path": "components/ui/dialog.tsx",
+        "sha": "243fb1983f534ac3958cc20c5d176f9aab0bc324"
+      },
+      {
+        "path": "components/ui/drawer.tsx",
+        "sha": "307bdcee734aa960c5fcd12548ad6a7545d8e224"
+      },
+      {
+        "path": "components/ui/dropdown-menu.tsx",
+        "sha": "a2096fa3751fd07dc9a737244534abdc22d115c2"
+      },
+      {
+        "path": "components/ui/empty.tsx",
+        "sha": "2c57e948a3491e680ce3aada69828d175859c9c3"
+      },
+      {
+        "path": "components/ui/field.tsx",
+        "sha": "f4c2f21706945c45e5efca8a0fbdb1ba313afb82"
+      },
+      {
+        "path": "components/ui/form.tsx",
+        "sha": "6233f945a46aaddbe7f7d879a869d3155f53c721"
+      },
+      {
+        "path": "components/ui/hover-card.tsx",
+        "sha": "55d6f761cd6633d488896658afdd9976c6874e8b"
+      },
+      {
+        "path": "components/ui/input-group.tsx",
+        "sha": "183d2978ed5fd52011ccdead3d730ee15f37ec22"
+      },
+      {
+        "path": "components/ui/input-otp.tsx",
+        "sha": "3f6c4773749bee2bb16b9afbcc3ffe935048fe17"
+      },
+      {
+        "path": "components/ui/input.tsx",
+        "sha": "f199a0608ffd6b35848546d77f9785651de9d748"
+      },
+      {
+        "path": "components/ui/item.tsx",
+        "sha": "efdf58c659fa567148cb526184d941f4b77f8d94"
+      },
+      {
+        "path": "components/ui/kbd.tsx",
+        "sha": "9897f35ef953446f3c88f3d8cbc4d5ede7113e09"
+      },
+      {
+        "path": "components/ui/label.tsx",
+        "sha": "5d66da2c6e01358da07edf825259a4a38b8594e8"
+      },
+      {
+        "path": "components/ui/menubar.tsx",
+        "sha": "791360cf6e6fd037722260dff5cbc340f3a2685d"
+      },
+      {
+        "path": "components/ui/navigation-menu.tsx",
+        "sha": "78936fed695be9335aa3f9670186418cc9489145"
+      },
+      {
+        "path": "components/ui/pagination.tsx",
+        "sha": "ce8f25d4890cf8844fc421b6dbf9adab455db983"
+      },
+      {
+        "path": "components/ui/popover.tsx",
+        "sha": "b4fc827d20a5e18bb1bc5ffa09a601a73935ae39"
+      },
+      {
+        "path": "components/ui/progress.tsx",
+        "sha": "ab383053db58decd6f8d7ee7beffeeaf4056e0fe"
+      },
+      {
+        "path": "components/ui/radio-group.tsx",
+        "sha": "e9af867d765b43e25eb41078b3dc857c823976fe"
+      },
+      {
+        "path": "components/ui/resizable.tsx",
+        "sha": "5c2f91d5ef77353d228ae71de0a47b65c9356424"
+      },
+      {
+        "path": "components/ui/scroll-area.tsx",
+        "sha": "dc98eb06571ada8bf3b682c9056f14e911c05116"
+      },
+      {
+        "path": "components/ui/select.tsx",
+        "sha": "5db0bcac0141a8308043babd981073a8e056e29d"
+      },
+      {
+        "path": "components/ui/separator.tsx",
+        "sha": "f43aaf55147a0ee9138558a6d0a078e760990856"
+      },
+      {
+        "path": "components/ui/sheet.tsx",
+        "sha": "51041fafac152543b588ee554e9eddb0a5119f36"
+      },
+      {
+        "path": "components/ui/sidebar.tsx",
+        "sha": "ee743431120f8c39d5aa33558e628783007a028a"
+      },
+      {
+        "path": "components/ui/skeleton.tsx",
+        "sha": "e3beb90241eeeca34da099f60f96e6d40411af00"
+      },
+      {
+        "path": "components/ui/slider.tsx",
+        "sha": "4447450917a043aedcada5fbb8c063b1647f1aa8"
+      },
+      {
+        "path": "components/ui/sonner.tsx",
+        "sha": "0626cafa889b2c7302cce93de1a7522aaaa8b316"
+      },
+      {
+        "path": "components/ui/spinner.tsx",
+        "sha": "e51fc6df51fb6e14d123bccd5b8c700dbd444139"
+      },
+      {
+        "path": "components/ui/switch.tsx",
+        "sha": "7517ab0c203f6c3a02b817544f66717364c48f3d"
+      },
+      {
+        "path": "components/ui/table.tsx",
+        "sha": "fcdd10ccbb28190783c8e96f875c61134e4a3eba"
+      },
+      {
+        "path": "components/ui/tabs.tsx",
+        "sha": "ff6710401e93eeb36996557d20606e6d0413072c"
+      },
+      {
+        "path": "components/ui/textarea.tsx",
+        "sha": "3809775e832e192bd6d6d50d595c5b47c81fbda3"
+      },
+      {
+        "path": "components/ui/toast.tsx",
+        "sha": "40eedf567b4a39a49af2c2640770a9c6f6c4042e"
+      },
+      {
+        "path": "components/ui/toaster.tsx",
+        "sha": "3b91885a3a62394c3843a9baff0177082c3b54d3"
+      },
+      {
+        "path": "components/ui/toggle-group.tsx",
+        "sha": "0ab99714435bd3960d801a063942ca0e1e5bed74"
+      },
+      {
+        "path": "components/ui/toggle.tsx",
+        "sha": "ad6b2868fa3332395856827077b268fa4decfdbc"
+      },
+      {
+        "path": "components/ui/tooltip.tsx",
+        "sha": "877239c1784907b83e765a5a865467ca36d3afd4"
+      },
+      {
+        "path": "components/ui/use-mobile.tsx",
+        "sha": "4331d5c562002281036ddd480a20d854f1880e9b"
+      },
+      {
+        "path": "components/ui/use-toast.ts",
+        "sha": "8932bc512cd80e218baf0a445e84f4e4a67c2224"
+      },
+      {
+        "path": "hooks/use-mobile.ts",
+        "sha": "4331d5c562002281036ddd480a20d854f1880e9b"
+      },
+      {
+        "path": "hooks/use-toast.ts",
+        "sha": "8932bc512cd80e218baf0a445e84f4e4a67c2224"
+      },
+      {
+        "path": "lib/auth-context.tsx",
+        "sha": "3135e5e7d58e56f76bd7144be1375434d06ae88f"
+      },
+      {
+        "path": "lib/utils.ts",
+        "sha": "fed2fe91e4d2321f997c0209881db87fe0d07ba9"
+      },
+      {
+        "path": "next-env.d.ts",
+        "sha": "c4b7818fbb2c2c34c24feb1b627ee824507c5600"
+      },
+      {
+        "path": "next.config.mjs",
+        "sha": "4cd9948a8a149f8f7338fd7757d5b22303e1fb9f"
+      },
+      {
+        "path": "package.json",
+        "sha": "bb4888a760ec08420d99286e3c0f2ba598e20700"
+      },
+      {
+        "path": "pnpm-lock.yaml",
+        "sha": "7ce841064fa6271926cd44d26cdc095b57f1846c"
+      },
+      {
+        "path": "postcss.config.mjs",
+        "sha": "a869506ee48c89838ee770863c5d99ba97eeb930"
+      },
+      {
+        "path": "public/apple-icon.png",
+        "sha": "f9418b406bdb93a28dfc30c2ea61bef97b9d7c22"
+      },
+      {
+        "path": "public/icon-dark-32x32.png",
+        "sha": "12c825a109e3c3b7941d957d8a2ac936d5717c5b"
+      },
+      {
+        "path": "public/icon-light-32x32.png",
+        "sha": "a3462ccd8a6f9c1da6893d213f8868200cf3c80a"
+      },
+      {
+        "path": "public/icon.svg",
+        "sha": "5c11e6c50d2df379c5018d3bca984c866097ad58"
+      },
+      {
+        "path": "public/logo.png",
+        "sha": "e68366484c0f1f2a69d583beae74865f2a777b72"
+      },
+      {
+        "path": "public/placeholder-logo.png",
+        "sha": "8a792ac2ddfbe047639f7907c82f14c73e3de3d9"
+      },
+      {
+        "path": "public/placeholder-logo.svg",
+        "sha": "b1695aafcd5925a0b3eb122b9e553b8a0f4a0d47"
+      },
+      {
+        "path": "public/placeholder-user.jpg",
+        "sha": "6fa7543d38ed8fdb38f03b5c0f40ad2d66827d4a"
+      },
+      {
+        "path": "public/placeholder.jpg",
+        "sha": "6bfe96336dbe567f5f1e9129f5bccdc78b114bba"
+      },
+      {
+        "path": "public/placeholder.svg",
+        "sha": "e763910b27fdd9ac872f56baede51bc839402347"
+      },
+      {
+        "path": "scripts/remove-logo-bg.js",
+        "sha": "5d2515a3643f75661903f3f101afeb1329a7715c"
+      },
+      {
+        "path": "styles/globals.css",
+        "sha": "dc2aea17f375cac837b8e17755926ca8564c68f1"
+      },
+      {
+        "path": "tsconfig.json",
+        "sha": "48d6d8209c1377f1992a937b4cce222ce01e64bf"
+      }
+    ],
+    "excluded": [],
+    "history_archive": "aividio_frontend.bundle",
+    "status": "source-preserved; superseded runtime is not installed",
+    "sanitized_files": [
+      "app/(dashboard)/settings/page.tsx"
+    ]
+  },
+  {
+    "repository": "connorodea/AIYoutubeAnalyzer",
+    "source_commit": "b06919f6ee9dfcf156cadf625238aa0671ed74fa",
+    "destination": "legacy/automation-prototypes/AIYoutubeAnalyzer",
+    "files": [
+      {
+        "path": ".gitignore",
+        "sha": "a547bf36d8d11a4f89c59c144f24795749086dd1"
+      },
+      {
+        "path": "App.tsx",
+        "sha": "5986b8d3d1bf90bcd10e95e1406a8a3387651e42"
+      },
+      {
+        "path": "README.md",
+        "sha": "73f269bf5c7ec5cf565d97074783928a5e4066c3"
+      },
+      {
+        "path": "components/AnalysisDisplay.tsx",
+        "sha": "348c2f5f15f15ef6915b9ea35b706eb3e4ec467f"
+      },
+      {
+        "path": "components/ChatWindow.tsx",
+        "sha": "8b12c3e4887aeccee5b9a3a616e4154d13cb318f"
+      },
+      {
+        "path": "components/UrlInputForm.tsx",
+        "sha": "fc3a392a377ea47a8e75da6d479c5342ce18db30"
+      },
+      {
+        "path": "components/VideoPlayer.tsx",
+        "sha": "c5e0d4c9d50d51010a7d7bbaa00cb81a396f6007"
+      },
+      {
+        "path": "components/icons/BotIcon.tsx",
+        "sha": "26decfac2607e1451fb2fb096dab4af12e01e345"
+      },
+      {
+        "path": "components/icons/ErrorIcon.tsx",
+        "sha": "11f2ed69a8a8a5319b6d066ba147aedc5097e88a"
+      },
+      {
+        "path": "components/icons/LoaderIcon.tsx",
+        "sha": "4f5b8d320fe5d294b3ed72121f57a9f0566b32f5"
+      },
+      {
+        "path": "components/icons/SendIcon.tsx",
+        "sha": "b7f1334402af10e739c5cb3863a99cfe9a4fb84f"
+      },
+      {
+        "path": "components/icons/UserIcon.tsx",
+        "sha": "78418c8df8ae9ed661fda98d6e57f76141fb9c60"
+      },
+      {
+        "path": "index.html",
+        "sha": "7b3ca03054c0c0a263bd64b97af63f89c1b34057"
+      },
+      {
+        "path": "index.tsx",
+        "sha": "aaa0c6e4687f6cecf582465e25a32c725104814d"
+      },
+      {
+        "path": "metadata.json",
+        "sha": "602db8f966d1aa382c1097679d2d564c3883fa4e"
+      },
+      {
+        "path": "package.json",
+        "sha": "c62560c16d68cadcdea89d6b5b163ad09bb77d9c"
+      },
+      {
+        "path": "services/geminiService.ts",
+        "sha": "89d8dbe6f86000d86c1bbe786a2dd44cfc587cf4"
+      },
+      {
+        "path": "tsconfig.json",
+        "sha": "2c6eed55868c7545e8f265f260277fb0605b2dbc"
+      },
+      {
+        "path": "types.ts",
+        "sha": "371c057fd2ba91cd6971e036533434fe1fa1a6d7"
+      },
+      {
+        "path": "vite.config.ts",
+        "sha": "ee5fb8d2dfb261530fb407cb2f28599d50fcae26"
+      }
+    ],
+    "excluded": [],
+    "history_archive": "AIYoutubeAnalyzer.bundle",
+    "status": "source-preserved; superseded runtime is not installed"
+  },
+  {
+    "repository": "connorodea/AI_VIDEO_AUTOMATION",
+    "source_commit": "8825badb1e9fe139a4ddccab1997629c15a5b4c1",
+    "destination": "legacy/automation-prototypes/AI_VIDEO_AUTOMATION",
+    "files": [
+      {
+        "path": "README.md",
+        "sha": "4d935dfe3a007d5f744a7a1ed61ee337c48ada91"
+      },
+      {
+        "path": "codebase_structure.txt",
+        "sha": "77f37ea2b3a618ce52b0a3d0c26e0753b337ed2a"
+      },
+      {
+        "path": "config.py",
+        "sha": "3fb09210404d5cf2c2db2734a2859dbc2c0e5f8c"
+      },
+      {
+        "path": "core/audio_processor.py",
+        "sha": "a76fe481a0614512a9c56b9dbce9f24d199a083e"
+      },
+      {
+        "path": "core/media_selector.py",
+        "sha": "cc8a1b755d92d3ac488e222b6481720080dc50d3"
+      },
+      {
+        "path": "core/pipeline.py",
+        "sha": "b7b9a209a06c2d7fe11e37b820d0c9115f289d87"
+      },
+      {
+        "path": "core/subtitle_generator.py",
+        "sha": "e4cb66cf2fb53439ca709c70eafa3bf33dfed1c9"
+      },
+      {
+        "path": "core/video_editor.py",
+        "sha": "a01585e37b7708c5470c74a0feff821851be05f7"
+      },
+      {
+        "path": "core/voice_generator.py",
+        "sha": "e59f42a2a0f5a96a9240122247a4c2244b25acc1"
+      },
+      {
+        "path": "data_providers/stock_image_api.py",
+        "sha": "167acc43d53cc6254a094f7bc1bd1e4e68949623"
+      },
+      {
+        "path": "data_providers/stock_video_api.py",
+        "sha": "d4d83d221910808c6f82ab2787df9cc92506b5f8"
+      },
+      {
+        "path": "data_providers/youtube_api.py",
+        "sha": "f76680027f29a68227054ad75e04a5532116c49d"
+      },
+      {
+        "path": "default_settings.json",
+        "sha": "92c253d2a730110eb57399d427a7ddfbb63bb37e"
+      },
+      {
+        "path": "demo_script.py",
+        "sha": "e8543c5931dc3f4ef31c0bb75980d2012d8138d1"
+      },
+      {
+        "path": "dockerfile",
+        "sha": "e72c9e402214f468405188f492f5bb19711f891b"
+      },
+      {
+        "path": "enhanced_demo.py",
+        "sha": "e269dabcafc4c245a7222138e06c2f0c7fde2b0b"
+      },
+      {
+        "path": "example_full_pipeline.py",
+        "sha": "9483e837d2f3a2f5dda8d6db3217120b5e9a5ed5"
+      },
+      {
+        "path": "llm_wrapper.py",
+        "sha": "fd72ed4b7dd001162386703c34a9dd85d1a356ce"
+      },
+      {
+        "path": "models/image_generator.py",
+        "sha": "2ffd95fa5d71bf8c6b5a5c6c2b415bed35df54b0"
+      },
+      {
+        "path": "read_this.md",
+        "sha": "4a7662a5c3169151d8a62a725264c960a57f6265"
+      },
+      {
+        "path": "requirements.txt",
+        "sha": "d40c292512c1f5ca432935ccbc1ca3a8cc8eca4b"
+      },
+      {
+        "path": "script_generator.py",
+        "sha": "3679a7d0102a079404ede6f9cd6206c360b93647"
+      },
+      {
+        "path": "setup_docs/pipeline_updates_youtube_upload.py",
+        "sha": "5310ef0241f5c3402d3759dfa642b5a925194c00"
+      },
+      {
+        "path": "setup_docs/youtube_setup_docs.md",
+        "sha": "f1f810051ba05d1cc5415a16d47901a1b47d4329"
+      },
+      {
+        "path": "ui/web/app.py",
+        "sha": "d57063247c1cf929679458350227f9ad20979da4"
+      },
+      {
+        "path": "ui/web/static/css/styles.css",
+        "sha": "e9bfd5d13e9961671db0863cb3ed8d491b509aec"
+      },
+      {
+        "path": "ui/web/static/js/main.js",
+        "sha": "f7a1c9260369673d5fb0734565559919a18440af"
+      },
+      {
+        "path": "ui/web/templates/create.html",
+        "sha": "4b733ce20b3fdc64a6f1ab7c9c3051aaede902d5"
+      },
+      {
+        "path": "ui/web/templates/index.html",
+        "sha": "da3ca127232a4de325cc6704064d97af7ef78ac7"
+      },
+      {
+        "path": "ui/web/templates/project_status.html",
+        "sha": "3c6f05fd44fd9631542b9be3a12a1410c86e96c3"
+      },
+      {
+        "path": "ui/web/templates/settings.html",
+        "sha": "fe8b3ef38097a203f882a14a26015c362bffe2ee"
+      }
+    ],
+    "excluded": [
+      {
+        "path": ".DS_Store",
+        "sha": "1762649b5b9ae1ac3097f6a57d66360e6517d5f5",
+        "reason": "generated packaging or Mac metadata retained in archive only"
+      },
+      {
+        "path": "ui/web/.DS_Store",
+        "sha": "5dd0285cca050d09efb27e74ac352369a7e91bcd",
+        "reason": "generated packaging or Mac metadata retained in archive only"
+      },
+      {
+        "path": "ui/web/static/.DS_Store",
+        "sha": "121a755a53bd82659b419a1806cea935a245d734",
+        "reason": "generated packaging or Mac metadata retained in archive only"
+      }
+    ],
+    "history_archive": "AI_VIDEO_AUTOMATION.bundle",
+    "status": "source-preserved; superseded runtime is not installed"
+  },
+  {
+    "repository": "connorodea/ai_video_automation_july2025",
+    "source_commit": "51abe8b1f5afbc5fa35ec115ec1be4317bdb785c",
+    "destination": "legacy/automation-prototypes/ai_video_automation_july2025",
+    "files": [
+      {
+        "path": ".gitignore",
+        "sha": "37c2b6f994a5d69c804ca3104ff0b3310da41847"
+      },
+      {
+        "path": "Dockerfile",
+        "sha": "79d5aa78abaf5568e16f1af7f9f0b6d7b4d4106d"
+      },
+      {
+        "path": "README.md",
+        "sha": "99bd0161d534d28a6ea614887c20db3de6fcd633"
+      },
+      {
+        "path": "app/api/analyze-script/route.ts",
+        "sha": "f9032a48bafd145ba036b0c1b0463635e9440964"
+      },
+      {
+        "path": "app/api/auth/login/route.ts",
+        "sha": "814815e4e0a182ebcd22f6fd66b205dcc54810b6"
+      },
+      {
+        "path": "app/api/auth/me/route.ts",
+        "sha": "985ef329d0d69fe3a82e01f372bc15e48cf4ff9d"
+      },
+      {
+        "path": "app/api/generate-script/route.ts",
+        "sha": "39c1556b4c4abc1d8aa4fb34e27b93820ac196a5"
+      },
+      {
+        "path": "app/api/generate-video/route.ts",
+        "sha": "a0a715efa97be489535c2c226b5c07c79b832715"
+      },
+      {
+        "path": "app/api/synthesize-speech/route.ts",
+        "sha": "829399bebd762bdd64126c778c3b65b7152bdcc3"
+      },
+      {
+        "path": "app/api/upload-asset/route.ts",
+        "sha": "34987d27526dd99851d41bc284ca57e8a7c6921e"
+      },
+      {
+        "path": "app/api/video-status/[projectId]/route.ts",
+        "sha": "fa7497e3ebc3c5e212313ed927b5de24183845c4"
+      },
+      {
+        "path": "app/api/voice-preview/[voiceId]/route.ts",
+        "sha": "169d89c96bc762f65c27756a16b0c8b8843a9e7d"
+      },
+      {
+        "path": "app/api/voices/route.ts",
+        "sha": "d4d454f50224bbd7d70ffbc8c65c2577e6fcb12f"
+      },
+      {
+        "path": "app/create/page.tsx",
+        "sha": "1ddea6bdecd4f92c6c1c002e06f381b7cb047360"
+      },
+      {
+        "path": "app/dashboard/page.tsx",
+        "sha": "2ad9d22dc3bba8690d3119f6757c39c2d65de714"
+      },
+      {
+        "path": "app/globals.css",
+        "sha": "df8e60666485158a969aefa263fd41e0aa63bd30"
+      },
+      {
+        "path": "app/layout.tsx",
+        "sha": "d701d91ebf6b48ab619d7fe398f64c5fb993a867"
+      },
+      {
+        "path": "app/login/page.tsx",
+        "sha": "4edcad3f85ad94d6824a76f66d546666269ee6fc"
+      },
+      {
+        "path": "app/page.tsx",
+        "sha": "9ab41c03123e5ab7598e8cb98e780acce8546d87"
+      },
+      {
+        "path": "components.json",
+        "sha": "13f24bf4a7199593d611210596d3f953930a5768"
+      },
+      {
+        "path": "components/theme-provider.tsx",
+        "sha": "55c2f6eb60b22a313a4c27bd0b2d728063cb8ab9"
+      },
+      {
+        "path": "components/ui/accordion.tsx",
+        "sha": "24c788c2c44cb058812cdbb97d071439a87af5f0"
+      },
+      {
+        "path": "components/ui/alert-dialog.tsx",
+        "sha": "25e7b474464c9849cef836f5c863be0f38bdaac3"
+      },
+      {
+        "path": "components/ui/alert.tsx",
+        "sha": "a0de44914c61d3bfa10a73fb90aa2832f260bb11"
+      },
+      {
+        "path": "components/ui/aspect-ratio.tsx",
+        "sha": "d6a5226f5e9cc09a2bd1ccbce465524e41f04345"
+      },
+      {
+        "path": "components/ui/avatar.tsx",
+        "sha": "51e507ba9d08bcdbb1fb630498f1cbdf2bf50093"
+      },
+      {
+        "path": "components/ui/badge.tsx",
+        "sha": "f000e3ef5176395b067dfc3f3e1256a80c450015"
+      },
+      {
+        "path": "components/ui/breadcrumb.tsx",
+        "sha": "60e6c96f72f0350d08b47e4730cab8f3975dc853"
+      },
+      {
+        "path": "components/ui/button.tsx",
+        "sha": "36496a28727a3643b4212a14225d4f6cbd50bda5"
+      },
+      {
+        "path": "components/ui/calendar.tsx",
+        "sha": "78297d1e1058cd350bd54d3057e5a6e472e5047a"
+      },
+      {
+        "path": "components/ui/card.tsx",
+        "sha": "f62edea578d50058bef5e6bcc178b88d145564e9"
+      },
+      {
+        "path": "components/ui/carousel.tsx",
+        "sha": "ec505d00d95ecdbbc1501d1bfa7020e51d6010a7"
+      },
+      {
+        "path": "components/ui/chart.tsx",
+        "sha": "8620baa3b32301ef0e071b13049f2a00caa6f0bc"
+      },
+      {
+        "path": "components/ui/checkbox.tsx",
+        "sha": "df61a13881538701ff6a10d644d217bfa01b64e6"
+      },
+      {
+        "path": "components/ui/collapsible.tsx",
+        "sha": "9fa48946afd1eb56bd932377fd888e3986304676"
+      },
+      {
+        "path": "components/ui/command.tsx",
+        "sha": "59a26452940473d58818cb8489bf2b35e8b9b004"
+      },
+      {
+        "path": "components/ui/context-menu.tsx",
+        "sha": "93ef37ba98dcd024a577feac7e4fea21c36add62"
+      },
+      {
+        "path": "components/ui/dialog.tsx",
+        "sha": "c21e02590a22dccab5dbb4e885be02c3492c196e"
+      },
+      {
+        "path": "components/ui/drawer.tsx",
+        "sha": "6a0ef53dde8991d3adeadd791cd262808aaf9ac0"
+      },
+      {
+        "path": "components/ui/dropdown-menu.tsx",
+        "sha": "0fc4c0e0714c5f1a7032cc71e4846470a487a471"
+      },
+      {
+        "path": "components/ui/form.tsx",
+        "sha": "ce264aef25034feded1285c057c7d11d3d0f1178"
+      },
+      {
+        "path": "components/ui/hover-card.tsx",
+        "sha": "e54d91cf81f48462887825698166393764c4251f"
+      },
+      {
+        "path": "components/ui/input-otp.tsx",
+        "sha": "f66fcfa0ddbe3b9b7f4773b1d69576aa61f96db8"
+      },
+      {
+        "path": "components/ui/input.tsx",
+        "sha": "68551b9276b4164a8263aa58d385db30f81a4453"
+      },
+      {
+        "path": "components/ui/label.tsx",
+        "sha": "534182176bf87f9308355514adc884d2b69750a5"
+      },
+      {
+        "path": "components/ui/menubar.tsx",
+        "sha": "5586fa9b21f48d45092fd7e5856a87b5a1a91e22"
+      },
+      {
+        "path": "components/ui/navigation-menu.tsx",
+        "sha": "1419f56695be517ec78fe8ad26a6f7da3a7d53b2"
+      },
+      {
+        "path": "components/ui/pagination.tsx",
+        "sha": "ea40d196dc72673f36c4084bf56457385edc855e"
+      },
+      {
+        "path": "components/ui/popover.tsx",
+        "sha": "a0ec48beee4e92c55292fcb104680af68d00d365"
+      },
+      {
+        "path": "components/ui/progress.tsx",
+        "sha": "df83c10906fe114d062aa3216556db12c452e1ed"
+      },
+      {
+        "path": "components/ui/radio-group.tsx",
+        "sha": "e9bde1793628d1d76ab8e5700c2484547e8bbbf2"
+      },
+      {
+        "path": "components/ui/resizable.tsx",
+        "sha": "f4bc5586b67f45d3cc35f228e8bac2e4bc2cea16"
+      },
+      {
+        "path": "components/ui/scroll-area.tsx",
+        "sha": "0b4a48d87fabda1c6e9612172abb56a78e26c14f"
+      },
+      {
+        "path": "components/ui/select.tsx",
+        "sha": "cbe5a36b695dda828fa2f17e46fe35970aa6fa78"
+      },
+      {
+        "path": "components/ui/separator.tsx",
+        "sha": "12d81c4a853472948b6dd2e85eff99b5d12fe60b"
+      },
+      {
+        "path": "components/ui/sheet.tsx",
+        "sha": "a37f17ba04055c1c174bd439d58aa3b5b2857cc9"
+      },
+      {
+        "path": "components/ui/sidebar.tsx",
+        "sha": "eeb2d7aebcf77d22605587c4055cde9cd351b5ef"
+      },
+      {
+        "path": "components/ui/skeleton.tsx",
+        "sha": "01b8b6d4f716ff7c26065bc9e46aebd932729fc1"
+      },
+      {
+        "path": "components/ui/slider.tsx",
+        "sha": "2fd8fde1cdfec80db09f90cefcf617ff6ba88954"
+      },
+      {
+        "path": "components/ui/sonner.tsx",
+        "sha": "452f4d9f0dde88611113632c1d759d60155fe4d3"
+      },
+      {
+        "path": "components/ui/switch.tsx",
+        "sha": "bc69cf2dbfc512347350c5cea6cb8e4a3d7f667d"
+      },
+      {
+        "path": "components/ui/table.tsx",
+        "sha": "7f3502f8b2820be1d6f0aa4c1ffaa351799c1ed3"
+      },
+      {
+        "path": "components/ui/tabs.tsx",
+        "sha": "26eb109120e2ee43feddb68900f353a119976c41"
+      },
+      {
+        "path": "components/ui/textarea.tsx",
+        "sha": "f0c9320d26f35c37ff09125fb6d9a1ca6f4ecab1"
+      },
+      {
+        "path": "components/ui/toast.tsx",
+        "sha": "521b94b07981916e3ee36e8cc28a70b4d9abc728"
+      },
+      {
+        "path": "components/ui/toaster.tsx",
+        "sha": "171beb46d9c020c1be1ee9cb260b816d0bc2c1dd"
+      },
+      {
+        "path": "components/ui/toggle-group.tsx",
+        "sha": "1c876bbeecabe59b684719afe58e684f34cdecbf"
+      },
+      {
+        "path": "components/ui/toggle.tsx",
+        "sha": "c19bea37315b245ce0c3588deafb27adc8397f0f"
+      },
+      {
+        "path": "components/ui/tooltip.tsx",
+        "sha": "30fc44d90f39c96ca622c9174684dd6bc8534e16"
+      },
+      {
+        "path": "components/ui/use-mobile.tsx",
+        "sha": "2b0fe1dfef3b17850bbac040665f514a8ffd0f15"
+      },
+      {
+        "path": "components/ui/use-toast.ts",
+        "sha": "02e111d81dd774038ac483c11b5f5a8f8aceb024"
+      },
+      {
+        "path": "components/video-generator.tsx",
+        "sha": "022b2d63557620bc4ac84df88bf37e69ff1e4d0c"
+      },
+      {
+        "path": "hooks/use-mobile.tsx",
+        "sha": "2b0fe1dfef3b17850bbac040665f514a8ffd0f15"
+      },
+      {
+        "path": "hooks/use-toast.ts",
+        "sha": "02e111d81dd774038ac483c11b5f5a8f8aceb024"
+      },
+      {
+        "path": "hooks/use-websocket.ts",
+        "sha": "996d0586c98af96ebedddd079f97970c81a10d35"
+      },
+      {
+        "path": "lib/auth.ts",
+        "sha": "2089ff631967cf633c90761415d4c789db59e88c"
+      },
+      {
+        "path": "lib/utils.ts",
+        "sha": "bd0c391ddd1088e9067844c48835bf4abcd61783"
+      },
+      {
+        "path": "lib/video-processor.ts",
+        "sha": "93f9b935b103198c4240531e89ced2e7dd7d58d4"
+      },
+      {
+        "path": "lib/websocket-manager.ts",
+        "sha": "fd3c08aa8b4eabf1ba05865408545a6dcf18d723"
+      },
+      {
+        "path": "next.config.mjs",
+        "sha": "f5cbc38998096a82f53e59875c4474a037c4bf24"
+      },
+      {
+        "path": "package.json",
+        "sha": "58469fc15799de078d18b82be301b14ba36b3347"
+      },
+      {
+        "path": "pnpm-lock.yaml",
+        "sha": "b7c3f95ca20192d3e0540a5d223c1e34403180d1"
+      },
+      {
+        "path": "postcss.config.mjs",
+        "sha": "1a69fd2a450afc3bf47e08b22c149190df0ffdb4"
+      },
+      {
+        "path": "public/placeholder-logo.png",
+        "sha": "8a792ac2ddfbe047639f7907c82f14c73e3de3d9"
+      },
+      {
+        "path": "public/placeholder-logo.svg",
+        "sha": "b1695aafcd5925a0b3eb122b9e553b8a0f4a0d47"
+      },
+      {
+        "path": "public/placeholder-user.jpg",
+        "sha": "6fa7543d38ed8fdb38f03b5c0f40ad2d66827d4a"
+      },
+      {
+        "path": "public/placeholder.jpg",
+        "sha": "6bfe96336dbe567f5f1e9129f5bccdc78b114bba"
+      },
+      {
+        "path": "public/placeholder.svg",
+        "sha": "e763910b27fdd9ac872f56baede51bc839402347"
+      },
+      {
+        "path": "server.js",
+        "sha": "a0f2e837a40be6b4b094a45303cc59d14f186276"
+      },
+      {
+        "path": "styles/globals.css",
+        "sha": "df8e60666485158a969aefa263fd41e0aa63bd30"
+      },
+      {
+        "path": "tailwind.config.ts",
+        "sha": "017dc2dfe359481d3409f93bb56c95961d6d6a06"
+      },
+      {
+        "path": "tsconfig.json",
+        "sha": "4b2dc7ba6272c0b64b5638838d179ba93896ad80"
+      }
+    ],
+    "excluded": [],
+    "history_archive": "ai_video_automation_july2025.bundle",
+    "status": "source-preserved; superseded runtime is not installed"
+  },
+  {
+    "repository": "connorodea/crayo_ai_competitor_aividio",
+    "source_commit": "0a843acec3b2fbf3cea91b292abfefde0a32e56d",
+    "destination": "legacy/automation-prototypes/crayo_ai_competitor_aividio",
+    "files": [
+      {
+        "path": ".gitignore",
+        "sha": "f650315f30180800d0fed8ed1e7ceade266e9e71"
+      },
+      {
+        "path": "README.md",
+        "sha": "f016b165a6428245001703c8ea4b70e16bed28b6"
+      },
+      {
+        "path": "app/analytics/loading.tsx",
+        "sha": "f15322a81abe8c9cfa676b81e420f8424932ca52"
+      },
+      {
+        "path": "app/analytics/page.tsx",
+        "sha": "fe387893de936b250102e71c2fb4c04a2e2bfbcd"
+      },
+      {
+        "path": "app/api/analytics/route.ts",
+        "sha": "d01db044fc8f43c873a49caf0514aac45219d0a8"
+      },
+      {
+        "path": "app/api/batch-process/route.ts",
+        "sha": "3eeb15406c8101f996811f3d3b297c4800e94335"
+      },
+      {
+        "path": "app/api/generate-video/route.ts",
+        "sha": "c6b3af3c963a17a0b59ae5fa5aeab9def8d8a500"
+      },
+      {
+        "path": "app/api/reddit/fetch/route.ts",
+        "sha": "ab1304a68cfc6fd3b120547fb412719165245ac6"
+      },
+      {
+        "path": "app/api/templates/route.ts",
+        "sha": "7e10ac9514f8040b281747762c58f041b69f18c2"
+      },
+      {
+        "path": "app/api/voices/generate/route.ts",
+        "sha": "c02526c6dfb886217869fffd5da0692fca78e3bd"
+      },
+      {
+        "path": "app/batch/page.tsx",
+        "sha": "514acfa6748832968ef1499474da42ad0dce78b5"
+      },
+      {
+        "path": "app/create/enhanced/page.tsx",
+        "sha": "469ad29aa328f2eed5382a6f20580b3f79e96341"
+      },
+      {
+        "path": "app/create/page.tsx",
+        "sha": "85b86f69d58721b7a61ffc6ce43e059da386ab36"
+      },
+      {
+        "path": "app/dashboard/page.tsx",
+        "sha": "063f087ee05c7a60da1e8f558dd3c8212b7e71c4"
+      },
+      {
+        "path": "app/globals.css",
+        "sha": "02687bd0b88a98e408b58c33e4493be49e55c62b"
+      },
+      {
+        "path": "app/layout.tsx",
+        "sha": "d701d91ebf6b48ab619d7fe398f64c5fb993a867"
+      },
+      {
+        "path": "app/login/page.tsx",
+        "sha": "46def108d12919dc94243f52ec3bf287528c90f8"
+      },
+      {
+        "path": "app/page.tsx",
+        "sha": "9edab0ad92c41230f784c96113c996e761a20a88"
+      },
+      {
+        "path": "app/signup/page.tsx",
+        "sha": "75a974800f9433d934b667ee43136ac7776def32"
+      },
+      {
+        "path": "app/templates/page.tsx",
+        "sha": "edeb1843b235c1a1a54ae5f27b686d91993449be"
+      },
+      {
+        "path": "components.json",
+        "sha": "335484f9424bf72b98e3b892275740bc8f014754"
+      },
+      {
+        "path": "components/analytics-dashboard.tsx",
+        "sha": "d0ac7c4701d689d59956af6af37e1ce1b498d0fe"
+      },
+      {
+        "path": "components/batch-processor.tsx",
+        "sha": "04b9ea62a2133afffa72187d3a364399fc51adf7"
+      },
+      {
+        "path": "components/reddit-fetcher.tsx",
+        "sha": "b8791f97eacafe35090f05909e2796f00873c620"
+      },
+      {
+        "path": "components/template-marketplace.tsx",
+        "sha": "b83931227677ab5f3d154465c70a5f9192790bf9"
+      },
+      {
+        "path": "components/theme-provider.tsx",
+        "sha": "55c2f6eb60b22a313a4c27bd0b2d728063cb8ab9"
+      },
+      {
+        "path": "components/ui/accordion.tsx",
+        "sha": "4a8cca46b9c10394f5710a35892b36407ee70fc4"
+      },
+      {
+        "path": "components/ui/alert-dialog.tsx",
+        "sha": "0863e40d92fe36ed1dd34d3a555f4947eff03af4"
+      },
+      {
+        "path": "components/ui/alert.tsx",
+        "sha": "14213546e5ac051dd33c8359f261f9f76051d66f"
+      },
+      {
+        "path": "components/ui/aspect-ratio.tsx",
+        "sha": "3df3fd02a6a30b60b6e1474664065b0d3437bf48"
+      },
+      {
+        "path": "components/ui/avatar.tsx",
+        "sha": "71e428b4ca6154811e8f569d5fdd971ead095996"
+      },
+      {
+        "path": "components/ui/badge.tsx",
+        "sha": "02054139a9a72f2ce2c4defd14861b4129312950"
+      },
+      {
+        "path": "components/ui/breadcrumb.tsx",
+        "sha": "eb88f32122082ae2dac61dd033939459215347f4"
+      },
+      {
+        "path": "components/ui/button.tsx",
+        "sha": "a2df8dce675fed0712d021fa45245289ecd26c88"
+      },
+      {
+        "path": "components/ui/calendar.tsx",
+        "sha": "4d7c46afb52b047267c94d60b1a16ed5d3d2400b"
+      },
+      {
+        "path": "components/ui/card.tsx",
+        "sha": "d05bbc6c74cd8dbc699562cef917bb4267865aed"
+      },
+      {
+        "path": "components/ui/carousel.tsx",
+        "sha": "0e05a77ea155fde6af5d9a4848b1d3953df6ea5a"
+      },
+      {
+        "path": "components/ui/chart.tsx",
+        "sha": "97cc2807f6d74ca79a5dc61f76c7796d9de19930"
+      },
+      {
+        "path": "components/ui/checkbox.tsx",
+        "sha": "fa0e4b59fa859bf5bdf1f3f4d24f1e71926f481f"
+      },
+      {
+        "path": "components/ui/collapsible.tsx",
+        "sha": "ae9fad04a3716b5d6f6c957b75841737eb8ed7a8"
+      },
+      {
+        "path": "components/ui/command.tsx",
+        "sha": "8cb4ca7a583da481866f41692bb50ba7cfba709d"
+      },
+      {
+        "path": "components/ui/context-menu.tsx",
+        "sha": "e29ad05f96a328c7c6eca4641e550ff748805fa0"
+      },
+      {
+        "path": "components/ui/dialog.tsx",
+        "sha": "d9ccec91d22fab844bd04340c2b07e8677955350"
+      },
+      {
+        "path": "components/ui/drawer.tsx",
+        "sha": "8aa69230a087be1fb8efe2067d1cf793de87acd4"
+      },
+      {
+        "path": "components/ui/dropdown-menu.tsx",
+        "sha": "ec51e9cc9f824a0b067d4a66a37caa63bbdce5f5"
+      },
+      {
+        "path": "components/ui/form.tsx",
+        "sha": "524b986b3ceea3e50204597e5ad38d04f93ffb5d"
+      },
+      {
+        "path": "components/ui/hover-card.tsx",
+        "sha": "e7541864c7dee7bf024ad96e7b6d0234e0b49f8b"
+      },
+      {
+        "path": "components/ui/input-otp.tsx",
+        "sha": "614f70e383bf47886ddb3d71581ccd27c8b5739d"
+      },
+      {
+        "path": "components/ui/input.tsx",
+        "sha": "03295ca6ac617de95b78b09e5e3a6de897a204f0"
+      },
+      {
+        "path": "components/ui/label.tsx",
+        "sha": "fb5fbc3eee891a5c118bb00fd153273c16959c9e"
+      },
+      {
+        "path": "components/ui/menubar.tsx",
+        "sha": "8480f0aac115338b73311343a80062c77476bf2f"
+      },
+      {
+        "path": "components/ui/navigation-menu.tsx",
+        "sha": "1199945c49485cc3fb9f86c0372ac550fe01cce5"
+      },
+      {
+        "path": "components/ui/pagination.tsx",
+        "sha": "0d185410e7bbf2a1326d7af4b55f1b4b8e14d16a"
+      },
+      {
+        "path": "components/ui/popover.tsx",
+        "sha": "01e468b6783992d04775aa52376221b8fa4b0f95"
+      },
+      {
+        "path": "components/ui/progress.tsx",
+        "sha": "e7a416c375109c29e844f0ecee7e0645a03ec301"
+      },
+      {
+        "path": "components/ui/radio-group.tsx",
+        "sha": "5e6778cb48d88b52f09ef333e1dd5df7c30f72d2"
+      },
+      {
+        "path": "components/ui/resizable.tsx",
+        "sha": "12bbd0b8b04e6ec83bde5b9fa8a3e29a166581da"
+      },
+      {
+        "path": "components/ui/scroll-area.tsx",
+        "sha": "8e4fa13f668a62de3a4b8eaebf23eba1b0421e7d"
+      },
+      {
+        "path": "components/ui/select.tsx",
+        "sha": "dcbbc0ca0c781dfa6d2fe4ee6f1c9c2cad905a9b"
+      },
+      {
+        "path": "components/ui/separator.tsx",
+        "sha": "275381cab0adbc778ea634e7c46fbf80db821bf3"
+      },
+      {
+        "path": "components/ui/sheet.tsx",
+        "sha": "84649ad0ffd80bdd74dac8bcced074cf63e43233"
+      },
+      {
+        "path": "components/ui/sidebar.tsx",
+        "sha": "1ee5a457ea2b67b750e93d6be8311c7645a5cc6f"
+      },
+      {
+        "path": "components/ui/skeleton.tsx",
+        "sha": "32ea0ef7fb4d4f7cb0affa7a3b329533b5f2af23"
+      },
+      {
+        "path": "components/ui/slider.tsx",
+        "sha": "09391e86b31eb47649e419a28b6ccf20e80aa4ef"
+      },
+      {
+        "path": "components/ui/sonner.tsx",
+        "sha": "957524edbd237ae3dce705e8f916f4d6ee2dbdd0"
+      },
+      {
+        "path": "components/ui/switch.tsx",
+        "sha": "6a2b5241d8c0b3df98dec769e9999df4978975bf"
+      },
+      {
+        "path": "components/ui/table.tsx",
+        "sha": "51b74dd52570a0268d78870be270dd460cef41db"
+      },
+      {
+        "path": "components/ui/tabs.tsx",
+        "sha": "497ba5ea34247f6843e0c58ccd7da61b7c8edb46"
+      },
+      {
+        "path": "components/ui/textarea.tsx",
+        "sha": "7f21b5e78a4c1c23bf41b6be206f3f81dc84fe99"
+      },
+      {
+        "path": "components/ui/toast.tsx",
+        "sha": "521b94b07981916e3ee36e8cc28a70b4d9abc728"
+      },
+      {
+        "path": "components/ui/toaster.tsx",
+        "sha": "171beb46d9c020c1be1ee9cb260b816d0bc2c1dd"
+      },
+      {
+        "path": "components/ui/toggle-group.tsx",
+        "sha": "5eed401b6c9c19f7b6f88e90d3cbe38783ef198b"
+      },
+      {
+        "path": "components/ui/toggle.tsx",
+        "sha": "94ec8f589b345a8c33b165463dfda393c7255967"
+      },
+      {
+        "path": "components/ui/tooltip.tsx",
+        "sha": "4ee26b38a595862a5a082013d564d1ccf8452a7c"
+      },
+      {
+        "path": "components/ui/use-mobile.tsx",
+        "sha": "2b0fe1dfef3b17850bbac040665f514a8ffd0f15"
+      },
+      {
+        "path": "components/ui/use-toast.ts",
+        "sha": "02e111d81dd774038ac483c11b5f5a8f8aceb024"
+      },
+      {
+        "path": "components/video-generator.tsx",
+        "sha": "7b6becf6a205fd0ad71229951735538253066053"
+      },
+      {
+        "path": "components/voice-selector.tsx",
+        "sha": "3c1ada65b58cd61462c3f62604b9369aefe2a79d"
+      },
+      {
+        "path": "hooks/use-mobile.ts",
+        "sha": "2b0fe1dfef3b17850bbac040665f514a8ffd0f15"
+      },
+      {
+        "path": "hooks/use-toast.ts",
+        "sha": "02e111d81dd774038ac483c11b5f5a8f8aceb024"
+      },
+      {
+        "path": "lib/utils.ts",
+        "sha": "bd0c391ddd1088e9067844c48835bf4abcd61783"
+      },
+      {
+        "path": "next.config.mjs",
+        "sha": "2033beb7a044fd54d96cd1f14e9dd7cf656de078"
+      },
+      {
+        "path": "package.json",
+        "sha": "3c132a8d715bd4ff974e1e188ae934dbcf18488e"
+      },
+      {
+        "path": "pnpm-lock.yaml",
+        "sha": "b23a8bfca305cbe3a28c0d876a479dc95661f9d0"
+      },
+      {
+        "path": "postcss.config.mjs",
+        "sha": "a869506ee48c89838ee770863c5d99ba97eeb930"
+      },
+      {
+        "path": "public/placeholder-logo.png",
+        "sha": "8a792ac2ddfbe047639f7907c82f14c73e3de3d9"
+      },
+      {
+        "path": "public/placeholder-logo.svg",
+        "sha": "b1695aafcd5925a0b3eb122b9e553b8a0f4a0d47"
+      },
+      {
+        "path": "public/placeholder-user.jpg",
+        "sha": "6fa7543d38ed8fdb38f03b5c0f40ad2d66827d4a"
+      },
+      {
+        "path": "public/placeholder.jpg",
+        "sha": "6bfe96336dbe567f5f1e9129f5bccdc78b114bba"
+      },
+      {
+        "path": "public/placeholder.svg",
+        "sha": "e763910b27fdd9ac872f56baede51bc839402347"
+      },
+      {
+        "path": "styles/globals.css",
+        "sha": "02687bd0b88a98e408b58c33e4493be49e55c62b"
+      },
+      {
+        "path": "tsconfig.json",
+        "sha": "4b2dc7ba6272c0b64b5638838d179ba93896ad80"
+      }
+    ],
+    "excluded": [],
+    "history_archive": "crayo_ai_competitor_aividio.bundle",
+    "status": "source-preserved; superseded runtime is not installed"
+  },
+  {
+    "repository": "connorodea/faceless-ig",
+    "source_commit": "eb9f098f0d949e5ca1a7182110063e91d648ae6d",
+    "destination": "legacy/automation-prototypes/faceless-ig",
+    "files": [
+      {
+        "path": ".env.example",
+        "sha": "d9f95af7d2979f3b502653108336fbea17e27be9"
+      },
+      {
+        "path": ".gitignore",
+        "sha": "e80674949de2cc4e62d2947d7b8588ee73625fe5"
+      },
+      {
+        "path": "ARCHITECTURE.md",
+        "sha": "847eea61ad2b185c7ce9987d370c6189f1eabf89"
+      },
+      {
+        "path": "LICENSE",
+        "sha": "bc60763c4089bd6c37c12f893824f151b5d1b203"
+      },
+      {
+        "path": "README.md",
+        "sha": "f0fde0b370a73eb496af5d2ebe3d5617d2354e5a"
+      },
+      {
+        "path": "ROADMAP.md",
+        "sha": "a77ea666bb5fc83497373626b6c2290f5070ae7a"
+      },
+      {
+        "path": "config/accounts.example.yml",
+        "sha": "ec6460d8750c81db76c4923af3cb1c6687a846e8"
+      },
+      {
+        "path": "config/niches.example.yml",
+        "sha": "12f372bc6fad3e23572bde5135c9f50cf4e2ec21"
+      },
+      {
+        "path": "docker-compose.yml",
+        "sha": "6992f8a022123305aa8b2ff3be4daf7daa35a63b"
+      },
+      {
+        "path": "docs/lanes.md",
+        "sha": "7dc752774b215ecb1ee3c896de2736550cb45c43"
+      },
+      {
+        "path": "docs/proxies.md",
+        "sha": "8ed19d5a3af18739e412ff003c482388deaf4e88"
+      },
+      {
+        "path": "docs/runbook.md",
+        "sha": "c9751828462a8dd79b51b2fe2b730763fe068a54"
+      },
+      {
+        "path": "packages/bio_router/README.md",
+        "sha": "59ed7d75a1ba7fd609f8b27d6898e609dd45b206"
+      },
+      {
+        "path": "packages/discovery/README.md",
+        "sha": "c7d57a3d21a4f7a608fcc733b93d8b6c4539616f"
+      },
+      {
+        "path": "packages/discovery/pyproject.toml",
+        "sha": "08b2971d7e24b87905e9a4f22ae6f9f09bfd03b5"
+      },
+      {
+        "path": "packages/discovery/src/discovery/__init__.py",
+        "sha": "25d2a653abf62e885b9f92115ebcd7a897aba67e"
+      },
+      {
+        "path": "packages/discovery/src/discovery/__main__.py",
+        "sha": "f11664faec02a290525a1bd287a7624358fdbedb"
+      },
+      {
+        "path": "packages/discovery/src/discovery/cli.py",
+        "sha": "503d331cde17d18f23cf43766f9dae308f24078d"
+      },
+      {
+        "path": "packages/discovery/src/discovery/client.py",
+        "sha": "f7c1cf7ec3b5ca7487bbdd56ba190343e4a7c857"
+      },
+      {
+        "path": "packages/discovery/src/discovery/settings.py",
+        "sha": "c4c14dff30d28dc960985fcf74fcb22321254b5a"
+      },
+      {
+        "path": "packages/dm_engine/README.md",
+        "sha": "692dc12ff14777be6ab15c1987d4d76c5e338d9e"
+      },
+      {
+        "path": "packages/dm_engine/pyproject.toml",
+        "sha": "ca546f39a916e33276c1cc0313395c0f9d217847"
+      },
+      {
+        "path": "packages/dm_engine/src/dm_engine/__init__.py",
+        "sha": "f671a8c9a9696764cded924bf4c763089d45d546"
+      },
+      {
+        "path": "packages/dm_engine/src/dm_engine/__main__.py",
+        "sha": "7355e6448f061bd13692ba0f12427764a62283bc"
+      },
+      {
+        "path": "packages/dm_engine/src/dm_engine/cli.py",
+        "sha": "87c5082fb826098a393b2c71ffea42d320854abc"
+      },
+      {
+        "path": "packages/poster/README.md",
+        "sha": "1e0e262a43988743a347850a2e885322bf83f363"
+      },
+      {
+        "path": "packages/poster/pyproject.toml",
+        "sha": "6b3577014eb20dd68afaa7e25772d2dc05a5290a"
+      },
+      {
+        "path": "packages/poster/src/poster/__init__.py",
+        "sha": "7a6ab7f418d781a87a3c1f7f5b4855f03700e580"
+      },
+      {
+        "path": "packages/poster/src/poster/__main__.py",
+        "sha": "76a20f2ab1c07ee51f591ce889810401a39505a6"
+      },
+      {
+        "path": "packages/poster/src/poster/cli.py",
+        "sha": "f28c2e0ce52a7d22fd3d039f7c90ccf33924eb9d"
+      },
+      {
+        "path": "packages/poster/src/poster/proxy.py",
+        "sha": "a5e1893492e27d377a5cf2a9820e80f1432c3fb6"
+      },
+      {
+        "path": "packages/remix/README.md",
+        "sha": "45bf5b0d64d56e7414595b4d0bbb6b28d2fafcb3"
+      },
+      {
+        "path": "packages/remix/pyproject.toml",
+        "sha": "09c7accf93decbbf8f5516daa3efc0d27d345734"
+      },
+      {
+        "path": "packages/remix/src/remix/__init__.py",
+        "sha": "a9750a752f9f6c1bcd644a011351d16045f822d3"
+      },
+      {
+        "path": "packages/remix/src/remix/__main__.py",
+        "sha": "422ee28839e18a457ec7e7932e28f482737ddb12"
+      },
+      {
+        "path": "packages/remix/src/remix/cli.py",
+        "sha": "ef2a2a693e688a93c3f8cb3b71d5649ada14d6df"
+      },
+      {
+        "path": "packages/sd_client/README.md",
+        "sha": "52ab40d23a6f54f43182a19a8ef876cefd3e2449"
+      },
+      {
+        "path": "packages/sd_client/pyproject.toml",
+        "sha": "ea9f76448cb43da99910ed27a2098f98444cbbfb"
+      },
+      {
+        "path": "packages/sd_client/src/sd_client/__init__.py",
+        "sha": "0aea45af5ff3b5291043971ec4190f02c2f822fe"
+      },
+      {
+        "path": "packages/sd_client/src/sd_client/_token.py",
+        "sha": "d39139c76154560f85b570d787952bc543e9c157"
+      },
+      {
+        "path": "packages/sd_client/src/sd_client/api.py",
+        "sha": "2a62fc88a87c4ecccc3dfb6372e6d10360eaa4e6"
+      },
+      {
+        "path": "packages/sd_client/src/sd_client/browser.py",
+        "sha": "cdf5a99834ae035a01ad802927eccd2c05fad5b5"
+      },
+      {
+        "path": "packages/sd_client/src/sd_client/playwright_async.py",
+        "sha": "1a3164236071f6d135457843857b2c9652942d2c"
+      },
+      {
+        "path": "packages/sd_client/src/sd_client/proxy.py",
+        "sha": "1166eaa05774f067df7ce837d9931679a09f2e8c"
+      },
+      {
+        "path": "packages/sd_client/src/sd_client/scrapy_runner.py",
+        "sha": "c2fc04518de74d4b67d1f0d403799fe9e01b60e3"
+      },
+      {
+        "path": "packages/sd_client/src/sd_client/selenium_wire.py",
+        "sha": "088d499f3915cef7d71766d5063a90fb94e8ce1a"
+      },
+      {
+        "path": "packages/warm/README.md",
+        "sha": "8406cc623b74f0913b2c9088fa5db55aec67251f"
+      },
+      {
+        "path": "packages/warm/pyproject.toml",
+        "sha": "3b0060fd89e5e489caaf1d23d3c0e44890d37a80"
+      },
+      {
+        "path": "packages/warm/src/warm/__init__.py",
+        "sha": "c62d77985f8b885d418ba8a3b1b31a78362d0ca6"
+      },
+      {
+        "path": "packages/warm/src/warm/__main__.py",
+        "sha": "93f760363b973b8e8e6b23f7a5c65024521991fc"
+      },
+      {
+        "path": "packages/warm/src/warm/cli.py",
+        "sha": "f790fbcf33e870739caab93ac7f2d66fa03bcfec"
+      },
+      {
+        "path": "packages/warm/src/warm/driver.py",
+        "sha": "4dfbe89d9b276497eaad9356d102c24627ec1a91"
+      },
+      {
+        "path": "packages/warm/src/warm/routines.py",
+        "sha": "6986f8658332797906f4b9b7e659888b126dd21c"
+      }
+    ],
+    "excluded": [],
+    "history_archive": "faceless-ig.bundle",
+    "status": "source-preserved; superseded runtime is not installed"
+  },
+  {
+    "repository": "connorodea/InstagramFacelessAutomation",
+    "source_commit": "90960bfa03dd05ce8d1c5ead6d37af8f32a6f3aa",
+    "destination": "legacy/automation-prototypes/InstagramFacelessAutomation",
+    "files": [
+      {
+        "path": ".gitignore",
+        "sha": "1df076d55a81aeb170dbd8c08a2ac2e00ce86a02"
+      },
+      {
+        "path": "config/pages.example.yaml",
+        "sha": "a4fa96db609ee17218f141051ea962ffab313fec"
+      },
+      {
+        "path": "docs/ai_instagram_posting_pipeline.md",
+        "sha": "75cd133e3de043b34846f1e150cc59e1c974b4dd"
+      },
+      {
+        "path": "docs/instagram_automation_pipeline.md",
+        "sha": "e76adc45803cee6320a637aa5cd084974d33cf8f"
+      },
+      {
+        "path": "push_to_gh.sh",
+        "sha": "bd895baea344f555b251912c471c9536067f253e"
+      },
+      {
+        "path": "requirements.txt",
+        "sha": "fc5c8f3a5e51e2e8370f15f4f5caeddd630de9cd"
+      },
+      {
+        "path": "scripts/post_once.py",
+        "sha": "4e820959e63e43ac95f9a7dca6f93cf717d41b90"
+      },
+      {
+        "path": "src/flows/daily_posts.py",
+        "sha": "be33a3a2b5223f538f5b846614a5aec6d13f772d"
+      },
+      {
+        "path": "src/pipeline/__init__.py",
+        "sha": "95533d0cc5818733301408ea76197d39e0a9cdfe"
+      },
+      {
+        "path": "src/pipeline/config.py",
+        "sha": "c3d17e153e9215a19facf4f7d133a9b24439eff5"
+      },
+      {
+        "path": "src/pipeline/content.py",
+        "sha": "81cf65df61a8457c4c01775d6ce9bbf6f51d627c"
+      },
+      {
+        "path": "src/pipeline/generation/__init__.py",
+        "sha": "59d6222b38c9f90abba11e21a4af967d52fa184a"
+      },
+      {
+        "path": "src/pipeline/generation/media.py",
+        "sha": "782dc78ac49043e8da5215166ee950e56aba1168"
+      },
+      {
+        "path": "src/pipeline/generation/script.py",
+        "sha": "4adf34e171d9cdad69dffbcffd48d4fa298afd2f"
+      },
+      {
+        "path": "src/pipeline/instagram.py",
+        "sha": "f0892ca326570d7891034c6ef626bfff9baee25d"
+      },
+      {
+        "path": "src/pipeline/metrics.py",
+        "sha": "747c068e9da66e226b1fd1b954775c8c8bd7dcef"
+      },
+      {
+        "path": "src/pipeline/models.py",
+        "sha": "61c1d0e844314a730734d63afcbeade5472b7e59"
+      },
+      {
+        "path": "src/pipeline/persistence.py",
+        "sha": "94e0903d862e43b4bd26e6aa726ca2b5566ab973"
+      },
+      {
+        "path": "src/pipeline/post_builder.py",
+        "sha": "d840638306a02e90b2d56fe1acaa3ae103515d8c"
+      },
+      {
+        "path": "src/pipeline/settings.py",
+        "sha": "104858cb36008afa9d36dc2f1fddacf316f53c06"
+      },
+      {
+        "path": "src/pipeline/storage/__init__.py",
+        "sha": "a3da71daed60461351d491af40a28ec05bd5a5fe"
+      },
+      {
+        "path": "src/pipeline/storage/s3.py",
+        "sha": "d95cd3a575d353e30d727d525b0afa978718dbab"
+      },
+      {
+        "path": "src/pipeline/validate.py",
+        "sha": "6e1837e0588975534c7184d0edef657083cbd988"
+      },
+      {
+        "path": "testfile.tmp",
+        "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+      }
+    ],
+    "excluded": [],
+    "history_archive": "InstagramFacelessAutomation.bundle",
+    "status": "source-preserved; superseded runtime is not installed"
+  },
+  {
+    "repository": "connorodea/youtube-ai-cli",
+    "source_commit": "67cb961864331a1e242b7f263475abb965bcdb6f",
+    "destination": "legacy/automation-prototypes/youtube-ai-cli",
+    "files": [
+      {
+        "path": "README.md",
+        "sha": "296e852016ce2e9836184e168457f6d7d50015ae"
+      },
+      {
+        "path": "assets/README.md",
+        "sha": "1810872e03dbc84cc79b1aa2f263bd7ad264fd8a"
+      },
+      {
+        "path": "assets/background_music/README.md",
+        "sha": "7298c1f944034dafeb41d66e84a363964c0731d2"
+      },
+      {
+        "path": "assets/fonts/README.md",
+        "sha": "b55845db1914503b094425b053dd6d9f2d4295dd"
+      },
+      {
+        "path": "assets/overlays/README.md",
+        "sha": "188ccc4a8bb3853c16068d1f3c24fc4523559eac"
+      },
+      {
+        "path": "assets/sound_effects/README.md",
+        "sha": "da4ee8400d75bf0d3d40cdef4a753042acf42e3d"
+      },
+      {
+        "path": "assets/transitions/README.md",
+        "sha": "710345b2aa88882c81c209221e9bd56f2ee5c5eb"
+      },
+      {
+        "path": "complete_video_project/VIDEO_ASSEMBLY_INSTRUCTIONS.md",
+        "sha": "cb586446e9b38e4d9bd6a0ea88b0f91545ac22b7"
+      },
+      {
+        "path": "complete_video_project/script.txt",
+        "sha": "85a3453b2f357b50592ddd5738cf4d9d461ab80c"
+      },
+      {
+        "path": "complete_video_project/subtitles.srt",
+        "sha": "3264f0e05cb75f43012c738a5bd78ac058f83d4d"
+      },
+      {
+        "path": "config/alerting_rules.txt",
+        "sha": "49c806f15631abf401d219b13511ae3014fff5eb"
+      },
+      {
+        "path": "config/complete_workflow_template.txt",
+        "sha": "e098ba73a524dab0e592a56f1899566b1fda5ab3"
+      },
+      {
+        "path": "config/config_templates.txt",
+        "sha": "58c27825a174367561836cad8e7053a656ae4b50"
+      },
+      {
+        "path": "config/docker_compose.txt",
+        "sha": "d774d0aa2a2b538ab9775af6860824ddc52dde33"
+      },
+      {
+        "path": "config/dockerfile(3).txt",
+        "sha": "ca1312040a12c89bf9e60a1a87196eeeaae4665a"
+      },
+      {
+        "path": "config/entertainment_template.txt",
+        "sha": "c4cd4c9415b393d8f8f33b174a5c6b8b9499f6db"
+      },
+      {
+        "path": "config/github_actions.txt",
+        "sha": "f8d19293f492288c8aa6a33a3e79f1be1b965fb0"
+      },
+      {
+        "path": "config/kubernetes_deployment.txt",
+        "sha": "9281080e1206c8618259d5c6c1631931cab222f4"
+      },
+      {
+        "path": "config/makefile.txt",
+        "sha": "7ce1d680842f219cfd047ea09ff64663c8837121"
+      },
+      {
+        "path": "config/monitoring_setup.txt",
+        "sha": "47aae7c6f32589b78996521cc280124a12b5d816"
+      },
+      {
+        "path": "config/requirements.txt",
+        "sha": "b8a167ed5fe37d13ff1486ca941796e5bc03c04c"
+      },
+      {
+        "path": "config/simple_workflow_template.txt",
+        "sha": "33fdfd044f6637b5f9deca53ef3f66f55e86c090"
+      },
+      {
+        "path": "core_init.py",
+        "sha": "41ef23db2bc2bd893620611f6da4958fa00178b3"
+      },
+      {
+        "path": "docs/contributing_guide.md",
+        "sha": "f1f0db2ad024ad31bb4f40e48c1efdff96028926"
+      },
+      {
+        "path": "docs/deployment_guide(6).md",
+        "sha": "96d7d63bb88928fbd77f31eceb26f00986fabf00"
+      },
+      {
+        "path": "docs/examples/example_usage.py",
+        "sha": "fe6f37f2bbb72dd8ef891260648ffa299e32a180"
+      },
+      {
+        "path": "docs/readme(1).md",
+        "sha": "261f10ad76948765e1773a234349703ed6e3243e"
+      },
+      {
+        "path": "env_example.sh",
+        "sha": "e6ef7386670777f88078c313cadc2164b73681b5"
+      },
+      {
+        "path": "ffmpeg.tar.xz",
+        "sha": "8537307691275bdf5dd2c646e3775649643ccecf"
+      },
+      {
+        "path": "output/script_Python Basics.txt",
+        "sha": "5b444366f3342b16667fc8fe16175d6f581abf12"
+      },
+      {
+        "path": "package_init.py",
+        "sha": "4347b8d56397e6479ee09d8d1e1f90840b18195c"
+      },
+      {
+        "path": "requirements.txt",
+        "sha": "b8a167ed5fe37d13ff1486ca941796e5bc03c04c"
+      },
+      {
+        "path": "setup.py",
+        "sha": "f3a8848e8e61aca7609f63ba9492032b06406526"
+      },
+      {
+        "path": "src/youtube_ai/__init__.py",
+        "sha": "7807b5d57c266624ebef4931c0330edf7c99fe52"
+      },
+      {
+        "path": "src/youtube_ai/ai/__init__.py",
+        "sha": "5e5a27c6138437e125243b2ee678b424c126f170"
+      },
+      {
+        "path": "src/youtube_ai/ai/ai_manager.py",
+        "sha": "fafae6ff417fc2c6865f8a7855adaec8af6983a2"
+      },
+      {
+        "path": "src/youtube_ai/ai/image_generator.py",
+        "sha": "86f838a606fbb56f9abe8189a43116f2d44d0c46"
+      },
+      {
+        "path": "src/youtube_ai/ai/tts_client.py",
+        "sha": "4d366f110a886add926763d657150341193e217a"
+      },
+      {
+        "path": "src/youtube_ai/cli/__init__.py",
+        "sha": "b973431b18e010a2f914f4a0792fd49dfa69e37c"
+      },
+      {
+        "path": "src/youtube_ai/cli/main.py",
+        "sha": "f16bb83e420e10943d7f1d40140fb4ce8076d481"
+      },
+      {
+        "path": "src/youtube_ai/content/__init__.py",
+        "sha": "95cec7537f0aa9cb953af443c07aabaec108978f"
+      },
+      {
+        "path": "src/youtube_ai/content/script_generator.py",
+        "sha": "6c8ad3d6d284207d49d2dca69985da5778ab6418"
+      },
+      {
+        "path": "src/youtube_ai/content/seo_optimizer.py",
+        "sha": "4bdb12c31328886d8f54922d8b1a2daae9087541"
+      },
+      {
+        "path": "src/youtube_ai/core/__init__.py",
+        "sha": "f63af5d42246ae1495a11b90237842b1bd3c0925"
+      },
+      {
+        "path": "src/youtube_ai/core/config.py",
+        "sha": "02fd68b94e7f02f771c2f8fffdd756449d14e1aa"
+      },
+      {
+        "path": "src/youtube_ai/core/exceptions.py",
+        "sha": "13ced85c9a6aee8756397385bbf0efabfa388fc3"
+      },
+      {
+        "path": "src/youtube_ai/core/logger.py",
+        "sha": "438f111e964ae774929e56d129fb53063796e57b"
+      },
+      {
+        "path": "src/youtube_ai/media/__init__.py",
+        "sha": "0f4686fc5df1c60d6c67b2e25b9546d637d5df09"
+      },
+      {
+        "path": "src/youtube_ai/media/advanced_video_generator.py",
+        "sha": "dea8f3289a87c8434d2ffef6854446f796fd499d"
+      },
+      {
+        "path": "src/youtube_ai/media/custom_assets.py",
+        "sha": "a87607b2bccd6d66019ac721b7b3d5705601e339"
+      },
+      {
+        "path": "src/youtube_ai/media/simple_video_generator.py",
+        "sha": "666db713b43c94907187db9207e4aea817e6939a"
+      },
+      {
+        "path": "src/youtube_ai/media/thumbnail_generator.py",
+        "sha": "915e26a1d637e07e4b99033cbd6ea856e47fc33f"
+      },
+      {
+        "path": "src/youtube_ai/media/video_generator.py",
+        "sha": "ec8311589e1e1824275b512f9fc22bcd377ea6a8"
+      },
+      {
+        "path": "src/youtube_ai/media/working_video_generator.py",
+        "sha": "aec6b235f261ce149e0b91151a99dbad6f096c9a"
+      },
+      {
+        "path": "src/youtube_ai/utils/__init__.py",
+        "sha": "4fad7068e3f748494feae55d0f072ff04ab78d1f"
+      },
+      {
+        "path": "src/youtube_ai/utils/analytics_tracker.py",
+        "sha": "5f4f93011c66989f4e9296946a1746c9cee41430"
+      },
+      {
+        "path": "src/youtube_ai/utils/batch_processor.py",
+        "sha": "ab37f97f8ccbd5fd56aadd836509c9a12eb7cff4"
+      },
+      {
+        "path": "src/youtube_ai/utils/file_manager.py",
+        "sha": "ae00ce1ae53337fc85cc4c8b3829d01954ce8d72"
+      },
+      {
+        "path": "src/youtube_ai/utils/health_endpoints.py",
+        "sha": "dff3b6d4dfb1a26c81f2862b0c4f45eeeb66d1a2"
+      },
+      {
+        "path": "src/youtube_ai/utils/system_commands.py",
+        "sha": "51f053a98eb488ef22daad6c9f5c93b84cfc2650"
+      },
+      {
+        "path": "src/youtube_ai/utils/workflow_manager.py",
+        "sha": "87ca7ef388e8c35ba90e92805877b4cceb4c2ddf"
+      },
+      {
+        "path": "src/youtube_ai/utils/youtube_uploader.py",
+        "sha": "c1a1d93fe7ce95f0be1c852bf86584e061ea7851"
+      },
+      {
+        "path": "test_script.txt",
+        "sha": "85a3453b2f357b50592ddd5738cf4d9d461ab80c"
+      },
+      {
+        "path": "tests/conftest.py",
+        "sha": "12790eb60a24601b504692cfd8488fd892c968fe"
+      },
+      {
+        "path": "tests/test_script_generator.py",
+        "sha": "d8742350051ef6d7ef3fa22ab6a14a96aff64be2"
+      }
+    ],
+    "excluded": [
+      {
+        "path": "assets/background_music/ambient_meditations_dark.mp3",
+        "sha": "d59916f3d7b63e33e2b661cd91c3333a76d0acbc",
+        "reason": "large media retained in verified source-history archive"
+      },
+      {
+        "path": "complete_video_project/backgrounds/background_01.png",
+        "sha": "3ab118807f8533a8f65319d7f04f4162a457e050",
+        "reason": "large media retained in verified source-history archive"
+      },
+      {
+        "path": "complete_video_project/backgrounds/background_02.png",
+        "sha": "d8eddd1ca08028f82d44ca291be51623bed1ebc2",
+        "reason": "large media retained in verified source-history archive"
+      },
+      {
+        "path": "complete_video_project/backgrounds/background_03.png",
+        "sha": "db7baf1a03fa5964b46ee47c0b5a5e2d81b0e85c",
+        "reason": "large media retained in verified source-history archive"
+      },
+      {
+        "path": "complete_video_project/backgrounds/background_04.png",
+        "sha": "0154b16f69a4187a1c95a8e252ad5cc37d01cfaf",
+        "reason": "large media retained in verified source-history archive"
+      },
+      {
+        "path": "complete_video_project/backgrounds/background_05.png",
+        "sha": "c57b8a1f9ee72857a28fc050ef9cf6f12e9c9a5d",
+        "reason": "large media retained in verified source-history archive"
+      },
+      {
+        "path": "assets/overlays/vhs_8mm.mp4",
+        "sha": "d22a1011029de4e7d8e7e028571911ae37a3a197",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "assets/overlays/vintage_grain.mp4",
+        "sha": "08a58dca3bc39179e3bae62ac2f8e4ca0c266b0e",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "assets/sound_effects/light_switch_tap.wav",
+        "sha": "0a8da1c8408388bc25e603dde8e9cccc268e97b6",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "assets/transitions/film_burn_quick.mp4",
+        "sha": "708b992d0fe178a7440f3b4bbd943d7cf3f58eab",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "complete_video_project/narration.mp3",
+        "sha": "6be639f31a082452603c0d5595d975892713bb53",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      },
+      {
+        "path": "src/youtube_ai_cli.egg-info/PKG-INFO",
+        "sha": "5177a60f9dc251c66cd0bdbdf73e3d830ea69f20",
+        "reason": "generated packaging or Mac metadata retained in archive only"
+      },
+      {
+        "path": "src/youtube_ai_cli.egg-info/SOURCES.txt",
+        "sha": "318027be3929b4484b3fe976a50f4350cbbd23d7",
+        "reason": "generated packaging or Mac metadata retained in archive only"
+      },
+      {
+        "path": "src/youtube_ai_cli.egg-info/dependency_links.txt",
+        "sha": "8b137891791fe96927ad78e64b0aad7bded08bdc",
+        "reason": "generated packaging or Mac metadata retained in archive only"
+      },
+      {
+        "path": "src/youtube_ai_cli.egg-info/entry_points.txt",
+        "sha": "cf2746f0843b3fc86a639d794b2dcab21dd02f70",
+        "reason": "generated packaging or Mac metadata retained in archive only"
+      },
+      {
+        "path": "src/youtube_ai_cli.egg-info/requires.txt",
+        "sha": "f9a669b2eb57e0769327ec9b7d7c5e7d5fe50bb0",
+        "reason": "generated packaging or Mac metadata retained in archive only"
+      },
+      {
+        "path": "src/youtube_ai_cli.egg-info/top_level.txt",
+        "sha": "31b6db94b9ae15a64ee74be80c0fd6e08e52f702",
+        "reason": "generated packaging or Mac metadata retained in archive only"
+      },
+      {
+        "path": "test_professional_audio.mp3",
+        "sha": "cd1004856dc5069d29b45fdebae09807ec29a492",
+        "reason": "historical reference media or fonts retained in archive pending license review"
+      }
+    ],
+    "history_archive": "youtube-ai-cli.bundle",
+    "status": "source-preserved; superseded runtime is not installed"
+  },
+  {
+    "repository": "connorodea/youtube-transcript-analyzer",
+    "source_commit": "7ad73bebf81e7bb1274e9e902b77e7d613c735ac",
+    "destination": "legacy/automation-prototypes/youtube-transcript-analyzer",
+    "files": [
+      {
+        "path": ".gitignore",
+        "sha": "1dae62cde7a2107b662d84a5a098478a318a974f"
+      },
+      {
+        "path": "bin/yta.js",
+        "sha": "2c72e3828570ab77df574e52d4bef46f97a4cf74"
+      },
+      {
+        "path": "lib/fetch_transcript.py",
+        "sha": "2fc246481ab5431961f864441145f85439df1d72"
+      },
+      {
+        "path": "package-lock.json",
+        "sha": "924dc1a562b3ff470ee787f4ebe932173b6c61d9"
+      },
+      {
+        "path": "package.json",
+        "sha": "7923d066071479bdd30a59dc94441e7a31503adb"
+      }
+    ],
+    "excluded": [],
+    "history_archive": "youtube-transcript-analyzer.bundle",
+    "status": "source-preserved; superseded runtime is not installed"
+  },
+  {
+    "repository": "connorodea/Youtube_Automation_TikTok_To_Youtube_Enhanced",
+    "source_commit": "67495222f5b4e5ac6ab6d377ec33e7c95e0dc2b6",
+    "destination": "legacy/automation-prototypes/Youtube_Automation_TikTok_To_Youtube_Enhanced",
+    "files": [
+      {
+        "path": "README.md",
+        "sha": "fbb78bb13dfab20336ef7e186b89f9a77daab151"
+      },
+      {
+        "path": "WEB_UI_README.md",
+        "sha": "b9e7f5f9439944e14494296eae518804dd8953aa"
+      },
+      {
+        "path": "backend/main.py",
+        "sha": "857dd9f3a3122289d226d14e769e32228d1d769b"
+      },
+      {
+        "path": "backend/requirements.txt",
+        "sha": "8dd02ff3edb3dfa008f57df31a14678096abd6f3"
+      },
+      {
+        "path": "backend/simple_main.py",
+        "sha": "fe930f2ebf6b2919f67587b10a4dac2e98d7b04e"
+      },
+      {
+        "path": "compilation_vids/.gitkeep",
+        "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+      },
+      {
+        "path": "compliation_vids_images/.gitkeep",
+        "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+      },
+      {
+        "path": "details/uploaded_videos.txt",
+        "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+      },
+      {
+        "path": "final_thumbnails/.gitkeep",
+        "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+      },
+      {
+        "path": "frontend/index.html",
+        "sha": "9015675d686900b61b35e9617eddafa7cae14268"
+      },
+      {
+        "path": "frontend/package.json",
+        "sha": "8d9d136adad001cecc794bc359af9cb600549907"
+      },
+      {
+        "path": "frontend/public/index.html",
+        "sha": "4ffc707858815b6375fe5fae9a1c1e588c09fadf"
+      },
+      {
+        "path": "frontend/src/App.css",
+        "sha": "f2174384502a9a8ba53fa7d135d4f3e65080337d"
+      },
+      {
+        "path": "frontend/src/App.tsx",
+        "sha": "54de7dc24ecb2b3ac177a5776f6643933a385115"
+      },
+      {
+        "path": "frontend/src/components/CreateJobForm.tsx",
+        "sha": "49795c5fdbc9e1855d9287cfe4a3f893c2e35f76"
+      },
+      {
+        "path": "frontend/src/components/Dashboard.tsx",
+        "sha": "345047052003014fc1a329a519138988f4d8a3ff"
+      },
+      {
+        "path": "frontend/src/components/JobCard.tsx",
+        "sha": "ac9b4eeeb2799c75f0a32831c54060ceebdbd765"
+      },
+      {
+        "path": "frontend/src/components/VideoGallery.tsx",
+        "sha": "ede847b33ae87d67e0801408405797c883f10d33"
+      },
+      {
+        "path": "frontend/src/hooks/useWebSocket.ts",
+        "sha": "7626fea18b54748e15a288e01fea79cae9ada4dc"
+      },
+      {
+        "path": "frontend/src/index.css",
+        "sha": "4bf1c5d353ba1ef4302142c309d2b8dd74da19a2"
+      },
+      {
+        "path": "frontend/src/index.tsx",
+        "sha": "23b3422daa584a20408d443e94cc9a3a5355ea04"
+      },
+      {
+        "path": "frontend/src/main.tsx",
+        "sha": "cbe1cdf3cba04a00ec5a2cb756ca0320e52e3dc7"
+      },
+      {
+        "path": "frontend/src/services/api.ts",
+        "sha": "374f856afc9b8b28c6f07ab3e37bb3451a32410b"
+      },
+      {
+        "path": "frontend/tailwind.config.js",
+        "sha": "9f82c4b58ebee82f710f9d103cd8ee58be35c303"
+      },
+      {
+        "path": "frontend/vite.config.ts",
+        "sha": "1b5b45eeae60b29683627f7146d21dcb446e3f9a"
+      },
+      {
+        "path": "get_videos_from_tiktok.py",
+        "sha": "9ca6a01a4cb30dd01e0adffda42995e7f570f3d0"
+      },
+      {
+        "path": "join_videos_together.py",
+        "sha": "e55fc61f331e051227367fffa209ad1ef18be3ee"
+      },
+      {
+        "path": "make_thumbnails.py",
+        "sha": "178ce963600381fd9c79e644f30754983e09cd1d"
+      },
+      {
+        "path": "react_frontend.html",
+        "sha": "82d7cade4099f092b1f77b5a3be5d99cb307a27a"
+      },
+      {
+        "path": "requirements.txt",
+        "sha": "afa133c15d0046ae031b8c81804944d2937de709"
+      },
+      {
+        "path": "run_all_programs_build_compilation.py",
+        "sha": "8b33aa4d77829066f5f1a98b3ee71137572d8b75"
+      },
+      {
+        "path": "songs_directory/songs.txt",
+        "sha": "0021c33d6b139090d7ef0c2582c14fa60360b4e1"
+      },
+      {
+        "path": "songs_directory/songs_used.txt",
+        "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+      },
+      {
+        "path": "start_backend.py",
+        "sha": "0ca687c2e5f1421dc2a49da0a2127fc332d6235c"
+      },
+      {
+        "path": "start_frontend.sh",
+        "sha": "54e9fac3ca1ac3b659caca045f4dd0ac34aac798"
+      },
+      {
+        "path": "tiktok_logo/tiktok-logo-white.png",
+        "sha": "1cdd0cec231c5918b14368c58faf519ba7646c34"
+      },
+      {
+        "path": "tiktok_logo/tiktok-logo.png",
+        "sha": "d276b2c9ffdfb6c216dc972d8acefed38d7d788c"
+      },
+      {
+        "path": "videos/.gitkeep",
+        "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+      },
+      {
+        "path": "youtube_video_and_thumbnail_uploader.py",
+        "sha": "63b1b747b09839e1f0849b9dcfa99e1803b2a47e"
+      }
+    ],
+    "excluded": [],
+    "history_archive": "Youtube_Automation_TikTok_To_Youtube_Enhanced.bundle",
+    "status": "source-preserved; superseded runtime is not installed"
+  }
+]

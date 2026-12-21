@@ -1,0 +1,8 @@
+{
+  "repository": "connorodea/youtube-transcript-analyzer",
+  "source_commit": "7ad73bebf81e7bb1274e9e902b77e7d613c735ac",
+  "destination": "legacy/automation-prototypes/youtube-transcript-analyzer",
+  "excluded": [],
+  "history_archive": "youtube-transcript-analyzer.bundle",
+  "status": "source-preserved; superseded runtime is not installed"
+}

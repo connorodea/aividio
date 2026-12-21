@@ -1,7 +1,7 @@
 [project]
-name = "video-studio"
-version = "0.6.0"
-description = "Self-hosted short-form video generation platform"
+name = "aividio"
+version = "0.7.0"
+description = "AI video editing and automation platform"
 requires-python = ">=3.13,<3.14"
 license-files = ["THIRD_PARTY_NOTICES.md"]
 dependencies = [
@@ -30,6 +30,9 @@ dependencies = [
 ]
 
 [project.scripts]
+aividio = "aividio.cli:main"
+aividio-mcp = "video_studio.mcp_server:main"
+aividio-creator = "video_studio.creator.cli:main"
 video-studio = "video_studio.cli:main"
 video-studio-mcp = "video_studio.mcp_server:main"
 video-studio-creator = "video_studio.creator.cli:main"
@@ -78,13 +81,13 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/video_studio", "src/clipsmachine"]
+packages = ["src/aividio", "src/video_studio", "src/clipsmachine"]
 
 [tool.hatch.build.targets.sdist]
 only-include = [
-    "src/video_studio", "src/clipsmachine", "migrations", "alembic.ini", "docs", "scripts", "services", "web", "tests",
+    "src/aividio", "src/video_studio", "src/clipsmachine", "migrations", "alembic.ini", "docs", "scripts", "services", "web", "tests",
     "pyproject.toml", "uv.lock", "README.md", "THIRD_PARTY_NOTICES.md", "CONTRIBUTING.md",
-    "Dockerfile", "compose.yaml", "compose.effects.yaml", ".dockerignore",
+    "deploy", "macapp", "CHANGELOG.md", "Dockerfile", "compose.yaml", "compose.effects.yaml", ".dockerignore", "Brewfile", ".python-version",
 ]
 exclude = [
     "**/.env*", "**/__pycache__", "**/__pycache__/**", "**/*.pyc", "**/*.zip", "**/*.tar", "**/*.tar.gz",
@@ -96,6 +99,9 @@ exclude = [
 
 [tool.hatch.build.targets.sdist.force-include]
 ".env.example" = ".env.example"
+
+[tool.uv]
+required-version = ">=0.11.7"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

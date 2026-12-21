@@ -240,3 +240,34 @@ def test_client_account_spend_http_roundtrip():
         ("GET", "http://api.test/v1/account/spend?month=2026-12"),
         ("GET", "http://api.test/v1/account/spend"),
     ]
+
+
+def test_doctor_local_never_reads_account_or_calls_server(monkeypatch, capsys):
+    from video_studio import media_precheck
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("local setup must not require an account or server")
+
+    monkeypatch.setattr(cli, "_client", forbidden)
+    monkeypatch.setattr(logic, "run_doctor", forbidden)
+    report = media_precheck.media_dependency_report(which=lambda _: None)
+    monkeypatch.setattr(media_precheck, "media_dependency_report", lambda: report)
+    assert cli.aividio_main(["--json", "doctor", "--local"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["checks"] == []
+    assert result["media"]["ok"] is False
+    assert result["ok"] is False
+
+
+def test_doctor_local_passes_with_core_media_tools(monkeypatch, capsys):
+    from video_studio import media_precheck
+
+    report = media_precheck.MediaDependencyReport(
+        tools={
+            name: media_precheck.ToolStatus(name, name, True, True, f"/bin/{name}", "test")
+            for name in ("ffmpeg", "ffprobe")
+        }
+    )
+    monkeypatch.setattr(media_precheck, "media_dependency_report", lambda: report)
+    assert cli.aividio_main(["--json", "doctor", "--local"]) == 0
+    assert json.loads(capsys.readouterr().out)["ok"] is True

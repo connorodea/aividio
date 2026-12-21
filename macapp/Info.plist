@@ -5,9 +5,9 @@
     <key>CFBundleIdentifier</key>
     <string>com.connorodea.videostudio</string>
     <key>CFBundleName</key>
-    <string>Video Studio</string>
+    <string>Aividio</string>
     <key>CFBundleDisplayName</key>
-    <string>Video Studio</string>
+    <string>Aividio</string>
     <key>CFBundleExecutable</key>
     <string>VideoStudio</string>
     <key>CFBundleShortVersionString</key>

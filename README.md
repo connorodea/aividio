@@ -1,6 +1,6 @@
-# AIVIDIO (video-studio)
+# Aividio
 
-AIVIDIO, the `video-studio` package, is a self-hosted short-form video generator for [aividio.com](https://aividio.com):
+Aividio is the AI video editing and automation application in [connorodea/aividio](https://github.com/connorodea/aividio):
 topic → script → visuals → narration → synced captions → 1080×1920 MP4, through a tenant-scoped API. It also
 captions uploaded talking-head videos, edits finished videos, and drives the same pipeline from a terminal app, an
 MCP server, a web dashboard, and an optional conversational agent.
@@ -10,9 +10,28 @@ to that origin and the Stripe return URLs (`VS_BILLING_SUCCESS_URL`, `VS_BILLING
 
 Architecture map: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
-This is a monorepo: related video and faceless-content projects live under `apps/` and `legacy/` with their history. See [docs/MONOREPO.md](docs/MONOREPO.md).
+FilmFusion, Video Studio, Aividio, and related video automation work share this repository. There is one installed
+application and one dependency environment. `video_studio`, `clipsmachine`, and the old `video-studio` console command
+remain compatible implementation names for the same application. Related source and historical prototypes live under
+`apps/` and `legacy/`; setup does not install a second application from those folders.
+See [docs/MONOREPO.md](docs/MONOREPO.md) and [docs/AIVIDIO_SETUP.md](docs/AIVIDIO_SETUP.md).
 
 ## Run it
+
+### Managed setup
+
+On macOS, install Homebrew, clone this repository, then run:
+
+```bash
+scripts/setup-dev.sh
+uv run --all-extras aividio --help
+uv run --all-extras aividio doctor --media
+```
+
+Setup installs native tools from `Brewfile`, Python 3.13 and all declared extras from `uv.lock`, font assets from their
+checksum manifest, and dashboard dependencies from `web/pnpm-lock.yaml`. It creates a private development `.env` only
+when none exists. Existing configuration is preserved. See [setup and operation](docs/AIVIDIO_SETUP.md) for services,
+optional provider credentials, and verification.
 
 Every component below assumes you are in the repository root with a `.env` file (see Configuration).
 
@@ -21,11 +40,9 @@ Every component below assumes you are in the repository root with a `.env` file 
 Postgres, Redis, a one-shot migration, the API (`:8080`) and the Celery worker run in Docker. This is the full backend.
 
 ```bash
-cp .env.example .env
-python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # paste into VS_REDIS_PASSWORD
-python3 -c "import secrets; print(secrets.token_urlsafe(48))"   # paste into VS_SIGNING_SECRET
+scripts/setup-dev.sh
 docker compose up -d --build --wait
-docker compose exec api video-studio create-tenant "My team"    # prints the API key once
+docker compose exec api aividio create-tenant "My team"    # prints the API key once
 ```
 
 `compose.yaml` services: `postgres` (127.0.0.1:55432), `redis` (127.0.0.1:56379, password from `VS_REDIS_PASSWORD`),
@@ -417,3 +434,5 @@ Steps in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - [deploy/server/README.md](deploy/server/README.md): the production server.
 - [tracker/status.json](tracker/status.json): task status keyed by `plan.json` IDs.
 
+
+Release versions, updates and recovery: [docs/RELEASES.md](docs/RELEASES.md).

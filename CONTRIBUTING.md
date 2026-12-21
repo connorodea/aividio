@@ -1,6 +1,9 @@
 # Contributing
 
-The workflow is trunk-based: short-lived branches, one squash-merged PR each, a local gate as the merge bar.
+Use short-lived task branches in the canonical Aividio checkout and the local gate as the merge bar.
+The repository is `connorodea/aividio`. On Connor's Mac it lives at `~/Developer/aividio` as a real local directory.
+Do not recreate standalone FilmFusion, Video Studio, or YouTube automation checkouts. Retired working copies and
+preserved history belong in the G-Drive archive. One integration owner coordinates writes to the canonical checkout.
 GitHub Actions is off on purpose (cost); every check runs on a developer machine.
 
 ## Setup (once per clone)
@@ -13,28 +16,32 @@ scripts/setup-dev.sh     # hooks, git defaults, Python + web dependencies
 
 | Rule | Enforced by |
 |---|---|
-| The primary checkout stays on `main` and is never committed to | `pre-commit`, `post-checkout` warning |
-| Branch work happens in a worktree under `/Volumes/ToshibaODEA/worktrees/FilmFusion/` | `wt` config |
+| Never commit on `main`; use an isolated task branch in the one checkout | `pre-commit` |
+| Inspect and preserve dirty work before switching branches | owner coordination and Git |
 | No direct pushes to `main`, no force pushes, no deleting `main` | `pre-push` + GitHub ruleset |
 | Conventional Commits: `type(scope): summary` | `commit-msg` |
 | No secrets in commits | `pre-commit` (gitleaks; false positives go in `.gitleaksignore`) |
 | Python is `ruff check` + `ruff format` clean | `pre-commit`, `scripts/gate.sh` |
 | A PR merges only after the gate passes on its exact head commit | `local-gate` status, required by the ruleset |
-| Merges are squash-only, so `main` has one commit per PR and stays linear | GitHub settings + ruleset |
-| Merged branches are deleted automatically | GitHub settings |
+| Normal feature PRs squash; a source-history migration preserves its import history when repository rules allow | GitHub settings + ruleset |
+| Preserve migration branches and imported source history; never delete branches automatically | owner policy |
 
 ## Making a change
 
 ```bash
-wt switch -c feat/short-name            # new branch from main, in its own worktree
-scripts/setup-dev.sh                    # in the new worktree: links .env, installs dependencies
+git status --short
+git fetch origin --prune
+git switch -c feat/short-name origin/main  # only after existing work is safely delivered
+scripts/setup-dev.sh                      # locked uv + pnpm dependencies, native tools, private local config
 # ...edit, commit small steps...
 git push                                # first push sets the upstream
 gh pr create --fill                     # the PR template asks for what, why, risk, evidence
 scripts/gate.sh --post-status           # add --web for web/ changes, --docker for render changes
 gh pr merge --squash                    # allowed once local-gate is green on the head commit
-wt remove feat/short-name
 ```
+
+Do not reset, stash, overwrite, or archive another owner's in-progress work to switch branches.
+Do not remove branches or checkouts as an automatic final step.
 
 A new commit on the branch needs a new gate run: the status belongs to one commit.
 

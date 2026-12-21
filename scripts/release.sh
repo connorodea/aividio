@@ -1,71 +1,72 @@
 #!/usr/bin/env bash
-# Ship a Video Studio release: server images to the VPS and the signed Mac app to GitHub Releases.
-#   scripts/release.sh <X.Y.Z> [--skip-gate] [--server-only | --app-only]
-# Server: builds linux/arm64 images, streams them over SSH (`docker load`), then runs vs-deploy.sh, which
-# health-checks and rolls back on failure. Every user gets the server update immediately.
-# App: builds, signs and notarizes the DMG and publishes it to the public releases-only repo; installed apps see
-# the new version through their update check. Run from a clean checkout of main.
+# Aividio releases: plan is read-only; publish creates an immutable source tag and draft release.
+# Usage: scripts/release.sh plan X.Y.Z
+#        AIVIDIO_RELEASE_DIR=/external/path scripts/release.sh publish X.Y.Z --notes-file FILE [--mac]
+# Publishing never deploys a server. Finalize the draft after checking the uploaded assets.
 set -euo pipefail
-
-VERSION="${1:?usage: release.sh <X.Y.Z> [--skip-gate] [--server-only | --app-only]}"
-shift
-SKIP_GATE=0 DO_SERVER=1 DO_APP=1
-for arg in "$@"; do
-  case "$arg" in
-    --skip-gate) SKIP_GATE=1 ;;
-    --server-only) DO_APP=0 ;;
-    --app-only) DO_SERVER=0 ;;
-    *) echo "unknown argument: $arg" >&2; exit 2 ;;
-  esac
-done
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version must be X.Y.Z" >&2; exit 2; }
-
-SSH_HOST="${VS_SSH_HOST:-HetznerVS}"
-SERVER_URL="${VS_SERVER_URL:-https://studio.aividio.com}"
-RELEASES_REPO="${VS_RELEASES_REPO:-connorodea/video-studio-releases}"
-REMOTE_DIR=/opt/video-studio
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-
-[[ "$(git branch --show-current)" == "main" ]] || { echo "release from main" >&2; exit 1; }
-[[ -z "$(git status --porcelain)" ]] || { echo "working tree is not clean" >&2; exit 1; }
-git fetch -q origin main
-[[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] || { echo "main is not in sync with origin" >&2; exit 1; }
-git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null && { echo "tag v$VERSION already exists" >&2; exit 1; }
-
-code_version="$(python3 -c 'import re,sys; print(re.search(r"^version = \"([^\"]+)\"", open("pyproject.toml").read(), re.M).group(1))')"
-[[ "$code_version" == "$VERSION" ]] || { echo "pyproject.toml says $code_version; bump it to $VERSION first" >&2; exit 1; }
-grep -q "__version__ = \"$VERSION\"" src/video_studio/__init__.py || { echo "src/video_studio/__init__.py is not $VERSION" >&2; exit 1; }
-
-# Fail before touching the server if the app half of the release cannot finish.
-if (( DO_APP )); then
-  security find-identity -v -p codesigning | grep -q "Developer ID Application" \
-    || { echo "no Developer ID Application identity; use --server-only or install the certificate" >&2; exit 1; }
-  xcrun notarytool history --keychain-profile "${VS_NOTARY_PROFILE:-vs-notary}" >/dev/null 2>&1 \
-    || { echo "notarytool profile not usable (missing, or an Apple agreement is pending)" >&2; exit 1; }
+ACTION="${1:?usage: release.sh plan|publish X.Y.Z}"
+VERSION="${2:?version required}"
+shift 2
+[[ "$ACTION" == plan || "$ACTION" == publish ]] || { echo 'use plan or publish' >&2; exit 2; }
+NOTES="" MAC=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --notes-file) [[ $# -ge 2 ]] || exit 2; NOTES="$2"; shift 2 ;;
+    --mac) MAC=1; shift ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+uv run --no-sync python scripts/release_manifest.py create "$VERSION"
+[[ "$ACTION" == publish ]] || exit 0
+[[ -n "$NOTES" && -f "$NOTES" ]] || { echo '--notes-file is required' >&2; exit 1; }
+OUT="${AIVIDIO_RELEASE_DIR:?set AIVIDIO_RELEASE_DIR to an external release archive}"
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)/v$VERSION"
+[[ "$OUT" != "$ROOT"/* ]] || { echo 'release artifacts must be outside the source checkout' >&2; exit 1; }
+[[ ! -e "$OUT" ]] || { echo 'release directory exists; preserve it and choose an empty archive path' >&2; exit 1; }
+[[ "$(git remote get-url origin)" =~ ^(https://github.com/|git@github.com:)connorodea/aividio(.git)?$ ]] || exit 1
+[[ "$(git branch --show-current)" == main && -z "$(git status --porcelain)" ]] || { echo 'publish from clean main' >&2; exit 1; }
+git fetch origin main --tags
+SHA="$(git rev-parse HEAD)"
+[[ "$SHA" == "$(git rev-parse origin/main)" ]] || { echo 'main is not synchronized' >&2; exit 1; }
+if git rev-parse --verify "refs/tags/v$VERSION" >/dev/null 2>&1; then
+  [[ "$(git rev-parse "v$VERSION^{commit}")" == "$SHA" ]] || { echo 'release tag already names another commit' >&2; exit 1; }
 fi
-
-(( SKIP_GATE )) || scripts/gate.sh --web
-
-if (( DO_SERVER )); then
-  for name in api web; do
-    context=.; [[ "$name" == web ]] && context=web
-    docker build --pull --platform linux/arm64 -t "video-studio-$name:$VERSION" "$context"
-  done
-  echo "streaming images to $SSH_HOST"
-  docker save "video-studio-api:$VERSION" "video-studio-web:$VERSION" | gzip -1 | ssh "$SSH_HOST" 'gunzip | docker load'
-  scp deploy/server/compose.prod.yaml deploy/server/vs-deploy.sh "$SSH_HOST:$REMOTE_DIR/"
-  ssh "$SSH_HOST" "chmod 755 $REMOTE_DIR/vs-deploy.sh && $REMOTE_DIR/vs-deploy.sh $VERSION"
-  curl -fsS "$SERVER_URL/ready" >/dev/null && echo "server $VERSION is live at $SERVER_URL"
-fi
-
-if (( DO_APP )); then
-  dmg="$(macapp/build.sh "$VERSION" "$SERVER_URL" | tail -1)"
-  notes="Video Studio $VERSION for macOS 13+ (Apple silicon and Intel). Open the DMG and drag Video Studio to Applications."
+# Always check the active account immediately before each gh invocation.
+github() {
   unset GITHUB_TOKEN
-  gh release create "v$VERSION" "$dmg" --repo "$RELEASES_REPO" --title "Video Studio $VERSION" --notes "$notes"
+  auth="$(gh auth status --active --hostname github.com 2>&1)"
+  [[ "$auth" == *'account connorodea'* && "$auth" == *'Active account: true'* ]] || { echo 'connorodea authentication required' >&2; return 1; }
+  gh "$@"
+}
+# A failed API lookup must not be treated as proof that a release is absent.
+existing="$(github api "repos/connorodea/aividio/releases?per_page=100")"
+if printf '%s' "$existing" | uv run --no-sync python -c 'import json,sys; v=sys.argv[1]; sys.exit(0 if any(r["tag_name"] == v for r in json.load(sys.stdin)) else 1)' "v$VERSION"; then
+  echo 'release already exists; never replace published assets' >&2; exit 1
 fi
-
-git tag -a "v$VERSION" -m "Video Studio $VERSION"
-git push -q origin "v$VERSION"
-echo "released $VERSION"
+scripts/gate.sh --web
+[[ -z "$(git status --porcelain)" && "$(git rev-parse HEAD)" == "$SHA" ]] || { echo 'source changed during release checks' >&2; exit 1; }
+mkdir "$OUT"
+uv build --out-dir "$OUT"
+if (( MAC )); then
+  AIVIDIO_MAC_BUILD_DIR="$OUT/mac-build" macapp/build.sh "$VERSION" "${VS_SERVER_URL:-https://studio.aividio.com}"
+  cp "$OUT/mac-build/Aividio-$VERSION.dmg" "$OUT/"
+fi
+args=()
+assets=()
+for f in "$OUT"/*.whl "$OUT"/*.tar.gz "$OUT"/*.dmg; do
+  [[ -f "$f" ]] || continue
+  args+=(--asset "$f"); assets+=("$f")
+done
+uv run --no-sync python scripts/release_manifest.py create "$VERSION" "${args[@]}" > "$OUT/release-manifest.json"
+uv run --no-sync python scripts/release_manifest.py verify "$OUT/release-manifest.json"
+cp "$NOTES" "$OUT/RELEASE-NOTES.md"
+if ! git rev-parse --verify "refs/tags/v$VERSION" >/dev/null 2>&1; then
+  git tag -a "v$VERSION" -m "Aividio $VERSION" "$SHA"
+fi
+git push origin "refs/tags/v$VERSION"
+github release create "v$VERSION" "${assets[@]}" "$OUT/release-manifest.json" --repo connorodea/aividio \
+  --verify-tag --draft --title "Aividio $VERSION" --notes-file "$NOTES"
+echo "Draft release created. Verify assets before publishing. Source: $SHA. No server was changed."
