@@ -169,11 +169,14 @@ test("export square from the job page renders a 1080x1080 video", async ({ page 
 });
 
 test("stats page shows usage", async ({ page }) => {
+  test.setTimeout(RENDER_TIMEOUT_MS + 120_000);
   await login(page);
-  await page.getByRole("link", { name: "Stats" }).click();
+  await createJob(page, `e2e stats ${crypto.randomUUID()}`);
+  await expect(page.getByRole("link", { name: "Download MP4" })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
+  await page.getByRole("complementary", { name: "Main" }).getByRole("link", { name: "Stats", exact: true }).click();
   await expect(page).toHaveURL(/\/stats/);
-  await expect(page.getByText(/success rate/i).first()).toBeVisible();
-  await expect(page.getByRole("table").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Success rate", exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Videos and success rate per template" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Recommended template" })).toBeVisible();
 });
 
