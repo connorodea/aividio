@@ -159,9 +159,10 @@ def test_every_style_has_a_dashboard_preview_still():
     from pathlib import Path
 
     previews = Path(__file__).resolve().parents[1] / "web" / "public" / "caption-styles"
-    missing = [style_id for style_id in cs.STYLES if not (previews / f"{style_id}.png").is_file()]
+    style_ids = [row["id"] for row in cs.catalog()]
+    missing = [style_id for style_id in style_ids if not (previews / f"{style_id}.png").is_file()]
     assert missing == []
-    for style_id in cs.STYLES:
+    for style_id in style_ids:
         img = Image.open(previews / f"{style_id}.png")
         assert img.size == (540, 960) and _alpha_box(img) is not None
 
