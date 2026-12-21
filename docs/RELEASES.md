@@ -65,8 +65,9 @@ Install the reviewed deployment/backup scripts and the release's compose file th
 The deployment script retains image IDs, `compose.prod.X.Y.Z.yaml`, `schema.X.Y.Z`, `CURRENT_TAG`, `PREVIOUS_TAG` and
 an append-only deployment history. Before changing an existing version, it requires the verified backup script.
 The first activation saves the SHA-256 digest of the Compose file in `compose.prod.X.Y.Z.yaml.sha256`.
-Reusing a release and both recovery paths require the saved file to match that digest. An absent or mismatched
-digest blocks recovery. A healthy update records the new version.
+Each update and manual rollback verifies the current snapshot before any Compose command, including the
+database schema check. The script checks the versioned file again at each use, including automatic recovery.
+A missing file, missing digest or mismatch stops the operation. A healthy update records the new version.
 
 Before an approved upgrade from a version without that file, compare its saved Compose file with the
 `deploy/server/compose.prod.yaml` hash in the verified release manifest. Record that exact 64-character

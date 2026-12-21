@@ -17,10 +17,11 @@ flock -n 9 || { echo 'another deploy is running' >&2; exit 1; }
 log() { echo "$(date -u +%FT%TZ) $*"; }
 previous="$(cat "$CURRENT_FILE" 2>/dev/null || true)"
 [[ -z "$previous" || "$previous" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { log 'invalid CURRENT_TAG'; exit 1; }
-compose_for() {
-  if [[ -f "compose.prod.$1.yaml" ]]; then printf '%s\n' "compose.prod.$1.yaml"; else printf '%s\n' compose.prod.yaml; fi
+compose() {
+  # A snapshot can change after preflight. Never fall back to an unversioned file.
+  check_retained_compose "$1" >&2 || return 1
+  VS_IMAGE_TAG="$1" docker compose -f "compose.prod.$1.yaml" "${@:2}"
 }
-compose() { VS_IMAGE_TAG="$1" docker compose -f "$(compose_for "$1")" "${@:2}"; }
 schema() {
   compose "$1" exec -T postgres psql -U video -d video_studio -At -c 'SELECT version_num FROM alembic_version ORDER BY version_num'
 }
@@ -88,10 +89,13 @@ compose_digest() {
 }
 check_retained_compose() {
   local file="compose.prod.$1.yaml" actual
-  [[ -f "$file" && -s "$file.sha256" ]] || { log "compose file or checksum for $1 is not retained"; return 1; }
+  [[ -f "$file" && -f "$file.sha256" && -s "$file.sha256" ]] || { log "compose file or checksum for $1 is not retained"; return 1; }
   actual="$(compose_digest "$file")" || { log "cannot read compose file for $1"; return 1; }
   [[ "$actual" == "$(cat "$file.sha256")" ]] || { log "versioned compose file was replaced for $1"; return 1; }
 }
+if [[ -n "$previous" ]]; then
+  check_retained_compose "$previous" || exit 1
+fi
 check_images "$TAG" "$ROLLBACK" || exit 1
 if (( ROLLBACK )); then
   [[ -n "$previous" && -f "compose.prod.$TAG.yaml" && -s "schema.$TAG" ]] || { log 'rollback version is not retained'; exit 1; }

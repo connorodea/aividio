@@ -83,6 +83,10 @@ if a[-3:]==["run","--rm","migrate"] and os.environ.get("NEW_SCHEMA"):
 if "up" in a and "api" in a:
     (p/"running-tag").write_text(tag)
     if tag=="0.8.0" and os.environ.get("REPLACE_PREVIOUS_ON_START"): (p/"replace-prior-images").write_text("replaced")
+    if tag=="0.8.0" and (change:=os.environ.get("CHANGE_PREVIOUS_COMPOSE_ON_START")):
+        saved=p/"compose.prod.0.7.0.yaml"
+        if change=="missing-compose": saved.rename(p/"preserved-compose.0.7.0.yaml")
+        else: saved.write_text("services: {}\\n# changed during activation\\n")
 """)
     fake.chmod(0o755)
     curl = bins / "curl"
@@ -155,8 +159,8 @@ def test_failed_health_restores_previous_same_schema_version(server):
     assert (app / "CURRENT_TAG").read_text().strip() == "0.7.0"
 
 
-@pytest.mark.parametrize("failure", ["replaced", "missing", "unretained", "missing-compose"])
-def test_failed_health_checks_previous_image_identity_before_recovery(server, failure):
+@pytest.mark.parametrize("failure", ["replaced", "missing", "unretained", "missing-compose", "changed-compose"])
+def test_failed_health_checks_previous_images_and_compose_before_recovery(server, failure):
     app, run = server
     extra = {"FAIL_VERSION": "0.8.0"}
     if failure == "replaced":
@@ -166,7 +170,7 @@ def test_failed_health_checks_previous_image_identity_before_recovery(server, fa
     elif failure == "unretained":
         (app / "images.0.7.0.ids").write_text("")
     else:
-        (app / "compose.prod.0.7.0.yaml").rename(app / "preserved-compose.0.7.0.yaml")
+        extra["CHANGE_PREVIOUS_COMPOSE_ON_START"] = failure
     result = run("0.8.0", **extra)
     assert result.returncode == 1
     assert "automatic rollback blocked" in result.stdout
@@ -206,9 +210,30 @@ def test_recovery_requires_the_retained_compose_bytes(server, manual, change):
     assert result.returncode == 1
     assert "compose" in result.stdout
     assert "rolled back to 0.8.0" not in result.stdout
-    assert "0.8.0 compose -f compose.prod.0.8.0.yaml up" not in (app / "commands").read_text()[len(before) :]
+    assert "0.8.0 compose " not in (app / "commands").read_text()[len(before) :]
     assert (app / "deployment-history.log").read_text() == history
-    assert (app / "running-tag").read_text() == "0.9.0"
+    assert (app / "running-tag").read_text() == ("0.9.0" if manual else "0.8.0")
+
+
+@pytest.mark.parametrize("manual", [True, False])
+@pytest.mark.parametrize("change", ["changed", "missing", "missing-checksum"])
+def test_current_snapshot_is_verified_before_any_compose_command(server, manual, change):
+    app, run = server
+    assert run("0.8.0").returncode == 0
+    current = app / "compose.prod.0.8.0.yaml"
+    if change == "changed":
+        current.write_text("services: {}\n# altered snapshot\n")
+    elif change == "missing":
+        current.rename(app / "preserved-compose.yaml")
+    else:
+        current.with_suffix(".yaml.sha256").rename(app / "preserved-checksum")
+    before = (app / "commands").read_text()
+    result = run("--rollback", "0.7.0") if manual else run("0.9.0")
+    assert result.returncode == 1
+    assert "compose" in result.stdout
+    assert " compose " not in (app / "commands").read_text()[len(before) :]
+    assert (app / "running-tag").read_text() == "0.8.0"
+    assert (app / "CURRENT_TAG").read_text().strip() == "0.8.0"
 
 
 def test_changed_schema_never_automatically_rolls_back_or_downgrades(server):
