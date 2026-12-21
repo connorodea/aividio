@@ -76,17 +76,37 @@ check_images() {
     printf '%s' "$ids" > "images.$target.ids"
   fi
 }
+compose_digest() {
+  local sum
+  if command -v sha256sum >/dev/null 2>&1; then
+    sum="$(sha256sum < "$1")" || return 1
+  else
+    sum="$(shasum -a 256 < "$1")" || return 1
+  fi
+  [[ "${sum%% *}" =~ ^[0-9a-f]{64}$ ]] || return 1
+  printf '%s\n' "${sum%% *}"
+}
+check_retained_compose() {
+  local file="compose.prod.$1.yaml" actual
+  [[ -f "$file" && -s "$file.sha256" ]] || { log "compose file or checksum for $1 is not retained"; return 1; }
+  actual="$(compose_digest "$file")" || { log "cannot read compose file for $1"; return 1; }
+  [[ "$actual" == "$(cat "$file.sha256")" ]] || { log "versioned compose file was replaced for $1"; return 1; }
+}
 check_images "$TAG" "$ROLLBACK" || exit 1
 if (( ROLLBACK )); then
   [[ -n "$previous" && -f "compose.prod.$TAG.yaml" && -s "schema.$TAG" ]] || { log 'rollback version is not retained'; exit 1; }
+  check_retained_compose "$TAG" || exit 1
   live="$(schema "$previous")"
   [[ -n "$live" && "$live" == "$(cat "schema.$TAG")" ]] || { log 'rollback blocked: database schema differs; restore a verified backup to a separate database'; exit 1; }
 else
   [[ "$TAG" == "$previous" || ! -f "schema.$TAG" ]] || { log 'retained versions require --rollback'; exit 1; }
   if [[ -f "compose.prod.$TAG.yaml" ]]; then
     cmp -s compose.prod.yaml "compose.prod.$TAG.yaml" || { log 'versioned compose file was replaced'; exit 1; }
+    check_retained_compose "$TAG" || exit 1
   else
+    [[ ! -e "compose.prod.$TAG.yaml.sha256" ]] || { log 'retained compose file is missing'; exit 1; }
     cp compose.prod.yaml "compose.prod.$TAG.yaml"
+    compose_digest "compose.prod.$TAG.yaml" > "compose.prod.$TAG.yaml.sha256"
   fi
 fi
 if (( ! ROLLBACK )) && [[ -n "$previous" && "$TAG" != "$previous" ]]; then
@@ -135,7 +155,7 @@ log "health check failed for $TAG"
 if [[ -n "$previous" && "$previous" != "$TAG" ]]; then
   live="$(schema "$TAG")"
   if [[ -n "$live" && "$live" == "$prior_schema" ]]; then
-    [[ -f "compose.prod.$previous.yaml" ]] || { log 'automatic rollback blocked: compose snapshot is not retained'; exit 1; }
+    check_retained_compose "$previous" || { log 'automatic rollback blocked: cannot verify compose snapshot'; exit 1; }
     check_images "$previous" 1 || { log 'automatic rollback blocked: retained image identities do not match'; exit 1; }
     log "rolling back to $previous"
     # shellcheck disable=SC2046

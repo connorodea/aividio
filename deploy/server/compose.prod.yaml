@@ -1,8 +1,7 @@
 name: video-studio
 
-# Production stack on the Video Studio VPS (ssh HetznerVS). Images are built on the release machine and
-# loaded over SSH by scripts/release.sh, so the server holds no source code and no registry credentials.
-# VS_IMAGE_TAG selects the release; vs-deploy.sh sets it.
+# The approved deployment loads release images separately from publication.
+# vs-deploy.sh sets VS_IMAGE_TAG after the images are available on the server.
 
 x-logging: &default-logging
   driver: json-file

@@ -604,19 +604,19 @@ Complete map of customer and operator journeys derived from the repository sourc
 
 - **Persona**: Production infrastructure / SRE operator managing the Hetzner CAX21 (`arm64`) server (`HetznerVS`, `/opt/video-studio`, `https://studio.aividio.com` / `https://aividio.com`).
 - **Entry points**:
-  - Release & deploy: `scripts/release.sh <X.Y.Z> [--server-only|--app-only|--skip-gate]`, `/opt/video-studio/vs-deploy.sh <tag>`, `scripts/sync_effects.sh [--dry-run]`
+  - [Release controls](RELEASES.md), `scripts/release.sh plan X.Y.Z`, `/opt/video-studio/vs-deploy.sh [--rollback] X.Y.Z`, `scripts/sync_effects.sh --dry-run`.
   - Backup & restore: `/opt/video-studio/vs-backup.sh` (`vs-backup.timer` at `03:30 UTC`), `pg_restore`, local/Compose `scripts/backup.sh <dest_dir>` and `scripts/restore.sh <backup_dir> --yes`
   - Monitoring, logs & ledger ops: `GET /health`, `GET /ready`, `GET /metrics`, Cloudflare Worker `video-studio-uptime` (`/status`, `/heartbeat`), Prometheus (`127.0.0.1:9090`), Alertmanager, `vs-container-metrics.timer`, `vs-reboot-metric.sh`, Sentry (`VS_SENTRY_DSN`), nginx/docker `X-Request-ID` logs, `video-studio agent-costs`, `video-studio agent-reconcile`
 - **Numbered steps**:
-  1. **17A — Release & health-checked deploy with auto-rollback**:
-     - On clean, synced `main` with matching version in `pyproject.toml` and `src/video_studio/__init__.py`, run `scripts/release.sh <X.Y.Z> [--server-only]`.
-     - Runs `scripts/gate.sh --web`, builds `linux/arm64` images `video-studio-api:<X.Y.Z>` and `video-studio-web:<X.Y.Z>`, streams `docker save | gzip | ssh HetznerVS 'gunzip | docker load'`, copies `compose.prod.yaml` + `vs-deploy.sh`, and executes `/opt/video-studio/vs-deploy.sh <X.Y.Z>`.
-     - `vs-deploy.sh` acquires `flock -n` on `/opt/video-studio/.deploy.lock`, saves `compose.prod.<tag>.yaml`, starts `postgres` + `redis`, runs pre-migration `/opt/video-studio/vs-backup.sh` (RPO 0 before schema change), runs forward-only `alembic upgrade head` (`migrate` profile), switches `api`, `worker`, and `web` to `<tag>`, and polls up to `180 s` for:
+  1. **17A — Verify the release and deploy an approved version**
+     - Review `scripts/release.sh plan X.Y.Z` on clean, synchronized `main`. Check the Python, CLI and dashboard versions. Follow [Release controls](RELEASES.md) to run the gate, tag the commit, create a draft and verify its downloads before publication.
+     - Preview the separate production update and get owner approval. Build the linux/arm64 API and web images from that commit. Load both images and install the reviewed Compose, backup and deployment files according to the approved plan.
+     - Run `/opt/video-studio/vs-deploy.sh X.Y.Z` for the new version. It locks the deployment, checks image identities and Compose services, and requires a verified backup before changing versions. It starts PostgreSQL and Redis, runs forward migrations, starts the application services and checks the following for up to 180 seconds by default.
        1. `http://127.0.0.1:8080/ready` -> `200`,
        2. `http://127.0.0.1:3100/login` -> `200`,
        3. `http://127.0.0.1:3100/` -> `307` (verifies Next.js auth proxy, not just prerendered `/login`),
-       4. `video-studio-worker-1` `Running == true` and `RestartCount == 0`.
-     - On success, writes `<tag>` to `/opt/video-studio/CURRENT_TAG`, verifies external `$SERVER_URL/ready`, optionally builds/notarizes macOS DMG + `unset GITHUB_TOKEN && gh release create`, and pushes git tag `v<X.Y.Z>`.
+       4. Each configured worker is running with zero restarts.
+     - Confirm the schema record, `PREVIOUS_TAG`, `CURRENT_TAG` and deployment history. Check the external readiness endpoint separately.
      - Optional FilmFusion effects sync: `scripts/sync_effects.sh --dry-run` then `scripts/sync_effects.sh` -> copies assets before manifest into `/opt/video-studio/effects` -> restart `worker`.
   2. **17B — Nightly verified backup & restore**:
      - Production `vs-backup.timer` (`03:30 UTC`) runs `/opt/video-studio/vs-backup.sh`: dumps `pg_dump -U video -d video_studio -Fc --no-owner` to `/var/backups/video-studio/video_studio-<UTC>.dump` (`0600`) + `.sha256`, boots disposable `postgres:17-alpine` container, runs `pg_restore`, verifies `tenants`, `jobs`, and `api_keys` row counts (`restored <= live` and non-empty), removes disposable container, and atomically writes `vs_backup_last_success_timestamp_seconds` to `/var/lib/node_exporter/textfile/vs_backup.prom`. Whole disk (including `/data` media) is covered by Hetzner daily server backups (7 kept).
@@ -628,12 +628,12 @@ Complete map of customer and operator journeys derived from the repository sourc
      - Request tracing: correlate nginx `/var/log/nginx/video-studio.access.log` and `docker logs video-studio-api-1` via shared `X-Request-ID`.
      - Operator Claude spend reconciliation: `docker exec video-studio-api-1 video-studio agent-costs [--month YYYY-MM]` lists total server spend and `to_reconcile` uncertain reservations; `video-studio agent-reconcile <entry_id> --usd <actual> --note "..."` settles an entry.
 - **Success signal**:
-  - Deploy: `vs-deploy.sh` logs `deployed <tag>`, `CURRENT_TAG` updated, `$SERVER_URL/ready` returns `200 {"status": "ok", "database": "ok", "redis": "ok", "storage": "ok", "config": "ok"}`.
+  - Deploy: `vs-deploy.sh` logs `activated <tag>`, `CURRENT_TAG` names that version and the external `/ready` check returns HTTP 200.
   - Backup: `vs-backup.sh` logs `backup ok: ...` and advances `vs_backup_last_success_timestamp_seconds`; `scripts/restore.sh` prints `restore ok: <N> jobs, revision <rev>`.
   - Monitoring: `https://video-studio-uptime.connorodea.workers.dev/status` green, Prometheus `/alerts` has only `Watchdog` firing.
 - **Failure modes & product reporting**:
-  - `release.sh` preflight failures (not on `main`, dirty tree, out of sync with `origin/main`, existing `vX.Y.Z` tag, mismatched `pyproject.toml`/`__init__.py` version, missing Apple signing/notary profile, or failing `gate.sh --web`) -> exits nonzero before touching production server.
-  - `vs-deploy.sh` concurrent deploy -> `flock` exits `1` (`"another deploy is running"`); missing Docker image -> exits `1`; 180 s health check failure -> automatically rolls `api`, `worker`, and `web` back to previous tag's `compose.prod.<previous>.yaml` and exits `1` (if rollback also fails health check, logs `rollback to <previous> is unhealthy too`).
+  - A draft release stops on an unsynchronized or dirty main branch, mismatched versions, a conflicting tag, an existing release or a failed gate. Release creation leaves the VPS unchanged.
+  - A failed health check exits nonzero. Automatic recovery requires an unchanged schema, retained Compose file and matching previous image IDs. Verify recovery in the logs. If the schema changed, preserve both versions and restore a verified backup to a separate database before planning a switch.
   - `vs-backup.sh` verification mismatch -> logs `VERIFY FAILED`, exits `1`, does **not** update `vs_backup.prom` -> triggers `BackupStale` alert after 30 h. `scripts/backup.sh` failure -> writes `<OUT>/FAILED` file so `scripts/restore.sh` refuses incomplete backups (`exit 1`); `restore.sh` without `--yes` exits `2`.
   - `VS_ENV=production` bad config -> API refuses to start naming all invalid env vars (without quoting secret values), or `GET /ready` returns `503 {"status": "degraded", "config": "bad", "config_problems": [...]}`. `GET /metrics` with unset `VS_METRICS_TOKEN` -> `503`; wrong/missing token -> `401`.
 - **Automated coverage**:

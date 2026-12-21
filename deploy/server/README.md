@@ -10,16 +10,19 @@
 
 ## How updates reach the server
 
-`scripts/release.sh <X.Y.Z>` on the release Mac builds `video-studio-api` and `video-studio-web` for
-linux/arm64, streams them over SSH into `docker load`, and runs `vs-deploy.sh <X.Y.Z>`, which:
+Follow [Release controls](../../docs/RELEASES.md) to verify the release assets. Publishing leaves the server unchanged.
+Preview the deployment and get owner approval before making server changes. Build both linux/arm64 images
+(`video-studio-api` and `video-studio-web`) from the verified source commit. Load them and install the reviewed
+Compose file and scripts through the approved deployment plan. Keep the source and registry credentials off the server.
 
-1. runs `alembic upgrade head`,
-2. switches api, worker and web to the new tag,
-3. waits up to 180 s for `/ready` and the dashboard login page,
-4. rolls back to the previous tag if either check fails.
+For a new version, `vs-deploy.sh X.Y.Z` checks the image IDs and Compose services. It requires a verified backup
+before changing an existing version. It runs forward migrations, starts the application services and checks
+`/ready`, `/login`, the root redirect and the workers. The default health check timeout is 180 seconds.
 
-The server holds no source code and no GitHub or registry credentials. Migrations are forward only: a rollback
-keeps the newer schema, so every migration must stay backward compatible with the previous release.
+After a failed health check, automatic recovery requires the previous schema, retained Compose file and matching
+image IDs. For manual recovery, use `vs-deploy.sh --rollback X.Y.Z` with a retained version compatible with the
+live schema. This skips migrations. If the schema changed, preserve the live database and restore the verified
+backup to a separate database for review before a switch.
 
 ## Bootstrap (done 2026-10-22)
 

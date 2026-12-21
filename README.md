@@ -400,14 +400,9 @@ No GitHub Actions run here: the gate runs locally. `--remote` (and automatic rem
 Production runs on one Hetzner CAX21 server (arm64), from `deploy/server/compose.prod.yaml`, behind nginx. Bootstrap, operations,
 backups and monitoring: [deploy/server/README.md](deploy/server/README.md) and [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
-A release is cut from a clean, up-to-date `main`: bump the version, merge, then:
-
-```bash
-scripts/release.sh X.Y.Z                 # gate, server images (linux/arm64), health-checked deploy, Mac app, tag
-scripts/release.sh X.Y.Z --server-only   # or --app-only; --skip-gate only when the gate just ran
-```
-
-Steps in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
+Use `scripts/release.sh plan X.Y.Z` to inspect the version, source commit, dependency locks and database revision.
+After review and integration, follow [Release controls](docs/RELEASES.md) to create and verify a draft release
+from clean, synchronized `main`. A server update requires a separate preview and owner approval.
 
 ## Docs
 

@@ -35,8 +35,11 @@ AIVIDIO_RELEASE_DIR=/Volumes/GDriveODEA/aividio-releases \
 ```
 
 Publishing checks the clean, synchronized `main`, runs the full gate again, builds the packages, verifies artifact
-hashes, pushes the annotated tag, and uploads a draft release. Review the downloaded draft assets with
-`python scripts/release_manifest.py verify /path/to/release-manifest.json`. Publish the draft when that review passes.
+hashes and checks all packaged `web/public` files against the release commit before pushing the tag and uploading
+a draft. Download the draft assets into one directory. From an Aividio checkout containing that commit, run
+`python scripts/release_manifest.py verify /path/to/release-manifest.json --source-root .`. This checks the
+wheel and source archive are present and detects missing, changed or extra dashboard assets. Omitting
+`--source-root` checks only the files listed in the manifest. Publish the draft when the full review passes.
 A failure never replaces an existing release. If upload failed after the tag was pushed, the tag can be reused only
 when it already names the exact same source commit. Use a new empty external artifact directory for that retry.
 
@@ -61,7 +64,14 @@ Install the reviewed deployment/backup scripts and the release's compose file th
 
 The deployment script retains image IDs, `compose.prod.X.Y.Z.yaml`, `schema.X.Y.Z`, `CURRENT_TAG`, `PREVIOUS_TAG` and
 an append-only deployment history. Before changing an existing version, it requires the verified backup script.
-A reused version whose images or compose bytes changed is rejected. A healthy update records the new version.
+The first activation saves the SHA-256 digest of the Compose file in `compose.prod.X.Y.Z.yaml.sha256`.
+Reusing a release and both recovery paths require the saved file to match that digest. An absent or mismatched
+digest blocks recovery. A healthy update records the new version.
+
+Before an approved upgrade from a version without that file, compare its saved Compose file with the
+`deploy/server/compose.prod.yaml` hash in the verified release manifest. Record that exact 64-character
+digest in the version's missing checksum file only after a match. Preserve existing records. If the file differs
+or the manifest is unavailable, stop and review the recovery plan before changing versions.
 
 ```bash
 # On the VPS, only after the production preview and approval:

@@ -62,7 +62,7 @@ for f in "$OUT"/*.whl "$OUT"/*.tar.gz "$OUT"/*.dmg; do
   args+=(--asset "$f"); assets+=("$f")
 done
 uv run --no-sync python scripts/release_manifest.py create "$VERSION" "${args[@]}" > "$OUT/release-manifest.json"
-uv run --no-sync python scripts/release_manifest.py verify "$OUT/release-manifest.json"
+uv run --no-sync python scripts/release_manifest.py verify "$OUT/release-manifest.json" --source-root "$ROOT"
 cp "$NOTES" "$OUT/RELEASE-NOTES.md"
 if ! git rev-parse --verify "refs/tags/v$VERSION" >/dev/null 2>&1; then
   git tag -a "v$VERSION" -m "Aividio $VERSION" "$SHA"

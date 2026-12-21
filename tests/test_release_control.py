@@ -1,5 +1,6 @@
 """Release identity, tamper detection and server recovery without touching production."""
 
+import hashlib
 import os
 import subprocess
 from pathlib import Path
@@ -58,6 +59,8 @@ def server(tmp_path):
     (app / "database-schema").write_text("schema_a\n")
     (app / "compose.prod.yaml").write_text("services: {}\n")
     (app / "compose.prod.0.7.0.yaml").write_text("services: {}\n")
+    checksum = hashlib.sha256((app / "compose.prod.0.7.0.yaml").read_bytes()).hexdigest()
+    (app / "compose.prod.0.7.0.yaml.sha256").write_text(checksum + "\n")
     (app / "schema.0.7.0").write_text("schema_a\n")
     (app / "images.0.7.0.ids").write_text("sha256:video-studio-api:0.7.0\nsha256:video-studio-web:0.7.0\n")
     fake = bins / "docker"
@@ -181,6 +184,31 @@ def test_manual_rollback_requires_previously_recorded_image_identity(server):
     assert result.returncode == 1
     assert "image identities for 0.7.0 are not retained" in result.stdout
     assert not (app / "running-tag").exists()
+
+
+@pytest.mark.parametrize("manual", [True, False])
+@pytest.mark.parametrize("change", ["different-compose", "empty-checksum", "wrong-checksum"])
+def test_recovery_requires_the_retained_compose_bytes(server, manual, change):
+    app, run = server
+    assert run("0.8.0").returncode == 0
+    saved = app / "compose.prod.0.8.0.yaml"
+    checksum = app / "compose.prod.0.8.0.yaml.sha256"
+    assert checksum.read_text().strip() == hashlib.sha256(saved.read_bytes()).hexdigest()
+    if manual:
+        assert run("0.9.0").returncode == 0
+    if change == "different-compose":
+        saved.write_text("services: {}\n# different revision\n")
+    else:
+        checksum.write_text("" if change == "empty-checksum" else "0" * 64)
+    before = (app / "commands").read_text()
+    history = (app / "deployment-history.log").read_text()
+    result = run("--rollback", "0.8.0") if manual else run("0.9.0", FAIL_VERSION="0.9.0")
+    assert result.returncode == 1
+    assert "compose" in result.stdout
+    assert "rolled back to 0.8.0" not in result.stdout
+    assert "0.8.0 compose -f compose.prod.0.8.0.yaml up" not in (app / "commands").read_text()[len(before) :]
+    assert (app / "deployment-history.log").read_text() == history
+    assert (app / "running-tag").read_text() == "0.9.0"
 
 
 def test_changed_schema_never_automatically_rolls_back_or_downgrades(server):
