@@ -12,10 +12,16 @@ from video_studio.db import StudioProject, StudioProjectSource, Upload, UploadSt
 from video_studio.edit_ops import Edl, Segment
 
 
+def disposable_database_url(value: str):
+    url = make_url(value)
+    prefixes = ("video_studio_test_", "aividio_qa_e2e_")
+    if url.host not in ("localhost", "127.0.0.1", "::1") or not (url.database or "").startswith(prefixes):
+        raise ValueError("Select a local video_studio_test_ or aividio_qa_e2e_ database for the browser fixtures.")
+    return url
+
+
 def fixtures() -> dict[str, str]:
-    url = make_url(os.environ["E2E_PROJECT_TEST_DATABASE_URL"])
-    if url.host not in ("localhost", "127.0.0.1", "::1") or not (url.database or "").startswith("video_studio_test_"):
-        raise ValueError("Select a local video_studio_test_ database for the browser fixtures.")
+    url = disposable_database_url(os.environ["E2E_PROJECT_TEST_DATABASE_URL"])
     with Session(create_engine(url)) as db, db.begin():
         owner, owner_key = create_tenant(db, "Project browser test")
         _, other_key = create_tenant(db, "Other browser workspace")

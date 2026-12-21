@@ -81,6 +81,19 @@ accepted. Native caption, brand, enhancement, narration, media and audio feature
 
 See [Aividio setup](AIVIDIO_SETUP.md) for the managed installation and the archive/source boundaries.
 
+## Vidmation compatibility
+
+`vidmation` is a compatibility command for the same installed Aividio CLI. It uses Aividio's parser,
+API, account settings, managed environment and release version. Use `aividio --help` for current commands;
+historical Vidmation command arguments are not a second supported pipeline.
+
+The retired Vidmation revision `a2dc354823602d66a31767cddf4db9bd700b63a6` contains 233 source files.
+232 are byte-identical to the already preserved `legacy/aividio/src/vidmation/` source. The remaining
+historical web entry point and the file-by-file provenance map are in `legacy/automation-prototypes/vidmation/`.
+Its original Git history and dirty checkout remain in the private G-Drive archive. This reference source
+is not imported by the active runtime. Existing Aividio caption, brand, audio, media, enhancement,
+generation and agent commands provide the current implementations.
+
 
 ## Cutroom source preservation
 

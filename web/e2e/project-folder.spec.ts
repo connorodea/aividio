@@ -14,6 +14,7 @@ test("signing in returns to a project folder and opens its child folders and pro
   const path = `/project-folders/${folder}`;
   await page.goto(path);
   await expect(page).toHaveURL(url => url.pathname === "/login" && url.searchParams.get("projectFolder") === folder);
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(owner!);
   await Promise.all([
     page.waitForURL(url => url.pathname === path),
@@ -51,6 +52,7 @@ test("a URL in the project-folder sign-in field stays on the local dashboard", a
   test.skip(!owner || !baseURL, "Provide a workspace key.");
   await page.route("https://elsewhere.invalid/**", route => route.abort());
   await page.goto("/login?projectFolder=https%3A%2F%2Felsewhere.invalid%2F");
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(owner!);
   await Promise.all([
     page.waitForURL(url => url.origin === new URL(baseURL!).origin && url.pathname === "/"),
@@ -78,6 +80,7 @@ test("a saved second page restores the same entries after sign-out and sign-in",
   await expect(page).toHaveURL(url => url.pathname === "/login" &&
     url.searchParams.get("projectFolder") === paged &&
     url.searchParams.get("cursor") === saved.searchParams.get("cursor"));
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(owner!);
   await Promise.all([
     page.waitForURL(saved.href),
@@ -108,6 +111,7 @@ test("sign-in discards malformed, oversized and duplicate folder cursors", async
       url.searchParams.get("projectFolder") === folder && !url.searchParams.has("cursor"));
   }
   await page.goto(`/login?projectFolder=${folder}&cursor=%2F%2Felsewhere.invalid`);
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(owner!);
   await Promise.all([
     page.waitForURL(url => url.pathname === path && !url.search),

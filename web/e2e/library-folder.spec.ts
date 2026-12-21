@@ -6,6 +6,7 @@ test.skip(!folder || !owner || !foreign, "Set a private media folder and two wor
 test("an owner can return to a library folder after sign-in and open a file", async ({ page, context }) => {
   const path = `/library/folders/${folder}`;
   await page.goto(path);
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(owner!);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${path}$`));

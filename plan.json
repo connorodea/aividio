@@ -3549,7 +3549,8 @@
         "Canonical aividio CLI and locked uv/pnpm/native dependency setup",
         "Local quality gates, playable render and independent review before integration",
         "Retired folders moved to a labeled G-Drive archive; no credential or private-data publication"
-      ]
+      ],
+      "notes": "Owner added Vidmation on 2026-12-20. Its CLI uses the same Aividio entrypoint and managed environment. 233 historical source blobs mapped to preserved references; one distinct web entry point retained. Full QA and independent review remain open."
     }
   ],
   "integration": {

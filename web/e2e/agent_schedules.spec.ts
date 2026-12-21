@@ -8,6 +8,7 @@ test.skip(!apiKey || !agent, "set E2E_API_KEY and E2E_AGENT=on|off to run");
 
 async function logIn(page: Page) {
   await page.goto("/login");
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key").fill(apiKey);
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL((url) => url.pathname === "/");

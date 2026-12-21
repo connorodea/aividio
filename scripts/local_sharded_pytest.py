@@ -399,6 +399,12 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--redis-password", default="")
     parser.add_argument("--only", default="", help="Comma-separated test file paths to run instead of the full suite")
     parser.add_argument(
+        "--evidence-dir",
+        type=Path,
+        default=os.environ.get("VS_GATE_EVIDENCE_DIR") or None,
+        help="New directory outside the checkout for durable shard logs and JUnit reports",
+    )
+    parser.add_argument(
         "--verify-collection",
         action="store_true",
         help="Verify shard node IDs == serial collection without running tests",
@@ -448,6 +454,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         ok, summary = verify_collection_equivalence(root, groups, fast=args.fast)
         print(f"== collection check ({mode_label}, {len(groups)} shards): {'OK' if ok else 'MISMATCH'} ({summary})")
         return 0 if ok else 1
+
+    evidence_dir = args.evidence_dir.resolve() if args.evidence_dir else None
+    if evidence_dir is not None:
+        if evidence_dir == root or root in evidence_dir.parents:
+            print("evidence directory must be outside the source checkout", file=sys.stderr)
+            return 2
+        try:
+            evidence_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
+        except FileExistsError:
+            print("evidence directory exists; preserve it and choose a new path", file=sys.stderr)
+            return 2
 
     started = time.monotonic()
     print(
@@ -541,6 +558,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         signal.signal(signal.SIGTERM, prev_sigterm)
         if not args.keep_databases:
             cleanup_shard_databases(db_urls)
+        if evidence_dir is not None:
+            for pattern in ("shard-*.log", "shard-*.xml"):
+                for report in run_dir.glob(pattern):
+                    shutil.copy2(report, evidence_dir / report.name)
+            print(f"== durable test reports: {evidence_dir}", flush=True)
         if interrupted.is_set() or len(runs) != len(groups) or any(not r.ok(fast=args.fast) for r in runs):
             print(f"== failure evidence retained: {run_dir}", flush=True)
         else:

@@ -24,6 +24,7 @@ function sourceVideo(): string {
 
 async function login(page: Page) {
   await page.goto("/login");
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key").fill(apiKey);
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL((url) => url.pathname === "/");

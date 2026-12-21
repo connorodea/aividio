@@ -16,6 +16,7 @@ async function ask(page: Page, words: string) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/login");
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key").fill(apiKey);
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL((url) => url.pathname === "/");

@@ -7,7 +7,7 @@ The canonical repository is `connorodea/aividio`. Connor's working folder is the
 Do not install Aividio from a retired FilmFusion, Video Studio, Vidmation, or YouTube automation checkout.
 
 `aividio` is the public Python package and command. It runs the existing editing implementation in `video_studio`.
-`video-studio`, `video-studio-mcp`, `video-studio-creator`, and `clipsmachine` are compatibility commands from the same
+`vidmation`, `video-studio`, `video-studio-mcp`, `video-studio-creator`, and `clipsmachine` are compatibility commands from the same
 distribution and environment. `aividio-mcp` and `aividio-creator` are the canonical MCP and creator commands.
 
 ## Install

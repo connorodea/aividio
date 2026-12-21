@@ -20,8 +20,9 @@ test("the signed-out recipient retains the link through login and can confirm it
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url().split("#")[0]));
   await page.goto(url);
-  await expect(page.getByRole("heading", { name: "Log in with an API key" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to AIVIDIO" })).toBeVisible();
   expect(new URL(page.url()).hash === issued.hash).toBe(true);
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(recipientKey!);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await expect(page.getByText(name, { exact: true })).toBeVisible();

@@ -52,6 +52,9 @@ def test_failed_shard_retains_complete_output_not_only_tail(monkeypatch, tmp_pat
 
 def test_failed_gate_preserves_its_evidence_directory(monkeypatch, tmp_path):
     observed = []
+    root = tmp_path / "source"
+    root.mkdir()
+    reports = tmp_path / "reports"
     monkeypatch.setattr(lsp, "discover_test_files", lambda *args, **kwargs: {"tests/fixture.py": 1})
     monkeypatch.setattr(lsp, "cleanup_shard_databases", lambda urls: None)
 
@@ -62,8 +65,28 @@ def test_failed_gate_preserves_its_evidence_directory(monkeypatch, tmp_path):
         return lsp.ShardRun(0, kwargs["files"], 1, None, "retained failure", 0.1, "unused", 15)
 
     monkeypatch.setattr(lsp, "_run_one_shard", failed)
-    assert lsp.main(["--root", str(tmp_path), "--shards", "1"]) == 1
+    assert lsp.main(["--root", str(root), "--shards", "1", "--evidence-dir", str(reports)]) == 1
     assert observed[0].read_text() == "retained failure"
+    assert (reports / "shard-0.log").read_text() == "retained failure"
+
+
+def test_gate_refuses_to_overwrite_an_existing_evidence_directory(monkeypatch, tmp_path):
+    root = tmp_path / "source"
+    root.mkdir()
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    marker = reports / "prior-result"
+    marker.write_text("preserve")
+    monkeypatch.setattr(lsp, "discover_test_files", lambda *a, **kw: {"tests/fixture.py": 1})
+    assert lsp.main(["--root", str(root), "--evidence-dir", str(reports)]) == 2
+    assert marker.read_text() == "preserve"
+
+
+def test_gate_rejects_evidence_under_the_source_checkout(monkeypatch, tmp_path):
+    monkeypatch.setattr(lsp, "discover_test_files", lambda *a, **kw: {"tests/fixture.py": 1})
+    reports = tmp_path / "reports"
+    assert lsp.main(["--root", str(tmp_path), "--evidence-dir", str(reports)]) == 2
+    assert not reports.exists()
 
 
 def test_shard_progress_is_readable_before_the_child_finishes(monkeypatch, tmp_path):

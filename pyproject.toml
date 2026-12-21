@@ -33,6 +33,7 @@ dependencies = [
 aividio = "aividio.cli:main"
 aividio-mcp = "video_studio.mcp_server:main"
 aividio-creator = "video_studio.creator.cli:main"
+vidmation = "aividio.cli:main"
 video-studio = "video_studio.cli:main"
 video-studio-mcp = "video_studio.mcp_server:main"
 video-studio-creator = "video_studio.creator.cli:main"

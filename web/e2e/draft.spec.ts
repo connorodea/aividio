@@ -9,6 +9,7 @@ const EDITED = "The moon pulls the sea toward it.\n\nThat bulge of water is the 
 test("write a draft, edit it, render it", async ({ page }) => {
   test.setTimeout(300_000);
   await page.goto("/login");
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key").fill(apiKey);
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL((url) => url.pathname === "/");

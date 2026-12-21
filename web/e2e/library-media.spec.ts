@@ -6,7 +6,8 @@ test.skip(!asset || !owner || !foreign, "Set an imported PNG and two local works
 test("a private library file opens after login and supports seeking only in its own workspace", async ({ page }) => {
   const path = `/library/${asset}`;
   await page.goto(path);
-  await expect(page.getByRole("heading", { name: "Log in with an API key" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to AIVIDIO" })).toBeVisible();
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(owner!);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/library/${asset}$`));

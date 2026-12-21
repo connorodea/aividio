@@ -470,7 +470,7 @@ def build_filtergraph(
         labels.append(f"[v{i}][a{i}]")
     parts.append(f"{''.join(labels)}concat=n={len(labels)}:v=1:a=1[vc][ac]")
     cw, ch, cx, cy = crop
-    chain = f"[vc]fps={fps},crop={cw}:{ch}:{cx}:{cy},scale={width}:{height}:flags=lanczos,setsar=1"
+    chain = f"[vc]fps={fps}:eof_action=pass,crop={cw}:{ch}:{cx}:{cy},scale={width}:{height}:flags=lanczos,setsar=1"
     if zoom_expr and zoom_expr != "1":
         # y biased up: on a talking head the face sits in the upper half, so punch-ins move towards it.
         chain += f",zoompan=z='{zoom_expr}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)*0.4':d=1:s={width}x{height}:fps={fps}"
@@ -522,7 +522,8 @@ def render_upload(
     broll_slots, broll_args = broll_inputs(broll_slots)
     graph = work_dir / "upload_filters.txt"
     graph.write_text(build_filtergraph(edl, crop, zoom_expr, *size, broll_slots=broll_slots))
-    total_s = edl.duration_ms / 1000
+    # A source-frame edit can be shorter than one output frame (e.g. 120 fps -> 30 fps).
+    total_s = max(edl.duration_ms / 1000, 1 / FPS)
     tmp = out_path.with_suffix(".partial.mp4")
     cmd = [
         _ffmpeg(), "-hide_banner", "-y",

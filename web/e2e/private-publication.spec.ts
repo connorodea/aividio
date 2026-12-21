@@ -6,7 +6,8 @@ test.skip(!slug || !owner || !foreign, "Set a local private publication and its 
 test("a private share page plays the signed render and its pinned captions only for the owner", async ({ page }) => {
   const path = `/published/${slug}`;
   await page.goto(path);
-  await expect(page.getByRole("heading", { name: "Log in with an API key" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to AIVIDIO" })).toBeVisible();
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(owner!);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/published/${slug}$`), { timeout: 30_000 });

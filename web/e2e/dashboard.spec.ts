@@ -9,6 +9,7 @@ const RENDER_TIMEOUT_MS = Number(process.env.E2E_RENDER_TIMEOUT_MS ?? 300_000);
 
 async function login(page: Page) {
   await page.goto("/login");
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key").fill(apiKey);
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL((url) => url.pathname === "/");
@@ -43,21 +44,22 @@ async function expectFormControlsLabelled(page: Page) {
 test("redirects to /login when logged out", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/login/);
-  await expect(page.getByRole("heading", { name: "Log in with an API key" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to AIVIDIO" })).toBeVisible();
 });
 
 test("wrong API key shows the alert 'API key not recognised'", async ({ page }) => {
   await page.goto("/login");
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key").fill(`e2e-invalid-${crypto.randomUUID()}`);
   await page.getByRole("button", { name: "Log in" }).click();
   // Next.js also renders an empty role="alert" route announcer, so match by text.
   await expect(page.getByRole("alert").filter({ hasText: "API key not recognised" })).toBeVisible();
 });
 
-test("login lands on the dashboard with the Jobs heading", async ({ page }) => {
+test("login lands on the dashboard with the recent jobs heading", async ({ page }) => {
   await login(page);
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Jobs" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recent jobs", exact: true })).toBeVisible();
 });
 
 test("a created job completes and serves its artifacts", async ({ page }) => {

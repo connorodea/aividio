@@ -1,10 +1,18 @@
 import argparse
+import tomllib
+from pathlib import Path
 
 import pytest
 
 from aividio import __version__
 from aividio.cli import main
 from video_studio.cli import build_parser
+
+
+def test_vidmation_console_command_uses_the_canonical_application():
+    config = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text())
+    scripts = config["project"]["scripts"]
+    assert scripts["vidmation"] == scripts["aividio"] == "aividio.cli:main"
 
 
 def test_canonical_version_identifies_aividio(capsys):

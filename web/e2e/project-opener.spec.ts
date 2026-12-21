@@ -29,7 +29,8 @@ for (const staleKey of [false, true]) {
     }
     const suffix = `/projects/${fixture.ready}?asset=${fixture.singleAsset}&composition=${fixture.ready.slice(0, 5)}`;
     await page.goto(suffix);
-    await expect(page.getByRole("heading", { name: "Log in with an API key" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in to AIVIDIO" })).toBeVisible();
+    await page.getByRole("tab", { name: "API key", exact: true }).click();
     await page.getByLabel("API key", { exact: true }).fill(fixture.ownerKey);
     await page.getByRole("button", { name: "Log in", exact: true }).click();
     await expect(page).toHaveURL(url => url.pathname + url.search === suffix);

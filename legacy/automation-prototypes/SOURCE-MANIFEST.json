@@ -4604,5 +4604,21 @@
         "sha": "3690a4c3efb3a201ef5f815d2038034c98b69665"
       }
     ]
+  },
+  {
+    "repository": "connorodea/vidmation",
+    "canonical_repository": "connorodea/aividio",
+    "source_commit": "a2dc354823602d66a31767cddf4db9bd700b63a6",
+    "destination": "legacy/automation-prototypes/vidmation",
+    "files": [
+      {
+        "path": "src/vidmation/web/app.py",
+        "sha": "a82408398e22ade3bb1ed02193c203fea4826126"
+      }
+    ],
+    "shared_source_manifest": "legacy/automation-prototypes/vidmation/AIVIDIO-IMPORT.json",
+    "shared_file_count": 232,
+    "excluded": [],
+    "note": "The original GitHub Vidmation URL redirects to canonical Aividio. Duplicate source is mapped to existing legacy/aividio files; one distinct historical web entry point is preserved here."
   }
 ]

@@ -8,6 +8,7 @@ test.skip(!apiKey || !mode, "set E2E_API_KEY and E2E_AGENT=on|off to run the age
 
 async function login(page: Page) {
   await page.goto("/login");
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key").fill(apiKey);
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL((url) => url.pathname === "/");
@@ -76,7 +77,8 @@ test("on: chat makes a job, destructive tools wait for a grant, history shows it
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByTestId("agent-run")).toHaveCount(3);
   await expect(page.getByTestId("agent-action").first()).toContainText("cancel_job: ok");
-  expect((await (await page.request.get(`/api/jobs/${jobId}`)).json()).status).toBe("cancelled");
+  await expect.poll(async () => (await (await page.request.get(`/api/jobs/${jobId}`)).json()).status,
+    { timeout: 120_000 }).toBe("cancelled");
 
   // Opening the conversation from a fresh page shows the same story.
   await page.goto(`/agent?c=${id}`);

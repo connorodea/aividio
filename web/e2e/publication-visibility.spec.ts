@@ -48,7 +48,8 @@ test("a visitor can play an unlisted or public cut until the owner withdraws sha
   expect((await request.get(sharedSrc)).status()).toBe(404);
   expect((await request.get(shared.download + "?captions=true")).status()).toBe(404);
   await page.goto(first.path);
-  await expect(page.getByRole("heading", { name: "Log in with an API key" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to AIVIDIO" })).toBeVisible();
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(key!);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await expect(player).toBeVisible();
