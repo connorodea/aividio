@@ -61,16 +61,22 @@ healthy() {
   return 1
 }
 # Retain immutable image identities and compose snapshots. Never prune rollback images here.
-ids=''
-for image in "video-studio-api:$TAG" "video-studio-web:$TAG"; do
-  id="$(docker image inspect --format '{{.Id}}' "$image")" || { log "image $image is not loaded"; exit 1; }
-  ids+="$id"$'\n'
-done
-if [[ -f "images.$TAG.ids" ]]; then
-  [[ "$(cat "images.$TAG.ids")" == "${ids%$'\n'}" ]] || { log 'versioned image was replaced'; exit 1; }
-else
-  printf '%s' "$ids" > "images.$TAG.ids"
-fi
+check_images() {
+  local target="$1" retained="$2" ids='' id image
+  if [[ "$retained" == 1 && ! -s "images.$target.ids" ]]; then
+    log "image identities for $target are not retained"; return 1
+  fi
+  for image in "video-studio-api:$target" "video-studio-web:$target"; do
+    id="$(docker image inspect --format '{{.Id}}' "$image")" || { log "image $image is not loaded"; return 1; }
+    ids+="$id"$'\n'
+  done
+  if [[ -f "images.$target.ids" ]]; then
+    [[ "$(cat "images.$target.ids")" == "${ids%$'\n'}" ]] || { log "versioned image for $target was replaced"; return 1; }
+  else
+    printf '%s' "$ids" > "images.$target.ids"
+  fi
+}
+check_images "$TAG" "$ROLLBACK" || exit 1
 if (( ROLLBACK )); then
   [[ -n "$previous" && -f "compose.prod.$TAG.yaml" && -s "schema.$TAG" ]] || { log 'rollback version is not retained'; exit 1; }
   live="$(schema "$previous")"
@@ -129,6 +135,8 @@ log "health check failed for $TAG"
 if [[ -n "$previous" && "$previous" != "$TAG" ]]; then
   live="$(schema "$TAG")"
   if [[ -n "$live" && "$live" == "$prior_schema" ]]; then
+    [[ -f "compose.prod.$previous.yaml" ]] || { log 'automatic rollback blocked: compose snapshot is not retained'; exit 1; }
+    check_images "$previous" 1 || { log 'automatic rollback blocked: retained image identities do not match'; exit 1; }
     log "rolling back to $previous"
     # shellcheck disable=SC2046
     rollback_services="$(app_services_for "$previous")" || { log 'invalid rollback compose'; exit 1; }

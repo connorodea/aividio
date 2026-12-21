@@ -59,12 +59,16 @@ def server(tmp_path):
     (app / "compose.prod.yaml").write_text("services: {}\n")
     (app / "compose.prod.0.7.0.yaml").write_text("services: {}\n")
     (app / "schema.0.7.0").write_text("schema_a\n")
+    (app / "images.0.7.0.ids").write_text("sha256:video-studio-api:0.7.0\nsha256:video-studio-web:0.7.0\n")
     fake = bins / "docker"
     fake.write_text("""#!/usr/bin/env python3
 import os, pathlib, sys, time
 p=pathlib.Path(os.environ["VS_DEPLOY_APP_DIR"]); a=sys.argv[1:]; tag=os.environ.get("VS_IMAGE_TAG", "")
 with (p/"commands").open("a") as f: f.write(tag+" "+" ".join(a)+"\\n")
-if a[:2]==["image","inspect"]: print("sha256:"+a[-1]); sys.exit(0)
+if a[:2]==["image","inspect"]:
+    if os.environ.get("MISSING_IMAGE_TAG") and a[-1].endswith(":"+os.environ["MISSING_IMAGE_TAG"]): sys.exit(1)
+    replaced=a[-1].endswith(":0.7.0") and (p/"replace-prior-images").exists()
+    print("sha256:"+a[-1]+("-replaced" if replaced else "")); sys.exit(0)
 if a[0]=="inspect": print("true 0"); sys.exit(0)
 if "psql" in a: print((p/"database-schema").read_text().strip()); sys.exit(0)
 if a[-2:]==["config","--services"]:
@@ -73,7 +77,9 @@ if a[-2:]==["config","--services"]:
     print("api\\nworker\\nweb"); sys.exit(0)
 if a[-3:]==["run","--rm","migrate"] and os.environ.get("NEW_SCHEMA"):
     (p/"database-schema").write_text(os.environ["NEW_SCHEMA"]+"\\n")
-if "up" in a and "api" in a: (p/"running-tag").write_text(tag)
+if "up" in a and "api" in a:
+    (p/"running-tag").write_text(tag)
+    if tag=="0.8.0" and os.environ.get("REPLACE_PREVIOUS_ON_START"): (p/"replace-prior-images").write_text("replaced")
 """)
     fake.chmod(0o755)
     curl = bins / "curl"
@@ -144,6 +150,37 @@ def test_failed_health_restores_previous_same_schema_version(server):
     assert "rolled back to 0.7.0" in result.stdout
     assert (app / "running-tag").read_text() == "0.7.0"
     assert (app / "CURRENT_TAG").read_text().strip() == "0.7.0"
+
+
+@pytest.mark.parametrize("failure", ["replaced", "missing", "unretained", "missing-compose"])
+def test_failed_health_checks_previous_image_identity_before_recovery(server, failure):
+    app, run = server
+    extra = {"FAIL_VERSION": "0.8.0"}
+    if failure == "replaced":
+        extra["REPLACE_PREVIOUS_ON_START"] = "1"
+    elif failure == "missing":
+        extra["MISSING_IMAGE_TAG"] = "0.7.0"
+    elif failure == "unretained":
+        (app / "images.0.7.0.ids").write_text("")
+    else:
+        (app / "compose.prod.0.7.0.yaml").rename(app / "preserved-compose.0.7.0.yaml")
+    result = run("0.8.0", **extra)
+    assert result.returncode == 1
+    assert "automatic rollback blocked" in result.stdout
+    assert "rolled back to 0.7.0" not in result.stdout
+    assert (app / "running-tag").read_text() == "0.8.0"
+    assert (app / "CURRENT_TAG").read_text().strip() == "0.7.0"
+    commands = (app / "commands").read_text()
+    assert "0.7.0 compose -f compose.prod.0.7.0.yaml up" not in commands
+
+
+def test_manual_rollback_requires_previously_recorded_image_identity(server):
+    app, run = server
+    (app / "images.0.7.0.ids").write_text("")
+    result = run("--rollback", "0.7.0")
+    assert result.returncode == 1
+    assert "image identities for 0.7.0 are not retained" in result.stdout
+    assert not (app / "running-tag").exists()
 
 
 def test_changed_schema_never_automatically_rolls_back_or_downgrades(server):
