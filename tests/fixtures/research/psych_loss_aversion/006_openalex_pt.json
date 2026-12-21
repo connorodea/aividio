@@ -1,0 +1,10 @@
+{
+ "method": "GET",
+ "url": "https://api.openalex.org/works",
+ "params": {
+  "search": "prospect theory",
+  "per-page": "5"
+ },
+ "status": 200,
+ "body": "{\"results\": []}"
+}

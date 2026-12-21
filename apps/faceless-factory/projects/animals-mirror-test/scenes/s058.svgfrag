@@ -1,0 +1,10 @@
+<rect width="1920" height="1080" fill="#7fa7e0"/><rect y="880" width="1920" height="200" fill="#8f8f8f"/><path d="M0 880 H1920" stroke="#1d1d1d" stroke-width="6"/>
+<g filter="url(#ink)">
+<use href="#prop-check" transform="translate(420 520) scale(1.8)"/>
+<g transform="translate(960 620) scale(2)">
+<path d="M-90 0 C-40 -80 40 -70 90 0 C40 70 -40 80 -90 0Z" fill="#ffd95a" stroke="#1d1d1d" stroke-width="4" stroke-linejoin="round"/>
+<path d="M-84 0 L-150 -55 L-140 0 L-150 55Z" fill="#ffd95a" stroke="#1d1d1d" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="45" cy="-14" r="9" fill="#1d1d1d"/>
+</g>
+<g transform="translate(1560 480) scale(2.6)"><use href="#prop-question"/></g>
+</g>

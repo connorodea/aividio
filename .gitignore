@@ -1,45 +1,70 @@
-# Python
 __pycache__/
 *.py[cod]
 *$py.class
+*.so
+.Python
+/build/
+/develop-eggs/
+/dist/
+/downloads/
+/eggs/
+.eggs/
+/lib/
+/lib64/
+/parts/
+/sdist/
+/var/
+/wheels/
 *.egg-info/
-dist/
-build/
+.installed.cfg
 *.egg
 
-# Environment
-.env
-.venv/
+.venv
 venv/
+ENV/
 env/
 
-# Data
-data/
-output/
-*.mp4
-*.mp3
-*.wav
-*.webm
+.env
+.env.setup-*
+.env.local
+.env.*.local
 
-# IDE
-.idea/
 .vscode/
+.idea/
 *.swp
 *.swo
+*~
 
-# OS
 .DS_Store
 Thumbs.db
 
-# Whisper model cache
-*.pt
+*.db
+*.sqlite
+*.sqlite3
 
-# YouTube OAuth tokens
-*token*.json
-*client_secret*.json
+.pytest_cache/
+.coverage
+htmlcov/
 
-# Frontend
-frontend/node_modules/
-frontend/.next/
-frontend/.turbo/
-.venv-test/
+video_data/
+tmp/
+logs/
+
+# IDE
+.history/
+
+/var/
+.ruff_cache/
+
+# Claude Code runtime files
+.claude/*.lock
+.claude/settings.local.json
+
+# web dashboard
+web/node_modules/
+web/.next/
+web/next-env.d.ts
+*.tsbuildinfo
+web/test-results/
+web/playwright-report/
+videos/

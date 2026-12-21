@@ -1,0 +1,79 @@
+[
+  {
+    "kind": "video",
+    "path": "media/pexels_15385670.mp4",
+    "provenance": {
+      "author": "Dimitri Baret",
+      "license": "Pexels License",
+      "source": "pexels",
+      "url": "https://www.pexels.com/video/videographie-0165-15385670/"
+    },
+    "sha256": "f69e42f85370bfdfd0956789bd892a70b6ca0a5c51bae5a95a048fdf98cbe4b9"
+  },
+  {
+    "kind": "video",
+    "path": "media/pexels_6521674.mp4",
+    "provenance": {
+      "author": "Ahmet Akpolat",
+      "license": "Pexels License",
+      "source": "pexels",
+      "url": "https://www.pexels.com/video/video-of-cars-on-a-bridge-6521674/"
+    },
+    "sha256": "875240dc7e974c9d13f36d789d4bb128a48979bd69ce99fb1a7d86ce5e2bc18d"
+  },
+  {
+    "kind": "video",
+    "path": "media/pexels_9790183.mp4",
+    "provenance": {
+      "author": "Kindel Media",
+      "license": "Pexels License",
+      "source": "pexels",
+      "url": "https://www.pexels.com/video/an-electric-car-charging-9790183/"
+    },
+    "sha256": "4090a619377da8897e48b9bc2c92abed6ef192790f950569ff18801a4633539c"
+  },
+  {
+    "kind": "video",
+    "path": "media/pexels_33171954.mp4",
+    "provenance": {
+      "author": "Efrem  Efre",
+      "license": "Pexels License",
+      "source": "pexels",
+      "url": "https://www.pexels.com/video/aerial-view-of-cars-crossing-suspension-bridge-33171954/"
+    },
+    "sha256": "9e9ec07bf62fbd54314aefdef835d6f0f69d77cee62213b4ba443b8f4a91bb49"
+  },
+  {
+    "kind": "video",
+    "path": "media/pexels_35492906.mp4",
+    "provenance": {
+      "author": "Anastasia Samborskaya",
+      "license": "Pexels License",
+      "source": "pexels",
+      "url": "https://www.pexels.com/video/urban-train-crossing-grey-city-bridge-35492906/"
+    },
+    "sha256": "084d19e28a883b8937c47b062688fa1de81368dff7c188e215f1801111c4dd52"
+  },
+  {
+    "kind": "video",
+    "path": "media/pexels_27970207.mp4",
+    "provenance": {
+      "author": "Pho Tomass",
+      "license": "Pexels License",
+      "source": "pexels",
+      "url": "https://www.pexels.com/video/reach-27970207/"
+    },
+    "sha256": "f8126bf5760f015614b5d8f7ee85069ac755f6ef45b1860214fc5428b9b36f9d"
+  },
+  {
+    "kind": "video",
+    "path": "media/pexels_34729699.mp4",
+    "provenance": {
+      "author": "\uc601\ud0dc \uacfd",
+      "license": "Pexels License",
+      "source": "pexels",
+      "url": "https://www.pexels.com/video/sunset-drive-across-a-suspension-bridge-34729699/"
+    },
+    "sha256": "4990bc4f2f6a9691d8f6e8a29c4cff0dc5f1649056cae0e0573e185e7284a208"
+  }
+]

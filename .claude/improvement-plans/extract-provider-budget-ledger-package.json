@@ -1,0 +1,42 @@
+{
+  "id": "extract-provider-budget-ledger-package",
+  "title": "Extract PostgreSQL-locked transactional AI cost ledger into provider-budget-ledger package",
+  "category": "architecture",
+  "impact": "medium",
+  "effort": "medium",
+  "objective": "Extract the transactional PostgreSQL advisory-locked provider budget ledger (`reserve -> record_request -> settle / release / mark_uncertain` + crash reconciliation) from `feat/p0-budget-recovery` into a standalone `provider-budget-ledger` Python package for all future AI/media apps.",
+  "context": "Audit finding FUTURE-04: Every AI SaaS or multi-agent app faces the exact same paid-API failure modes (concurrent cap races, double billing after worker crash before response parsing, un-reconciled async predictions). Video Studio's `providers/budget.py` (hardened by `b167df6` and `harden-budget-settlement-and-provider-idempotency`) is a general-purpose SQLAlchemy + Postgres solution worth reusing across all future software.",
+  "source_of_truth": [
+    "docs/audits/2026-12-12-comprehensive-audit.md",
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/review-p0.md",
+    "src/video_studio/providers/budget.py"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Package must enforce fail-closed PostgreSQL advisory locking (`pg_advisory_xact_lock`) when caps are enabled and include concurrency stress tests.",
+    "Keep provider-specific price sheets and reconciliation probes behind clean Python `Protocol` interfaces."
+  ],
+  "execution_steps": [
+    "Complete `harden-budget-settlement-and-provider-idempotency` first so the extracted state machine includes settlement overage guards and fail-closed dialect checks.",
+    "Extract the ledger ORM model, Alembic migration template, `BudgetLedger` state machine, `ProviderReconciler` protocol, and price-sheet loader into `provider-budget-ledger` with zero `video_studio` imports.",
+    "Port the PostgreSQL concurrency race tests, crash-recovery tests, and tenant-isolation tests into the standalone package.",
+    "Document a 20-line FastAPI/Celery integration guide in the package README."
+  ],
+  "acceptance_criteria": [
+    "`provider-budget-ledger` passes ruff, type checks, and PostgreSQL concurrency + crash-reconciliation pytest suite standalone.",
+    "Zero imports from `video_studio` exist in the extracted package."
+  ],
+  "non_goals": [
+    "Building Stripe payment processing or tax/invoicing inside the budget ledger package."
+  ],
+  "dependencies": [
+    "feat/p0-budget-recovery",
+    "harden-budget-settlement-and-provider-idempotency"
+  ],
+  "stop_conditions": [
+    "Owner decision on standalone repo name/namespace (`connorodea/provider-budget-ledger`)."
+  ],
+  "status": "proposed"
+}

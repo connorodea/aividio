@@ -1,0 +1,8 @@
+{
+  "repository": "connorodea/ai-youtube-pipeline-deepinfra",
+  "source_commit": "cd7549b5322ca7aa6691dafe7a4cac4b9573541d",
+  "destination": "legacy/automation-prototypes/ai-youtube-pipeline-deepinfra",
+  "excluded": [],
+  "history_archive": "ai-youtube-pipeline-deepinfra.bundle",
+  "status": "source-preserved; superseded runtime is not installed"
+}

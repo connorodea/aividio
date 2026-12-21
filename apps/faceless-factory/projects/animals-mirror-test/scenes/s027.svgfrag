@@ -1,0 +1,8 @@
+<rect width="1920" height="1080" fill="#d49a5a"/><rect y="880" width="1920" height="200" fill="#8f8f8f"/><path d="M0 880 H1920" stroke="#1d1d1d" stroke-width="6"/>
+<g filter="url(#ink)">
+<use href="#body-shrug" x="760" y="590"/>
+<use href="#head-worried" x="760" y="528"/>
+<ellipse cx="760" cy="543" rx="14" ry="9" fill="#e0525e" stroke="#1d1d1d" stroke-width="3"/>
+<use href="#prop-mirror" transform="translate(1200 704) scale(1.6)"/>
+<use href="#prop-check" transform="translate(1640 420) scale(1.6)"/>
+</g>

@@ -1,0 +1,8 @@
+{
+  "repository": "connorodea/faceless-ig",
+  "source_commit": "eb9f098f0d949e5ca1a7182110063e91d648ae6d",
+  "destination": "legacy/automation-prototypes/faceless-ig",
+  "excluded": [],
+  "history_archive": "faceless-ig.bundle",
+  "status": "source-preserved; superseded runtime is not installed"
+}

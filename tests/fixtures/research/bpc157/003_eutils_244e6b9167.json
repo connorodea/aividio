@@ -1,0 +1,14 @@
+{
+ "method": "GET",
+ "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+ "status": 200,
+ "params": {
+  "tool": "video-studio",
+  "db": "pubmed",
+  "term": "(\"BPC-157\" OR \"Body Protection Compound 157\" OR \"PL 14736\" OR \"pentadecapeptide BPC-157\" OR \"stable gastric pentadecapeptide\") AND (randomized controlled trial[pt] OR clinical trial[pt] OR meta-analysis[pt])",
+  "retmax": "4",
+  "retmode": "json",
+  "sort": "relevance"
+ },
+ "body": "{\"header\":{\"type\":\"esearch\",\"version\":\"0.3\"},\"esearchresult\":{\"count\":\"0\",\"retmax\":\"0\",\"retstart\":\"0\",\"idlist\":[],\"translationset\":[],\"querytranslation\":\"(\\\"BPC-157\\\"[All Fields] OR \\\"Body Protection Compound 157\\\"[All Fields] OR \\\"PL 14736\\\"[All Fields] OR \\\"pentadecapeptide BPC-157\\\"[All Fields] OR \\\"stable gastric pentadecapeptide\\\"[All Fields]) AND (\\\"randomized controlled trial\\\"[Publication Type] OR \\\"clinical trial\\\"[Publication Type] OR \\\"meta-analysis\\\"[Publication Type])\",\"warninglist\":{\"phrasesignored\":[],\"quotedphrasesnotfound\":[],\"outputmessages\":[\"No items found.\"]}}}\n"
+}

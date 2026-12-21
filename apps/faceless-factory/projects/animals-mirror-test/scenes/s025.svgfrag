@@ -1,0 +1,16 @@
+<rect width="1920" height="1080" fill="#a8dcc4"/><rect y="880" width="1920" height="200" fill="#8f8f8f"/><path d="M0 880 H1920" stroke="#1d1d1d" stroke-width="6"/>
+<g filter="url(#ink)">
+<use href="#body-present" x="460" y="590"/>
+<g transform="translate(460 528)">
+<use href="#head-curious"/>
+<circle cx="-22" cy="-6" r="15" fill="none" stroke="#1d1d1d" stroke-width="5"/>
+<circle cx="22" cy="-6" r="15" fill="none" stroke="#1d1d1d" stroke-width="5"/>
+<path d="M-7 -6 h14" stroke="#1d1d1d" stroke-width="5" stroke-linecap="round"/>
+</g>
+<g transform="translate(660 400)">
+<rect x="0" y="0" width="200" height="250" rx="6" fill="#fbe1e4" stroke="#1d1d1d" stroke-width="6"/>
+<text x="100" y="110" font-family="Chalkboard SE, Comic Sans MS, sans-serif" font-size="40" font-weight="700" text-anchor="middle" fill="#1d1d1d">MARK</text>
+<text x="100" y="165" font-family="Chalkboard SE, Comic Sans MS, sans-serif" font-size="40" font-weight="700" text-anchor="middle" fill="#1d1d1d">TEST</text>
+</g>
+<use href="#prop-magnifier" transform="translate(1300 560) scale(1.8)"/>
+</g>

@@ -1,0 +1,40 @@
+{
+  "id": "add-default-run-3d-determinism-and-tenant-matrix",
+  "title": "Add default-run 3D determinism test and parameterized cross-tenant 404 matrix",
+  "category": "missing-tests",
+  "impact": "medium",
+  "effort": "small",
+  "objective": "Ensure 3D Three.js camera shot determinism is verified on every default gate run (without requiring external Sculta binary) and guarantee cross-tenant 404 isolation across all /v1/* tenant-owned resource families in one parameterized test matrix.",
+  "context": "Audit finding TST-03 & review-p0.md:76,83: On feat/sculta-3d, the MP4 turntable test skips whenever the Sculta CLI is absent and lacks a two-render SHA-256 equality check. Meanwhile, cross-tenant 404 isolation tests are scattered ad-hoc across individual files rather than enforced systematically across Studio, Creative, Commissioning, Budget, Renders, and Publications routes.",
+  "source_of_truth": [
+    "docs/audits/2026-12-12-comprehensive-audit.md",
+    "tests/test_security.py",
+    "src/video_studio/api.py"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Fixture GLB for 3D determinism must be tiny (<20 KB), original/MIT-safe, and produce identical frame hashes across two independent renders."
+  ],
+  "execution_steps": [
+    "Commit a minimal procedurally generated MIT cube/pyramid `.glb` test fixture (<10 KB) under `tests/fixtures/` and add a default-run test asserting two headless Chromium Three.js renders produce identical SHA-256 frame digests (running whenever Chromium+FFmpeg are present, with explicit contract documentation for silent 1080x1080 vs 9:16).",
+    "Create `tests/test_tenant_isolation_matrix.py` provisioning two tenants (A and B) and verifying tenant B receives HTTP 404 (never 200/403/500) on GET/PATCH/DELETE/action endpoints for Tenant A's jobs, drafts, uploads, presets, channels, publications, studio projects/assets, creative designs/batches, commissions, budget entries, and renders.",
+    "Verify the matrix runs cleanly against Postgres (:55432)."
+  ],
+  "acceptance_criteria": [
+    "`uv run pytest -q tests/test_tenant_isolation_matrix.py` passes with 100% 404 assertions across all listed resource families.",
+    "3D two-render SHA-256 determinism test executes without skipping when Chromium+FFmpeg are installed."
+  ],
+  "non_goals": [
+    "Installing GPL Sculta binary into the repository tree."
+  ],
+  "dependencies": [
+    "feat/sculta-3d",
+    "feat/backend-timeline-render"
+  ],
+  "stop_conditions": [
+    "A route returns 403 or leaks metadata for another tenant's UUID (file and fix as a P0 security bug immediately)."
+  ],
+  "status": "proposed"
+}

@@ -1,0 +1,2330 @@
+type Account {
+  tenantId: UUID!
+  name: String!
+  plan: String!
+  limits: AccountLimits!
+  usage: AccountUsage!
+}
+
+type AccountLimits {
+  monthlyRenderSeconds: Int!
+  maxConcurrentJobs: Int!
+  maxVideoSeconds: Int!
+  maxUploadBytes: Float!
+  maxUploadSeconds: Int!
+  maxUploadStorageBytes: Float!
+  maxExportResolution: String!
+  allowedExportResolutions: [String!]!
+}
+
+type AccountUsage {
+  periodStart: Date!
+  periodEnd: Date!
+  renderSecondsUsed: Int!
+  jobsRunning: Int!
+}
+
+type AgentAction {
+  id: UUID!
+  runId: UUID!
+  tool: String!
+  outcome: String!
+  statusCode: Int
+  arguments: JSON
+  createdAt: DateTime!
+  finishedAt: DateTime
+}
+
+type AgentAsk {
+  id: String!
+  name: String!
+  input: JSON!
+}
+
+type AgentConversation {
+  id: UUID!
+  title: String
+  grantedTools: [String!]!
+  toolModes: JSON!
+  approvedTools: [String!]!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  messages: [AgentMessage!]
+}
+
+type AgentCosts {
+  month: String!
+  model: String!
+  priceVersion: String!
+  tenantCapUsd: Float
+  claude: ClaudeCosts!
+  provider: ProviderCosts!
+}
+
+type AgentMessage {
+  seq: Int!
+  role: String!
+  content: JSON!
+  createdAt: DateTime!
+}
+
+type AgentNote {
+  id: UUID!
+  text: String!
+  source: String!
+  runId: UUID
+  createdAt: DateTime!
+}
+
+type AgentRun {
+  id: UUID!
+  conversationId: UUID!
+  status: String!
+  stopReason: String
+  error: String
+  model: String!
+  asks: [AgentAsk!]
+  interruptedAt: DateTime
+  steersWaiting: Int!
+  toolCalls: Int!
+  modelCalls: Int!
+  inputTokens: Int!
+  outputTokens: Int!
+  cacheWriteTokens: Int!
+  cacheReadTokens: Int!
+  claudeUsd: Float!
+  claudeUnsettledUsd: Float!
+  startedAt: DateTime!
+  finishedAt: DateTime
+}
+
+type AgentSchedule {
+  id: UUID!
+  name: String!
+  prompt: String!
+  cron: String!
+  timeZone: String!
+  missedPolicy: String!
+  mode: String!
+  delaySeconds: Int
+  maxRuns: Int
+  runsDone: Int!
+  status: String!
+  pauseReason: String
+  grantedTools: [String!]!
+  maxUsdPerRun: Float
+  maxPaidActions: Int
+  nextRunAt: DateTime
+  consecutiveFailures: Int!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type AgentStatus {
+  available: Boolean!
+  reason: String
+  model: String!
+  tenantMonthUsd: Float!
+}
+
+type AgentTool {
+  name: String!
+  description: String!
+  paid: Boolean!
+  needsGrant: Boolean!
+}
+
+type AgentTurn {
+  run: AgentRun!
+  reply: String
+}
+
+type Asset {
+  name: String!
+  sizeBytes: Int!
+  tags: [String!]!
+  license: String
+  author: String
+}
+
+type AuthSession {
+  id: UUID!
+  tenantId: UUID!
+  userId: UUID
+  email: String
+  role: String!
+  authMethod: String!
+  userAgent: String
+  ipAddress: String
+  createdAt: DateTime!
+  lastSeenAt: DateTime
+  expiresAt: DateTime!
+  revokedAt: DateTime
+  active: Boolean!
+  current: Boolean!
+}
+
+type AvatarDisclosure {
+  sceneId: UUID!
+  aiGenerated: Boolean!
+  disclosure: JSON!
+  provenance: JSON!
+}
+
+type AvatarProviderInfo {
+  id: String!
+  name: String!
+  license: String!
+  commercialOutputAllowed: Boolean!
+  requiresExternalCredentials: Boolean!
+  requiresExplicitApproval: Boolean!
+  description: String!
+  defaultBaseUrl: String
+  configured: Boolean!
+  approvedForLiveCalls: Boolean!
+  costPerMinuteUsd: Float
+}
+
+type AvatarRenderResult {
+  scene: AvatarSceneItem!
+  jobId: UUID
+  probe: JSON
+  artifacts: [String!]!
+}
+
+type AvatarSceneItem {
+  id: UUID!
+  avatarId: String!
+  avatarKind: String!
+  sceneType: String!
+  title: String!
+  script: String!
+  voice: String!
+  voiceConsentRecorded: Boolean!
+  speed: Float!
+  lipsyncProvider: String!
+  lipsyncLicense: String!
+  commercialOutputAllowed: Boolean!
+  width: Int!
+  height: Int!
+  fps: Int!
+  backgroundColor: String!
+  captionStyle: String!
+  watermarkText: String!
+  status: String!
+  jobId: UUID
+  outputSha256: String
+  durationMs: Int
+  disclosure: JSON!
+  provenance: JSON!
+  estimate: JSON!
+  artifacts: [String!]!
+  error: String
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type BeatAlignment {
+  fps: Int!
+  frameDurationMs: Float!
+  beatCount: Int!
+  cutCount: Int!
+  interiorCutCount: Int!
+  maxErrorFrames: Float!
+  maxErrorMs: Float!
+  withinOneFrame: Boolean!
+}
+
+type BeatAnalysis {
+  engine: String!
+  license: String!
+  librosaVersion: String
+  durationS: Float!
+  sampleRate: Int!
+  tempoBpm: Float!
+  beatCount: Int!
+  beatTimes: [Float!]!
+  onsetStrengthMean: Float!
+  onsetStrengthMax: Float!
+  sections: [BeatSection!]!
+}
+
+type BeatCut {
+  index: Int!
+  startFrame: Int!
+  endFrame: Int!
+  startMs: Int!
+  endMs: Int!
+  durationMs: Int!
+  beatTimeS: Float
+  beatDeltaFrames: Float
+  beatDeltaMs: Float
+  sceneMediaId: String
+  motion: String!
+  transition: String!
+}
+
+type BeatSection {
+  index: Int!
+  startS: Float!
+  endS: Float!
+  durationS: Float!
+  meanEnergy: Float!
+}
+
+type BrollInsertRecord {
+  index: Int!
+  startMs: Int!
+  endMs: Int!
+  durationMs: Int!
+  query: String!
+  layout: String!
+  requestedLayout: String!
+  sourceMode: String!
+  assetId: String!
+  path: String!
+  container: String
+  sha256: String!
+  provenance: BrollProvenance!
+}
+
+type BrollLayout {
+  id: String!
+  aliases: [String!]!
+  description: String!
+}
+
+type BrollManifest {
+  jobId: UUID!
+  sourceUploadId: UUID
+  frequency: Int!
+  durationMs: Int!
+  insertCount: Int!
+  inserts: [BrollInsertRecord!]!
+}
+
+type BrollProvenance {
+  source: String!
+  license: String!
+  author: String
+  url: String
+  uploadId: String
+}
+
+type Channel {
+  id: UUID!
+  slug: String!
+  name: String!
+  version: Int!
+  youtubeChannelId: String
+  credential: JSON!
+  config: JSON!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type ChannelVersion {
+  version: Int!
+  config: JSON!
+  createdAt: DateTime!
+}
+
+type Character {
+  id: UUID!
+  name: String!
+  slug: String!
+  kind: String!
+  description: String
+  appearanceNotes: String
+  rigId: String
+  doodleSheet: JSON
+  defaultVoice: String
+  depictsRealPerson: Boolean!
+  consentAttestation: ConsentAttestation
+  rightsBasis: String!
+  trainingStatus: String!
+  trainingVersion: Int!
+  identityHash: String
+  poseSheetSha256: String
+  poseSheetSizeBytes: Int
+  references: [CharacterReference!]!
+  referenceCount: Int!
+  jobsUsedCount: Int!
+  recentJobIds: [String!]!
+  storageBytes: Int!
+  trainedAt: DateTime
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type CharacterReference {
+  referenceId: String!
+  filename: String!
+  canonicalExt: String!
+  sha256: String!
+  sizeBytes: Int!
+  width: Int!
+  height: Int!
+  label: String
+  createdAt: String!
+}
+
+type ClaimAudit {
+  passed: Boolean!
+  verifiedCount: Int!
+  rejectedCount: Int!
+  verifiedLinks: [ClaimSourceLink!]!
+  rejectedClaims: [RejectedClaim!]!
+}
+
+type ClaimSourceLink {
+  claimText: String!
+  sourceId: String!
+  url: String!
+  excerpt: String!
+  contentSha256: String!
+  retrievedAt: String!
+}
+
+type ClaudeCosts {
+  reconciledUsd: Float!
+  estimatedUsd: Float!
+  chargedUsd: Float!
+  reservedForReconciledUsd: Float!
+  modelCalls: Int!
+  reconciledCalls: Int!
+  estimatedCalls: Int!
+  uncertainCalls: Int!
+  refusedCalls: Int!
+  inputTokens: Int!
+  outputTokens: Int!
+  cacheWriteTokens: Int!
+  cacheReadTokens: Int!
+}
+
+input ComparableVideoInput {
+  videoId: String!
+  format: String!
+  views: Int!
+  ageDays: Float = null
+  ageBucket: String = null
+  channelSubscribers: Int = null
+  channelScale: String = null
+  title: String! = ""
+  channelId: String = null
+}
+
+type ConsentAttestation {
+  who: String!
+  when: String!
+  scope: String!
+  confirmed: Boolean!
+  attestedBy: String
+}
+
+type CustomAvatarItem {
+  id: UUID!
+  kind: String!
+  name: String!
+  description: String!
+  imageSha256: String!
+  licenseAttestation: String!
+  consentAttestation: JSON!
+  voiceId: String
+  voiceConsentRecorded: Boolean!
+  stylePreset: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type CustomVoice {
+  id: UUID!
+  voiceId: String!
+  kind: String!
+  name: String!
+  description: String!
+  language: String!
+  modelId: String!
+  modelLicense: String!
+  commercialUsePermitted: Boolean!
+  tenantPrivate: Boolean!
+  voiceboxProfileId: String
+  sampleUploadId: UUID
+  sampleSha256: String
+  sampleDurationMs: Int
+  consentRecordingUploadId: UUID
+  consentPhraseId: String
+  consentAttestation: JSON
+  consentAttestationSha256: String
+  designSpec: JSON
+  watermarkId: String!
+  previewUrl: String!
+  provenance: JSON!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+"""Date (isoformat)"""
+scalar Date
+
+"""Date with time (isoformat)"""
+scalar DateTime
+
+input DemandPointInput {
+  date: String!
+  value: Float!
+  partial: Boolean! = false
+}
+
+type DialogueScript {
+  id: UUID!
+  mode: String!
+  topic: String!
+  title: String!
+  speakers: [DialogueSpeaker!]!
+  turns: [DialogueTurnItem!]!
+  sources: [DialogueSource!]!
+  description: String!
+  provider: String!
+  jobId: UUID
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type DialogueSource {
+  id: String!
+  title: String!
+  url: String!
+  publisher: String!
+  publishedAt: String
+  summary: String!
+  retrievedAt: String
+  sha256: String
+}
+
+type DialogueSpeaker {
+  id: String!
+  name: String!
+  voice: String!
+  speed: Float!
+  role: String
+  accentColor: String
+}
+
+type DialogueTurnItem {
+  speaker: String!
+  text: String!
+  visualNote: String
+  pauseMs: Int!
+  sourceIds: [String!]!
+}
+
+type EstimatedEffort {
+  productionMode: String!
+  effortTier: String!
+  estimatedProgrammaticCostUsd: Float!
+  estimatedGenerativeCostUsd: Float!
+  estimatedTotalCostUsd: Float!
+  estimatedHours: Float
+  summary: String!
+}
+
+type ExperimentPublicationBinding {
+  publicationId: String!
+  experimentId: String!
+  variantKey: String!
+  platform: String!
+  externalPostId: String
+  postUrl: String
+  jobId: String
+  title: String!
+  state: String!
+  lastSyncedAt: String
+  lastSyncError: String
+}
+
+type ExperimentPublications {
+  experimentId: String!
+  publications: [PostAnalyticsItem!]!
+  syncedPostTotals: JSON!
+}
+
+type ExportCapabilities {
+  plan: String!
+  maxExportResolution: String!
+  allowedResolutions: [String!]!
+  allowedFps: [Int!]!
+  maxVideoSeconds: Int!
+  maxUploadSeconds: Int!
+  monthlyRenderSeconds: Int!
+  presets: JSON!
+}
+
+type FormatCostEnvelope {
+  format: String!
+  programmaticMinUsd: Float!
+  programmaticMaxUsd: Float!
+  generativeMinUsd: Float!
+  generativeMaxUsd: Float!
+  preferredMode: String
+  maxBudgetUsd: Float
+  updatedAt: DateTime
+}
+
+input FormatCostEnvelopeInput {
+  format: String!
+  programmaticMinUsd: Float!
+  programmaticMaxUsd: Float!
+  generativeMinUsd: Float!
+  generativeMaxUsd: Float!
+  preferredMode: String = null
+  maxBudgetUsd: Float = null
+}
+
+type FormatProfile {
+  id: UUID!
+  referenceProfileId: UUID
+  createdAt: DateTime!
+  profile: FormatProfileData!
+  provenance: String!
+}
+
+type FormatProfileData {
+  hookPattern: String!
+  sectionBeats: [SectionBeat!]!
+  retentionDevices: [String!]!
+  toneVoiceNotes: String!
+  cta: String
+  wpmTarget: Float
+  visualRecipe: VisualRecipe!
+}
+
+type FormatProfileSummary {
+  id: UUID!
+  referenceProfileId: UUID
+  createdAt: DateTime!
+  hookPattern: String!
+}
+
+"""
+The `JSON` scalar type represents JSON values as specified by [ECMA-404](https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf).
+"""
+scalar JSON @specifiedBy(url: "https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf")
+
+type Job {
+  id: UUID!
+  topic: String!
+  template: String!
+  kind: String!
+  sourceJobId: UUID
+  sourceUploadId: UUID
+  status: String!
+  stage: String
+  progress: Float!
+  detail: String
+  attempts: Int!
+  error: String
+  createdAt: DateTime!
+  startedAt: DateTime
+  finishedAt: DateTime
+  purgedAt: DateTime
+  visualStyle: String
+  qualityTier: String
+}
+
+type JobScene {
+  index: Int!
+  assetId: String!
+  kind: String!
+  path: String!
+  sha256: String!
+  startMs: Int!
+  durationMs: Int!
+  motion: String!
+  captions: [String!]!
+}
+
+type JobScenes {
+  jobId: UUID!
+  durationMs: Int!
+  width: Int!
+  height: Int!
+  fps: Int!
+  scenes: [JobScene!]!
+}
+
+type JobVersion {
+  versionNumber: Int!
+  jobId: UUID!
+  parentJobId: UUID
+  rootJobId: UUID!
+  status: String!
+  editSummary: [String!]!
+  reusedAssetIds: [String!]!
+  createdAssetIds: [String!]!
+  timelineSha256: String
+  entryHash: String
+  prevEntryHash: String
+  createdAt: String!
+}
+
+type JobVersions {
+  jobId: UUID!
+  rootJobId: UUID!
+  hashChainVerified: Boolean!
+  versions: [JobVersion!]!
+}
+
+type LinkImportCaptionJob {
+  id: UUID!
+  topic: String!
+  template: String!
+  status: String!
+  progress: Float!
+  sourceUploadId: UUID
+  createdAt: DateTime!
+}
+
+type LinkImportInspectResult {
+  url: String!
+  platform: String!
+  downloader: String!
+  externalVideoId: String
+  ssrfChecked: Boolean!
+  rightsAttestationRequired: Boolean!
+  drmCircumventionAllowed: Boolean!
+  limits: LinkImportLimits!
+}
+
+type LinkImportLimits {
+  plan: String!
+  maxVideoBytes: Int!
+  maxVideoSeconds: Int!
+}
+
+type LinkImportPlatform {
+  id: String!
+  label: String!
+  hosts: [String!]!
+  downloader: String!
+  requiresRightsAttestation: Boolean!
+  drmCircumventionAllowed: Boolean!
+  notes: String!
+}
+
+type LinkImportPlatforms {
+  platforms: [LinkImportPlatform!]!
+  licenseBases: [String!]!
+  rightsAttestationRequired: Boolean!
+  drmCircumventionAllowed: Boolean!
+  ssrfGuardEnabled: Boolean!
+  limits: LinkImportLimits!
+}
+
+type LinkImportProvenance {
+  linkImportId: UUID!
+  uploadId: UUID
+  platform: String!
+  sourceUrl: String!
+  externalVideoId: String
+  sourceTitle: String
+  sourceAuthor: String
+  downloader: String!
+  drmChecked: Boolean!
+  rightsAttested: Boolean!
+  rightsStatement: String!
+  licenseBasis: String!
+  attestedBy: String!
+  attestedAt: DateTime!
+  attribution: String
+  sha256: String
+  sizeBytes: Int
+  durationMs: Int
+  provenance: JSON!
+}
+
+type LinkImportRecord {
+  id: UUID!
+  jobId: UUID
+  uploadId: UUID
+  projectId: UUID
+  platform: String!
+  sourceUrl: String!
+  externalVideoId: String
+  sourceTitle: String
+  sourceAuthor: String
+  filename: String
+  downloader: String!
+  rightsAttested: Boolean!
+  rightsStatement: String!
+  licenseBasis: String!
+  attestedBy: String!
+  attestedAt: DateTime!
+  attribution: String
+  provenance: JSON!
+  status: String!
+  error: String
+  sizeBytes: Int
+  durationMs: Int
+  width: Int
+  height: Int
+  sha256: String
+  createdAt: DateTime!
+  completedAt: DateTime
+}
+
+type LongformJob {
+  id: UUID!
+  topic: String!
+  template: String!
+  kind: String!
+  status: String!
+  stage: String
+  progress: Float!
+  detail: String
+  attempts: Int!
+  error: String
+  orientation: String!
+  aspectRatio: String!
+  canvas: [Int!]!
+  mode: String!
+  effectiveMaxDurationS: Int
+  targetDurationS: Int
+  decisionRef: String!
+  result: JSON
+}
+
+type LongformPolicy {
+  plan: String!
+  longformAllowed: Boolean!
+  maxVideoSeconds: Int!
+  shortsMaxSeconds: Int!
+  monthlyRenderSeconds: Int!
+  renderSecondsUsed: Int!
+  renderSecondsRemaining: Int!
+  maxConcurrentJobs: Int!
+  jobsRunning: Int!
+  supportedOrientations: [String!]!
+  decisionRef: String!
+}
+
+type LongformTemplate {
+  id: String!
+  name: String!
+  description: String!
+  origin: String!
+  canvas: [Int!]!
+  orientation: String!
+  aspectRatio: String!
+  allowsLongform: Boolean!
+  templateMaxDurationS: Int
+  effectiveMaxDurationS: Int!
+  planMaxVideoSeconds: Int!
+  allowedOnPlan: Boolean!
+  voice: String
+  transition: String!
+  wordsPerCaption: Int!
+  ttsWordsPerMinute: Int!
+  tailMs: Int!
+  decisionRef: String!
+}
+
+type LongformValidation {
+  valid: Boolean!
+  allowed: Boolean!
+  template: String!
+  orientation: String
+  aspectRatio: String
+  canvas: [Int!]
+  effectiveMaxDurationS: Int
+  estimatedDurationS: Int
+  quota: JSON!
+  decisionRef: String!
+  errors: [String!]!
+}
+
+type LyricCue {
+  index: Int!
+  text: String!
+  startMs: Int!
+  endMs: Int!
+  durationMs: Int!
+  words: [LyricWord!]!
+}
+
+type LyricWord {
+  text: String!
+  startMs: Int!
+  endMs: Int!
+}
+
+type LyricsData {
+  synced: Boolean!
+  timingSource: String!
+  language: String
+  wordCount: Int!
+  cueCount: Int!
+  words: [LyricWord!]!
+  cues: [LyricCue!]!
+}
+
+type MotionGraphicsScene {
+  id: UUID!
+  name: String!
+  description: String
+  template: String!
+  spec: JSON!
+  version: Int!
+  lastRenderMeta: JSON
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type MotionGraphicsTemplate {
+  id: String!
+  category: String!
+  summary: String!
+  variants: JSON!
+  renderers: [String!]!
+  chromiumAvailable: Boolean!
+  license: String!
+  example: JSON!
+}
+
+type MusicDeleteResult {
+  deleted: Boolean!
+  trackId: String!
+}
+
+type MusicEstimate {
+  modelId: String!
+  provider: String!
+  upstreamModel: String!
+  commercialUsePermitted: Boolean!
+  licenseId: String!
+  licenseSummary: String!
+  licenseDoc: String!
+  prompt: String!
+  mood: String!
+  genre: String!
+  bpm: Int!
+  durationS: Int!
+  instrumental: Boolean!
+  paid: Boolean!
+  requiresApproval: Boolean!
+  configured: Boolean!
+  configReason: String
+  unitPriceUsd: Float
+  estimatedUsd: Float
+  priceReason: String
+  maxUsdPerTrack: Float!
+  plan: String!
+  monthlyTracksUsed: Int!
+  monthlyTracksLimit: Int!
+  remainingTracks: Int!
+}
+
+type MusicModel {
+  id: String!
+  name: String!
+  provider: String!
+  upstreamModel: String!
+  commercialUsePermitted: Boolean!
+  licenseId: String!
+  licenseSummary: String!
+  licenseDoc: String!
+  paid: Boolean!
+  unit: String!
+  unitPriceUsd: Float
+  priceEnvVar: String
+  priceReason: String
+  configured: Boolean!
+  configReason: String
+  minDurationS: Int!
+  maxDurationS: Int!
+  instrumentalOnly: Boolean!
+  supportsSeed: Boolean!
+  supportsBpm: Boolean!
+  description: String!
+}
+
+type MusicModelsCatalog {
+  models: [MusicModel!]!
+  blockedNonCommercialModels: [String!]!
+  licenseDoc: String!
+  copyrightPolicy: String!
+  plan: String!
+  maxDurationS: Int!
+  monthlyTracksUsed: Int!
+  monthlyTracksLimit: Int!
+  remainingTracks: Int!
+}
+
+type MusicTrack {
+  id: String!
+  tenantId: String!
+  title: String!
+  prompt: String!
+  modelId: String!
+  provider: String!
+  upstreamModel: String!
+  mood: String!
+  genre: String!
+  bpm: Int!
+  seed: Int!
+  instrumental: Boolean!
+  durationMs: Int!
+  sampleRate: Int!
+  channels: Int!
+  audioCodec: String!
+  contentType: String!
+  sizeBytes: Int!
+  sha256: String!
+  objectKey: String!
+  commercialUsePermitted: Boolean!
+  licenseId: String!
+  licenseSummary: String!
+  provenance: JSON!
+  costUsd: Float!
+  reservationId: String
+  mediaId: String
+  createdAt: String!
+}
+
+type MusicVideoProject {
+  id: UUID!
+  title: String!
+  audioSourceKind: String!
+  audioMediaId: UUID
+  licensedTrackId: String
+  audioProvenance: JSON!
+  beatAnalysis: BeatAnalysis!
+  beatCuts: [BeatCut!]!
+  alignment: BeatAlignment!
+  lyrics: LyricsData!
+  options: JSON!
+  jobId: UUID
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type Mutation {
+  cancelJob(id: UUID!): Job!
+  editJobScenes(id: UUID!, ops: [SceneEditOpInput!]!): Job!
+  createAgentConversation(title: String = null): AgentConversation!
+  sendAgentMessage(conversationId: UUID!, text: String!): AgentTurn!
+  answerAgentRun(conversationId: UUID!, runId: UUID!, approve: Boolean!): AgentTurn!
+
+  """Delete a clip by name; returns the deleted name."""
+  deleteAsset(name: String!): String!
+  createChannel(slug: String!, name: String!, youtubeChannelId: String, config: JSON): Channel!
+  updateChannel(id: UUID!, name: String, youtubeChannelId: String, config: JSON): Channel!
+  submitPublication(id: UUID!): Publication!
+  approvePublication(id: UUID!, metadataVersion: Int!, artifactSha256: String!): Publication!
+  schedulePublication(id: UUID!, publishAt: DateTime): Publication!
+  addAgentNote(text: String!): AgentNote!
+  deleteAgentNote(id: UUID!): AgentNote!
+  bindExperimentPublication(experimentId: UUID!, publicationId: UUID!, variant: String!): ExperimentPublicationBinding!
+  syncPostAnalytics(days: Int! = 30, startDate: Date = null, endDate: Date = null, platform: String = null, publicationId: UUID = null, approveLivePull: Boolean! = false, dryRun: Boolean! = false, partialOk: Boolean! = true): PostAnalyticsSyncResult!
+  syncExperimentAnalytics(experimentId: UUID!, days: Int! = 30, startDate: Date = null, endDate: Date = null, platform: String = null, approveLivePull: Boolean! = false, dryRun: Boolean! = false, partialOk: Boolean! = true): PostAnalyticsSyncResult!
+  createWebhookSubscription(connector: String!, targetUrl: String!, events: [String!] = null): WebhookSubscription!
+  deleteWebhookSubscription(id: String!): Boolean!
+  ingestYoutubeAnalytics(days: Int! = 28, startDate: Date = null, endDate: Date = null, publicationId: UUID = null, jobId: UUID = null, channelProfileId: UUID = null, includeRetention: Boolean! = true, approveLivePull: Boolean! = false, dryRun: Boolean! = false, partialOk: Boolean! = true): YouTubeAnalyticsIngestResult!
+  createVisualStyle(slug: String!, name: String!, promptSuffix: String!, description: String! = "", negativePrompt: String = null, defaultQualityTier: String = null): VisualStylePreset!
+  updateVisualStyle(id: String!, name: String, description: String, promptSuffix: String, negativePrompt: String, defaultQualityTier: String): VisualStylePreset!
+  deleteVisualStyle(id: String!): VisualStylePreset!
+  updateTeamMemberRole(userId: UUID!, role: String!, displayName: String = null): TeamMember!
+  removeTeamMember(userId: UUID!): TeamMember!
+  revokeTeamInvite(inviteId: UUID!): TeamInvite!
+  revokeAuthSession(sessionId: UUID!): AuthSession!
+  deleteResearchSource(sourceRef: String!): Boolean!
+  verifyResearchClaims(claims: JSON!, sourceIds: [String!], sources: JSON, strict: Boolean! = false): ClaimAudit!
+  checkResearchOriginality(title: String!, scriptBody: String!, hook: String! = "", claims: [String!], channelId: UUID, history: JSON, sourceIds: [String!], sources: JSON, thresholds: JSON, strict: Boolean! = false): OriginalityReport!
+  deleteResearchedScript(runId: UUID!): Boolean!
+  evaluateResearchedScriptRubric(runId: UUID, topic: String, script: JSON, outline: JSON, formatProfile: JSON, studyChapters: [Int!], factSheet: JSON, threshold: Float! = 7, useJudge: Boolean! = false, strict: Boolean! = false): StructureRubric!
+  deleteDialogue(id: UUID!): Boolean!
+  createMotionGraphicsScene(name: String!, spec: JSON!, description: String = null): MotionGraphicsScene!
+  updateMotionGraphicsScene(id: UUID!, name: String, description: String, spec: JSON): MotionGraphicsScene!
+  deleteMotionGraphicsScene(id: UUID!): Boolean!
+  researchTrends(queries: [String!]!, perQuery: Int! = 25, minViews: Int! = 10000, shorts: String! = "include", maxTopics: Int! = 10, channelId: UUID = null): TrendReport!
+  deleteTrendReport(id: UUID!): Boolean!
+  discoverOutliers(queries: [String!]!, perQuery: Int! = 25, minViews: Int! = 100000, shorts: String! = "include"): OutlierReport!
+  deleteOutlierReport(id: UUID!): Boolean!
+  profileReference(uploadId: UUID = null, mediaUrl: String = null, transcript: String = null, sceneThreshold: Float = null, idempotencyKey: String = null): ReferenceProfileJob!
+  deleteReferenceProfile(id: UUID!): Boolean!
+  analyzeReferenceFormat(referenceProfileId: UUID = null, transcript: String = null, urlOrId: String = null): FormatProfile!
+  measureTopicDemand(topics: [String!]!, geo: String! = "", timeframe: String! = "today_3m"): [TopicMeasurement!]!
+  researchNiche(niche: String!, seeds: [String!] = null, forbiddenTopics: [String!] = null, language: String! = "en"): [NicheCandidate!]!
+  upsertFormatEnvelope(format: String!, programmaticMinUsd: Float!, programmaticMaxUsd: Float!, generativeMinUsd: Float!, generativeMaxUsd: Float!, preferredMode: String = null, maxBudgetUsd: Float = null): FormatCostEnvelope!
+  deleteFormatEnvelope(format: String!): Boolean!
+  rankOpportunities(candidates: [OpportunityCandidateInput!]!, comparableVideos: [ComparableVideoInput!] = null, formatEnvelopes: [FormatCostEnvelopeInput!] = null, channelId: UUID = null, useOfflineProvider: Boolean! = false): OpportunityReport!
+  deleteOpportunityReport(id: UUID!): Boolean!
+  deleteMusicVideo(id: UUID!): Boolean!
+
+  """Delete a tenant-owned character; returns the deleted UUID."""
+  deleteCharacter(id: UUID!): UUID!
+
+  """Delete a tenant-owned photo-to-effect clip; returns the deleted UUID."""
+  deletePhotoEffect(id: UUID!): UUID!
+  validateLongform(template: String! = "landscape-explainer", orientation: String = "16:9", targetDurationS: Int = null, script: String = null): LongformValidation!
+  createLongformJob(topic: String!, template: String! = "landscape-explainer", orientation: String = "16:9", targetDurationS: Int = null, script: String = null, idempotencyKey: String = null): LongformJob!
+  cancelLongformJob(id: UUID!): LongformJob!
+  createCustomAvatar(name: String!, imageBase64: String!, licenseAttestation: String!, consentAttestation: JSON!, description: String! = "", voiceId: String = null, voiceConsentAttestation: String = null, stylePreset: String! = "studio_neutral"): CustomAvatarItem!
+  deleteCustomAvatar(id: UUID!): Boolean!
+  createAvatarScene(avatarId: String!, title: String!, script: String!, voice: String = null, voiceConsentAttestation: String = null, speed: Float! = 1, lipsyncProvider: String! = "native_lipsync", width: Int! = 1080, height: Int! = 1920, fps: Int! = 30, backgroundColor: String! = "#111827", captionStyle: String! = "clean", watermarkText: String! = "AI-GENERATED PRESENTER"): AvatarSceneItem!
+  updateAvatarScene(id: UUID!, avatarId: String, title: String, script: String, voice: String, voiceConsentAttestation: String, speed: Float, lipsyncProvider: String, width: Int, height: Int, fps: Int, backgroundColor: String, captionStyle: String, watermarkText: String): AvatarSceneItem!
+  deleteAvatarScene(id: UUID!): Boolean!
+  renderAvatarScene(id: UUID!, approveExternalProvider: Boolean! = false, asyncJob: Boolean! = false): AvatarRenderResult!
+  cloneVoice(name: String!, sampleUploadId: UUID!, consentAttestation: JSON!, description: String! = "", language: String! = "en-us", modelId: String, voiceboxProfileId: String): CustomVoice!
+  designVoice(name: String!, description: String!, language: String, modelId: String, gender: String, ageGroup: String, accent: String, tone: String, pitchSemitones: Float, pace: Float, warmth: Float): CustomVoice!
+  updateCustomVoice(voiceId: String!, name: String, description: String, pitchSemitones: Float, pace: Float, warmth: Float): CustomVoice!
+  deleteCustomVoice(voiceId: String!): Boolean!
+  synthesizeCustomVoice(voiceId: String!, text: String!, speed: Float): VoiceSynthesizeResult!
+  changeVoice(sourceUploadId: UUID!, targetVoiceId: String!, consentAttestation: JSON!, modelId: String, pitchShiftSemitones: Float): VoiceChangeRun!
+  deleteVoiceChangeRun(runId: UUID!): Boolean!
+  deleteSelfAvatar(id: UUID!): SelfAvatarDeletionReceipt!
+  deleteSelfAvatarRender(avatarId: UUID!, renderId: UUID!): SelfAvatarRenderDeletionReceipt!
+
+  """Dry-run estimate for an AI music generation request."""
+  estimateMusic(prompt: String!, modelId: String! = "procedural-music-v1", durationS: Int! = 15, mood: String! = "upbeat", genre: String! = "electronic", bpm: Int = null, instrumental: Boolean! = true): MusicEstimate!
+
+  """Generate a commercial-licensed original instrumental AI music track."""
+  generateMusicTrack(prompt: String!, title: String = null, modelId: String! = "procedural-music-v1", durationS: Int! = 15, mood: String! = "upbeat", genre: String! = "electronic", bpm: Int = null, seed: Int = null, instrumental: Boolean! = true, approvePaid: Boolean! = false, saveToLibrary: Boolean! = true, idempotencyKey: String = null): MusicTrack!
+
+  """Delete an owned AI music track and its stored bytes."""
+  deleteMusicTrack(trackId: UUID!): MusicDeleteResult!
+  inspectLinkImport(url: String!): LinkImportInspectResult!
+  createLinkImport(url: String!, rightsAttested: Boolean!, rightsStatement: String!, attestedBy: String!, licenseBasis: String! = "owner", attestedAt: DateTime = null, attribution: String = null, filename: String = null, createProject: Boolean! = false, name: String = null, folder: String! = "/", idempotencyKey: String = null): LinkImportRecord!
+  captionLinkImport(id: UUID!, style: String = null, aspect: String = null, idempotencyKey: String = null): LinkImportCaptionJob!
+  deleteLinkImport(id: UUID!): Boolean!
+  draftStoryboard(title: String!, brief: String = null, script: String = null, captionStyle: String! = "bounce"): StoryboardGql!
+  approveStoryboard(id: UUID!, notes: String! = "", contentHash: String = null): StoryboardGql!
+  compileStoryboard(id: UUID!, seed: Int! = 0): StoryboardCompileGql!
+  deleteStoryboard(id: UUID!): Boolean!
+  upsertRetentionFormatSpec(formatKey: String!, hookWindowS: Float!, openingSegmentWindowS: Float = null, description: String! = "", specMetadata: JSON = null): RetentionFormatSpecRecord!
+  deleteRetentionFormatSpec(formatKey: String!): Boolean!
+  mapRetentionTimeline(input: JSON!): RetentionTimelineSnapshot!
+  deleteRetentionTimelineSnapshot(snapshotId: UUID!): Boolean!
+}
+
+type NicheCandidate {
+  topic: String!
+  score: Float!
+}
+
+type OidcConfig {
+  id: UUID!
+  tenantId: UUID!
+  slug: String!
+  issuer: String!
+  clientId: String!
+  hasClientSecret: Boolean!
+  authorizationEndpoint: String
+  tokenEndpoint: String
+  jwksUri: String
+  userinfoEndpoint: String
+  scopes: String!
+  allowedDomains: [String!]!
+  defaultRole: String!
+  autoProvision: Boolean!
+  enabled: Boolean!
+  callbackUrl: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+input OpportunityCandidateInput {
+  topic: String!
+  originalAngle: String!
+  format: String!
+  views: Int!
+  candidateId: String = null
+  audience: String = null
+  ageDays: Float = null
+  ageBucket: String = null
+  channelSubscribers: Int = null
+  channelScale: String = null
+  productionMode: String! = "programmatic"
+  estimatedProgrammaticCostUsd: Float = null
+  estimatedGenerativeCostUsd: Float = null
+  generativeShare: Float = null
+  estimatedHours: Float = null
+  competingVideoCount: Int = null
+  demandSeries: [DemandPointInput!] = null
+  comparableVideos: [ComparableVideoInput!] = null
+}
+
+type OpportunityConfidence {
+  score: Float!
+  level: String!
+  basis: String!
+}
+
+type OpportunityReport {
+  id: UUID!
+  createdAt: DateTime!
+  generatedAt: String!
+  channelId: UUID
+  provider: String!
+  inputHash: String!
+  ranked: [RankedOpportunity!]!
+  unranked: [UnrankedOpportunity!]!
+}
+
+type OpportunityReportSummary {
+  id: UUID!
+  createdAt: DateTime!
+  channelId: UUID
+  provider: String!
+  inputHash: String!
+  rankedCount: Int!
+  unrankedCount: Int!
+}
+
+type OriginalityReport {
+  passed: Boolean!
+  maxScriptSimilarity: Float!
+  maxTitleSimilarity: Float!
+  maxHookSimilarity: Float!
+  maxSourceContainment: Float!
+  overlappingClaims: [String!]!
+  matchedVideoIds: [String!]!
+  reasons: [String!]!
+  historyCheckedCount: Int!
+  sourcesCheckedCount: Int!
+}
+
+type OutlierCandidate {
+  videoId: String!
+  title: String!
+  channelId: String!
+  channelTitle: String!
+  views: Int!
+  durationS: Float!
+  publishedAt: String!
+  query: String!
+  isShort: Boolean!
+  channelSubscribers: Int
+  channelMedianViews: Float
+  outlierScore: Float
+  viewsPerSub: Float
+}
+
+type OutlierReport {
+  id: UUID!
+  createdAt: DateTime!
+  generatedAt: String!
+  queries: [String!]!
+  candidates: [OutlierCandidate!]!
+  quotaUnitsUsed: Int!
+}
+
+type OutlierReportSummary {
+  id: UUID!
+  createdAt: DateTime!
+  queries: [String!]!
+  candidateCount: Int!
+  quotaUnitsUsed: Int!
+}
+
+type PhotoEffectClip {
+  id: UUID!
+  effect: String!
+  motion: String!
+  aspect: String!
+  width: Int!
+  height: Int!
+  fps: Int!
+  durationMs: Int!
+  captionText: String
+  characterId: UUID
+  sourceMediaId: String
+  sourceSha256: String!
+  outputSha256: String!
+  outputSizeBytes: Int!
+  depictsRealPerson: Boolean!
+  consentAttestation: ConsentAttestation
+  rightsBasis: String!
+  verify: JSON!
+  provenance: JSON!
+  createdAt: DateTime!
+}
+
+type PostAnalyticsItem {
+  publicationId: String!
+  platform: String!
+  externalPostId: String
+  postUrl: String
+  jobId: String
+  experimentId: String
+  variantKey: String
+  title: String!
+  state: String!
+  lastSyncedAt: String
+  lastSyncError: String
+  views: Int!
+  watchSeconds: Float!
+  avgWatchS: Float
+  likes: Int!
+  comments: Int!
+  shares: Int!
+  impressions: Int
+  ctr: Float
+  engagementRate: Float
+}
+
+type PostAnalyticsSummary {
+  windowDays: Int!
+  platform: String
+  posts: [PostAnalyticsItem!]!
+  totals: PostMetricsTotals!
+  byPlatform: JSON!
+  daily: JSON!
+}
+
+type PostAnalyticsSyncResult {
+  dryRun: Boolean!
+  startDate: String!
+  endDate: String!
+  targetedCount: Int!
+  syncedCount: Int!
+  failedCount: Int!
+  experimentId: String
+  targets: JSON!
+  outcomes: [PostSyncOutcome!]!
+  experiment: JSON
+}
+
+type PostMetricsTotals {
+  views: Int!
+  watchSeconds: Float!
+  avgWatchS: Float
+  likes: Int!
+  comments: Int!
+  shares: Int!
+  impressions: Int
+  ctr: Float
+  engagementRate: Float
+}
+
+type PostSyncOutcome {
+  publicationId: String!
+  platform: String!
+  externalPostId: String
+  experimentId: String
+  variantKey: String
+  ok: Boolean!
+  syncedDays: Int!
+  error: String
+}
+
+type ProviderCosts {
+  recordedUsd: Float!
+  jobs: Int!
+  jobsWithARecord: Int!
+  agentRecordedUsd: Float!
+  agentJobs: Int!
+  notRecorded: [String!]!
+}
+
+type Publication {
+  id: UUID!
+  channelId: UUID!
+  jobId: UUID
+  platform: String!
+  state: String!
+  metadata: JSON!
+  metadataVersion: Int!
+  artifactSha256: String!
+  approvedMetadataVersion: Int
+  approvedAt: DateTime
+  publishAt: DateTime
+  publishAtLocal: String
+  displayTimezone: String!
+  externalVideoId: String
+  postUrl: String
+  hasUploadSession: Boolean!
+  attempts: Int!
+  nextAttemptAt: DateTime
+  lastError: String
+  lastErrorKind: String
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type PublicationAnalyticsDetail {
+  windowDays: Int!
+  publicationId: String!
+  platform: String!
+  externalPostId: String
+  postUrl: String
+  jobId: String
+  experimentId: String
+  variantKey: String
+  title: String!
+  state: String!
+  lastSyncedAt: String
+  lastSyncError: String
+  totals: PostMetricsTotals!
+  daily: JSON!
+}
+
+type QualityTier {
+  id: String!
+  name: String!
+  description: String!
+  imageModel: String!
+  videoModel: String!
+  imagePricePerMegapixelUsd: Float
+  videoPriceUsd: Float
+  maxUsdPerJob: Float!
+  allowedOnPlan: Boolean!
+}
+
+type Query {
+  job(id: UUID!): Job!
+  jobs(limit: Int! = 20, before: DateTime = null, status: String = null): [Job!]!
+  jobScenes(id: UUID!): JobScenes!
+  jobVersions(id: UUID!): JobVersions!
+  agentStatus: AgentStatus!
+  agentTools: [AgentTool!]!
+  agentConversations(limit: Int! = 50): [AgentConversation!]!
+  agentConversation(id: UUID!): AgentConversation!
+  agentRuns(conversationId: UUID!, limit: Int! = 50): [AgentRun!]!
+  agentActions(conversationId: UUID!, runId: UUID = null, limit: Int! = 100): [AgentAction!]!
+  agentSchedules(limit: Int! = 50): [AgentSchedule!]!
+  agentSchedule(id: UUID!): AgentSchedule!
+  assets: [Asset!]!
+
+  """Supported B-roll layouts and user-facing aliases."""
+  brollLayouts: [BrollLayout!]!
+
+  """
+  Inserted B-roll assets, layouts, hashes, and provenance for a finished job.
+  """
+  brollManifest(jobId: UUID!): BrollManifest!
+  channels: [Channel!]!
+  channel(id: UUID!): Channel!
+  channelVersion(id: UUID!, version: Int!): ChannelVersion!
+  publications(channelId: UUID = null, state: String = null, platform: String = null, limit: Int! = 100): [Publication!]!
+  publication(id: UUID!): Publication!
+  account: Account!
+  exportCapabilities: ExportCapabilities!
+  agentCosts(month: String = null): AgentCosts!
+  agentNotes: [AgentNote!]!
+  postAnalytics(days: Int! = 30, platform: String = null): PostAnalyticsSummary!
+  publicationAnalytics(publicationId: UUID!, days: Int! = 30): PublicationAnalyticsDetail!
+  experimentPublications(experimentId: UUID!): ExperimentPublications!
+  webhookSubscriptions(connector: String = null): [WebhookSubscription!]!
+  webhookSubscription(id: String!): WebhookSubscription!
+  webhookSubscriptionDeliveries(subscriptionId: String!): [WebhookSubscriptionDelivery!]!
+  youtubeAnalytics(videoFormat: String = null, jobId: UUID = null, publicationId: UUID = null, channelProfileId: UUID = null, periodStart: Date = null, periodEnd: Date = null, limit: Int! = 100): YouTubeAnalyticsListResult!
+  youtubeAnalyticsSummary(channelProfileId: UUID = null, periodStart: Date = null, periodEnd: Date = null): YouTubeSeparatedAnalyticsSummary!
+  youtubeJobAnalytics(jobId: UUID!): YouTubeJobAnalyticsResult!
+  youtubeAnalyticsRecord(recordId: UUID!): YouTubeVideoAnalyticsRecord!
+  youtubeAnalyticsDefinitions: YouTubeMetricDefinitionsResult!
+  visualStyles(origin: String = null): VisualStylesCatalog!
+  visualStyle(id: String!): VisualStylePreset!
+  teamWorkspace: TeamWorkspace!
+  teamMembers: [TeamMember!]!
+  teamMember(userId: UUID!): TeamMember!
+  teamInvites(status: String = null): [TeamInvite!]!
+  authSessions(userId: UUID = null, includeRevoked: Boolean! = false): [AuthSession!]!
+  teamOidcConfig: OidcConfig!
+  researchSources(channelId: UUID = null, kind: String = null, limit: Int! = 50, offset: Int! = 0): [ResearchSource!]!
+  researchSource(sourceRef: String!): ResearchSourceDetail!
+  researchedScripts(status: String = null, domain: String = null, limit: Int! = 50, offset: Int! = 0): [ResearchedScriptRun!]!
+  researchedScript(runId: UUID!): ResearchedScriptRunDetail!
+  dialogue(id: UUID!): DialogueScript!
+  dialogues(mode: String = null, limit: Int! = 50): [DialogueScript!]!
+  motionGraphicsTemplates: [MotionGraphicsTemplate!]!
+  motionGraphicsScenes(template: String = null, limit: Int! = 50): [MotionGraphicsScene!]!
+  motionGraphicsScene(id: UUID!): MotionGraphicsScene!
+  trendReports: [TrendReportSummary!]!
+  trendReport(id: UUID!): TrendReport!
+  outlierReports: [OutlierReportSummary!]!
+  outlierReport(id: UUID!): OutlierReport!
+  referenceVideo(url: String!): ReferenceMetadata!
+  researchQuota: ResearchQuota!
+  referenceProfiles(limit: Int! = 20): [ReferenceProfileSummary!]!
+  referenceProfile(id: UUID!): ReferenceProfile!
+  formatProfiles(limit: Int! = 20): [FormatProfileSummary!]!
+  formatProfile(id: UUID!): FormatProfile!
+  formatEnvelopes: [FormatCostEnvelope!]!
+  formatEnvelope(format: String!): FormatCostEnvelope!
+  opportunityReports: [OpportunityReportSummary!]!
+  opportunityReport(id: UUID!): OpportunityReport!
+  musicVideo(id: UUID!): MusicVideoProject!
+  musicVideos(limit: Int! = 50): [MusicVideoProject!]!
+  characters: [Character!]!
+  character(id: UUID!): Character!
+  photoEffects: [PhotoEffectClip!]!
+  photoEffect(id: UUID!): PhotoEffectClip!
+  longformPolicy: LongformPolicy!
+  longformTemplates: [LongformTemplate!]!
+  longformJobs(limit: Int! = 20, status: String = null): [LongformJob!]!
+  longformJob(id: UUID!): LongformJob!
+  longformJobVerify(id: UUID!): JSON!
+  stockAvatars: [StockAvatar!]!
+  stockAvatar(avatarId: String!): StockAvatar!
+  avatarProviders: [AvatarProviderInfo!]!
+  customAvatars(limit: Int! = 50): [CustomAvatarItem!]!
+  customAvatar(id: UUID!): CustomAvatarItem!
+  avatarScenes(avatarId: String = null, status: String = null, limit: Int! = 50): [AvatarSceneItem!]!
+  avatarScene(id: UUID!): AvatarSceneItem!
+  avatarSceneDisclosure(id: UUID!): AvatarDisclosure!
+  voiceStudioModels(capability: String = null): VoiceModelsCatalog!
+  voiceConsentPhrase(speakerName: String = null): VoiceConsentPhrase!
+  customVoices(kind: String = null): [CustomVoice!]!
+  customVoice(voiceId: String!): CustomVoice!
+  voiceChangeRuns(limit: Int! = 50): [VoiceChangeRun!]!
+  voiceChangeRun(runId: UUID!): VoiceChangeRun!
+  selfAvatarConsentTemplate: SelfAvatarConsentTemplate!
+  selfAvatars(limit: Int! = 50): [SelfAvatarItem!]!
+  selfAvatar(id: UUID!): SelfAvatarItem!
+  selfAvatarConsent(avatarId: UUID!): SelfAvatarConsent!
+  selfAvatarRenders(avatarId: UUID!, limit: Int! = 50): [SelfAvatarRenderItem!]!
+  selfAvatarRender(avatarId: UUID!, renderId: UUID!): SelfAvatarRenderItem!
+
+  """List verified commercial-use AI music models and tenant quota state."""
+  musicModels: MusicModelsCatalog!
+
+  """List generated AI music tracks for the authenticated tenant."""
+  musicTracks(modelId: String = null, mood: String = null, genre: String = null, q: String = null, limit: Int! = 50, offset: Int! = 0): [MusicTrack!]!
+
+  """Inspect one owned AI music track (404 for another tenant's track)."""
+  musicTrack(trackId: UUID!): MusicTrack!
+  linkImportPlatforms: LinkImportPlatforms!
+  linkImports(status: String = null, platform: String = null, limit: Int! = 50): [LinkImportRecord!]!
+  linkImport(id: UUID!): LinkImportRecord!
+  linkImportProvenance(id: UUID!): LinkImportProvenance!
+  storyboard(id: UUID!): StoryboardGql!
+  storyboards(limit: Int! = 50): [StoryboardGql!]!
+  retentionTimelineDefinitions: RetentionTimelineDefinitionsResult!
+  retentionFormatSpecs: RetentionFormatSpecListResult!
+  retentionFormatSpec(formatKey: String!): RetentionFormatSpecRecord!
+  retentionTimelineSnapshots(jobId: UUID = null, publicationId: UUID = null, formatKey: String = null, retentionStatus: String = null, externalVideoId: String = null, limit: Int! = 100): RetentionTimelineListResult!
+  retentionTimelineSnapshot(snapshotId: UUID!): RetentionTimelineSnapshot!
+  retentionTimelineJobSnapshots(jobId: UUID!): RetentionTimelineJobResult!
+}
+
+type RankedOpportunity {
+  rank: Int!
+  overallScore: Float!
+  topic: String!
+  audience: String!
+  originalAngle: String!
+  comparableEvidenceIds: [String!]!
+  estimatedEffort: EstimatedEffort!
+  format: String!
+  confidence: OpportunityConfidence!
+  rationale: String!
+  outlierScore: Float!
+  comparableMedianViews: Float!
+  comparableCount: Int!
+  ageBucket: String!
+  channelScale: String!
+  competitionScore: Float!
+  competingVideoCount: Int!
+  demandLevel: Float!
+  seasonalityScore: Float!
+  seasonalityIndex: Float!
+  productionSuitabilityScore: Float!
+  inputHash: String!
+}
+
+type ReferenceMetadata {
+  videoId: String!
+  title: String!
+  channelId: String!
+  channelTitle: String!
+  durationS: Float!
+  views: Int
+  likes: Int
+  comments: Int
+  publishedAt: String!
+  tags: [String!]!
+  categoryId: String
+  chapters: [VideoChapter!]!
+  channelSubscribers: Int
+  channelVideoCount: Int
+  quotaUnitsUsed: Int!
+}
+
+type ReferenceProfile {
+  id: UUID!
+  provenance: String!
+  profile: ReferenceProfileData!
+}
+
+type ReferenceProfileData {
+  durationS: Float!
+  width: Int!
+  height: Int!
+  fps: Float!
+  wordCount: Int
+  wpm: Float
+  chapterCount: Int
+  chapterLengthsS: [Float!]
+  cutTimesS: [Float!]!
+  cutsPerMin: Float!
+  shotLengths: ShotLengthDistribution!
+  sceneThreshold: Float!
+  provenance: String
+}
+
+type ReferenceProfileJob {
+  id: UUID!
+  topic: String!
+  kind: String!
+  sourceUploadId: UUID
+  status: String!
+  stage: String
+  progress: Float!
+  error: String
+  createdAt: DateTime!
+}
+
+type ReferenceProfileSummary {
+  id: UUID!
+  createdAt: DateTime!
+  mediaMs: Int!
+  wpm: Float
+  cutsPerMin: Float!
+}
+
+type RejectedClaim {
+  claimText: String!
+  sourceId: String!
+  reason: String!
+}
+
+type ResearchQuota {
+  utcDay: Date!
+  keySource: String
+  unitsUsed: Int!
+  unitsReserved: Int!
+  unitsLeft: Int
+  dailyLimit: Int
+}
+
+type ResearchSource {
+  id: UUID!
+  sourceId: String!
+  channelProfileId: UUID
+  kind: String!
+  url: String!
+  title: String!
+  contentSha256: String!
+  fetchedAt: DateTime!
+  publishedAt: String
+  bodyLength: Int!
+  createdAt: DateTime!
+}
+
+type ResearchSourceDetail {
+  id: UUID!
+  sourceId: String!
+  channelProfileId: UUID
+  kind: String!
+  url: String!
+  title: String!
+  body: String!
+  contentSha256: String!
+  fetchedAt: DateTime!
+  publishedAt: String
+  bodyLength: Int!
+  createdAt: DateTime!
+}
+
+type ResearchedScriptCitation {
+  claimId: String!
+  claimText: String!
+  study: String
+  author: String
+  year: Int
+  effect: String
+  evidenceLevel: String!
+  sources: JSON!
+}
+
+type ResearchedScriptRun {
+  id: UUID!
+  topic: String!
+  domain: String!
+  status: String!
+  title: String
+  error: String
+  claimsCount: Int!
+  sourcesCount: Int!
+  rubricScore: Float
+  jobId: UUID
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type ResearchedScriptRunDetail {
+  id: UUID!
+  topic: String!
+  domain: String!
+  status: String!
+  title: String
+  error: String
+  claimsCount: Int!
+  sourcesCount: Int!
+  rubricScore: Float
+  jobId: UUID
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  outline: JSON
+  factSheet: JSON!
+  script: JSON
+  verification: JSON!
+  citations: [ResearchedScriptCitation!]!
+  rubric: StructureRubric
+}
+
+type RetentionEventSummary {
+  eventId: String!
+  eventKind: String!
+  startMs: Int!
+  endMs: Int!
+  startS: Float!
+  endS: Float!
+  label: String
+  assetId: String
+  beatId: String
+  inHookWindow: Boolean!
+  inOpeningSegment: Boolean!
+  retentionStatus: String!
+  pointCount: Int!
+  startWatchRatio: Float
+  endWatchRatio: Float
+  meanWatchRatio: Float
+  minWatchRatio: Float
+  dropOffRatio: Float
+}
+
+type RetentionFormatSpecListResult {
+  count: Int!
+  formatSpecs: [RetentionFormatSpecRecord!]!
+  specVersion: String!
+}
+
+type RetentionFormatSpecRecord {
+  id: String!
+  tenantId: String!
+  formatKey: String!
+  hookWindowS: Float!
+  openingSegmentWindowS: Float
+  description: String!
+  specMetadata: JSON!
+  specVersion: String!
+  createdAt: String!
+  updatedAt: String!
+}
+
+type RetentionMappedPoint {
+  timeMs: Int!
+  timeS: Float!
+  elapsedRatio: Float!
+  audienceWatchRatio: Float!
+  relativeRetentionPerformance: Float
+  timelineEventId: String
+  timelineEventKind: String
+  inHookWindow: Boolean!
+  inOpeningSegment: Boolean!
+  retrievedAt: String!
+  metricDefinition: JSON!
+}
+
+type RetentionTimelineDefinitionsResult {
+  schemaVersion: String!
+  formatSpecSchemaVersion: String!
+  metricDefinitions: JSON!
+}
+
+type RetentionTimelineEvent {
+  eventId: String!
+  eventKind: String!
+  startMs: Int!
+  endMs: Int!
+  startS: Float!
+  endS: Float!
+  label: String
+  assetId: String
+  beatId: String
+}
+
+type RetentionTimelineJobResult {
+  jobId: String!
+  count: Int!
+  snapshots: [RetentionTimelineSnapshot!]!
+  schemaVersion: String!
+  metricDefinitions: JSON!
+}
+
+type RetentionTimelineListResult {
+  count: Int!
+  snapshots: [RetentionTimelineSnapshot!]!
+  schemaVersion: String!
+  metricDefinitions: JSON!
+}
+
+type RetentionTimelineSnapshot {
+  snapshotId: String!
+  tenantId: String!
+  externalVideoId: String!
+  publicationId: String
+  jobId: String
+  youtubeAnalyticsRecordId: String
+  formatKey: String!
+  formatSpec: JSON!
+  videoDurationMs: Int!
+  videoDurationS: Float!
+  configuredHookWindowS: Float!
+  effectiveHookWindowS: Float!
+  openingSegmentWindowS: Float!
+  retentionStatus: String!
+  retentionAvailable: Boolean!
+  source: String!
+  retrievedAt: String!
+  periodStart: String
+  periodEnd: String
+  pointCount: Int!
+  hookRetentionRatio: Float
+  openingSegmentRetentionRatio: Float
+  hookSummary: RetentionWindowSummary
+  openingSegmentSummary: RetentionWindowSummary
+  timelineEvents: [RetentionTimelineEvent!]!
+  eventSummaries: [RetentionEventSummary!]!
+  mappedPoints: [RetentionMappedPoint!]!
+  schemaVersion: String!
+  metricDefinitions: JSON!
+}
+
+type RetentionWindowSummary {
+  status: String!
+  windowStartS: Float!
+  windowEndS: Float!
+  configuredWindowS: Float
+  derivedFromTimeline: Boolean!
+  pointCount: Int!
+  startWatchRatio: Float
+  endWatchRatio: Float
+  meanWatchRatio: Float
+  minWatchRatio: Float
+  dropOffRatio: Float
+  coveredEventIds: [String!]!
+}
+
+type RubricChapterAssessmentGql {
+  chapterId: String!
+  present: Boolean!
+  followsOutlinePurpose: Boolean!
+  expectsNamedEffectOrStudy: Boolean!
+  hasNamedEffectOrStudy: Boolean!
+  namedEffectsOrStudies: [String!]!
+  attributionComplete: Boolean!
+  score: Float!
+  note: String!
+}
+
+input SceneEditOpInput {
+  op: String!
+  order: [Int!] = null
+  sceneIndex: Int = null
+  uploadId: String = null
+  prompt: String = null
+  motion: String = null
+}
+
+type SectionBeat {
+  beat: String!
+  runtimePct: Float!
+}
+
+type SelfAvatarConsent {
+  avatarId: UUID!
+  accountHolderName: String!
+  consentMethod: String!
+  consentRecordingSha256: String!
+  consentRecordingDurationMs: Int!
+  consentAttestationJson: String!
+  sourceVideoSha256: String!
+  voiceConsentRecorded: Boolean!
+  createdAt: DateTime!
+}
+
+type SelfAvatarConsentTemplate {
+  templateStatement: String!
+  selfOnly: Boolean!
+  requiresRecordedVideo: Boolean!
+  requiresRecordedConsentStatement: Boolean!
+  deletionOnRequest: Boolean!
+  sourceVideoRequirementsJson: String!
+  consentRecordingRequirementsJson: String!
+  commercialLipsyncProvidersJson: String!
+  prohibitedNonCommercialProviders: [String!]!
+  voiceConsentReuseJson: String!
+}
+
+type SelfAvatarDeletionReceipt {
+  deleted: Boolean!
+  avatarId: UUID!
+  deletedAt: DateTime!
+  rendersRemoved: Int!
+  filesRemoved: Int!
+  sourceVideoPurged: Boolean!
+  consentRecordingPurged: Boolean!
+}
+
+type SelfAvatarItem {
+  id: UUID!
+  name: String!
+  description: String!
+  accountHolderName: String!
+  sourceVideoSha256: String!
+  sourceVideoDurationMs: Int!
+  sourceVideoWidth: Int!
+  sourceVideoHeight: Int!
+  portraitSha256: String!
+  consentRecordingSha256: String!
+  consentRecordingDurationMs: Int!
+  consentMethod: String!
+  consentRecorded: Boolean!
+  defaultVoice: String!
+  voiceConsentRecorded: Boolean!
+  stylePreset: String!
+  watermarkText: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type SelfAvatarRenderDeletionReceipt {
+  deleted: Boolean!
+  avatarId: UUID!
+  renderId: UUID!
+  deletedAt: DateTime!
+  filesRemoved: Int!
+}
+
+type SelfAvatarRenderItem {
+  id: UUID!
+  avatarId: UUID!
+  title: String!
+  script: String!
+  voice: String!
+  voiceConsentRecorded: Boolean!
+  speed: Float!
+  lipsyncProvider: String!
+  lipsyncLicense: String!
+  width: Int!
+  height: Int!
+  fps: Int!
+  backgroundColor: String!
+  captionStyle: String!
+  watermarkText: String!
+  status: String!
+  outputSha256: String
+  durationMs: Int
+  disclosureJson: String!
+  provenanceJson: String!
+  artifactsJson: String!
+  error: String
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type ShotLengthDistribution {
+  median: Float!
+  mean: Float!
+  p10: Float!
+  p90: Float!
+  count: Int!
+}
+
+type StockAvatar {
+  id: String!
+  kind: String!
+  name: String!
+  role: String!
+  description: String!
+  defaultVoice: String!
+  gender: String!
+  stylePreset: String!
+  license: String!
+  commercialOutputAllowed: Boolean!
+  isRealPerson: Boolean!
+  requiresConsent: Boolean!
+  palette: JSON!
+}
+
+type StoryboardCompileGql {
+  storyboardId: UUID!
+  revision: Int!
+  contentHash: String!
+  renderSpec: JSON!
+  renderSpecValid: Boolean!
+  warnings: [String!]!
+}
+
+type StoryboardGql {
+  id: UUID!
+  title: String!
+  schemaVersion: String!
+  status: String!
+  revision: Int!
+  contentHash: String!
+  approved: Boolean!
+  approvedContentHash: String
+  approvedAt: DateTime
+  approvedBy: String
+  approvalNotes: String
+  latestRenderJobId: UUID
+  storyboard: JSON!
+  compiledRenderSpec: JSON
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type StructureRubric {
+  passed: Boolean!
+  overallScore: Float!
+  threshold: Float!
+  dimensions: JSON!
+  chapters: [RubricChapterAssessmentGql!]!
+  problems: [String!]!
+  feedback: String!
+  judgeUsed: Boolean!
+}
+
+type TeamInvite {
+  id: UUID!
+  tenantId: UUID!
+  email: String!
+  role: String!
+  status: String!
+  invitedByUserId: UUID
+  createdAt: DateTime!
+  expiresAt: DateTime!
+  acceptedAt: DateTime
+  revokedAt: DateTime
+}
+
+type TeamMember {
+  id: UUID!
+  userId: UUID!
+  email: String!
+  displayName: String
+  role: String!
+  emailVerified: Boolean!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type TeamWorkspace {
+  tenantId: UUID!
+  name: String!
+  plan: String!
+  billingStatus: String!
+  role: String!
+  memberCount: Int!
+  pendingInviteCount: Int!
+  activeSessionCount: Int!
+  oidcConfigured: Boolean!
+  oidcEnabled: Boolean!
+  oidcSlug: String
+}
+
+type TopicMeasurement {
+  topic: String!
+  demand: Float!
+  slope: Float!
+  buckets: Int!
+  granularity: String
+  stale: Boolean!
+}
+
+type TopicSource {
+  provider: String!
+  licenseType: String!
+  query: String!
+  videoId: String!
+  videoUrl: String!
+  title: String!
+  channelId: String!
+  channelTitle: String!
+  publishedAt: String!
+  views: Int!
+  durationS: Float!
+  isShort: Boolean!
+  outlierScore: Float
+  viewsPerSub: Float
+}
+
+type TopicSuggestion {
+  topic: String!
+  angle: String!
+  score: Float!
+  source: TopicSource!
+}
+
+type TrendReport {
+  id: UUID!
+  createdAt: DateTime!
+  generatedAt: String!
+  sourceProvider: String!
+  sourceLicense: String!
+  queries: [String!]!
+  channelId: UUID
+  suggestions: [TopicSuggestion!]!
+  quotaUnitsUsed: Int!
+}
+
+type TrendReportSummary {
+  id: UUID!
+  createdAt: DateTime!
+  sourceProvider: String!
+  sourceLicense: String!
+  queries: [String!]!
+  channelId: UUID
+  suggestionCount: Int!
+  quotaUnitsUsed: Int!
+}
+
+scalar UUID
+
+type UnrankedOpportunity {
+  topic: String!
+  format: String!
+  audience: String
+  originalAngle: String!
+  reason: String!
+  outlierScore: Float
+  comparableMedianViews: Float
+  comparableCount: Int!
+  comparableEvidenceIds: [String!]!
+  ageBucket: String
+  channelScale: String
+  competitionScore: Float
+  seasonalityScore: Float
+  productionSuitabilityScore: Float
+  inputHash: String!
+}
+
+type VideoChapter {
+  startS: Int!
+  title: String!
+}
+
+type VisualRecipe {
+  paletteHexes: [String!]!
+  characterDescription: String
+  sceneTypes: [String!]!
+  onScreenTextDensity: String
+}
+
+type VisualStylePreset {
+  id: UUID
+  slug: String!
+  name: String!
+  description: String!
+  promptSuffix: String!
+  negativePrompt: String
+  defaultQualityTier: String
+  origin: String!
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+type VisualStylesCatalog {
+  defaultQualityTier: String!
+  falMaxUsdPerJob: Float!
+  styles: [VisualStylePreset!]!
+  tiers: [QualityTier!]!
+}
+
+type VoiceChangeRun {
+  id: UUID!
+  sourceUploadId: UUID!
+  targetVoiceId: String!
+  modelId: String!
+  modelLicense: String!
+  sourceKind: String!
+  outputFormat: String!
+  outputSha256: String!
+  durationMs: Int!
+  watermarkId: String!
+  outputUrl: String!
+  consentAttestation: JSON!
+  provenance: JSON!
+  createdAt: DateTime!
+}
+
+type VoiceConsentPhrase {
+  phraseId: String!
+  phraseText: String!
+  speakerName: String
+  policy: String!
+  minRecordingMs: Int!
+  maxRecordingMs: Int!
+}
+
+type VoiceModel {
+  id: String!
+  name: String!
+  capabilities: [String!]!
+  license: String!
+  commercialUse: Boolean!
+  upstream: String!
+  provider: String!
+  notes: String!
+}
+
+type VoiceModelsCatalog {
+  models: [VoiceModel!]!
+  blockedNonCommercialModels: JSON!
+}
+
+type VoiceSynthesizeResult {
+  voiceId: String!
+  durationMs: Int!
+  sizeBytes: Int!
+  sha256: String!
+  watermarkId: String!
+  modelId: String!
+  modelLicense: String!
+  aiGenerated: Boolean!
+  provenance: JSON!
+  audioBase64: String!
+}
+
+type WebhookSubscription {
+  id: String!
+  tenantId: String!
+  connector: String!
+  targetUrl: String!
+  events: [String!]!
+  active: Boolean!
+  createdAt: String!
+}
+
+type WebhookSubscriptionDelivery {
+  id: String!
+  subscriptionId: String!
+  connector: String!
+  deliveryId: String!
+  event: String!
+  status: String!
+  statusCode: Int
+  error: String
+  targetUrl: String!
+  createdAt: String!
+}
+
+type YouTubeAnalyticsIngestOutcome {
+  publicationId: String!
+  jobId: String
+  externalVideoId: String!
+  videoFormat: String!
+  recordId: String
+  ok: Boolean!
+  retentionAvailable: Boolean!
+  error: String
+}
+
+type YouTubeAnalyticsIngestResult {
+  dryRun: Boolean!
+  periodStart: String!
+  periodEnd: String!
+  retrievedAt: String!
+  targetedCount: Int!
+  ingestedCount: Int!
+  failedCount: Int!
+  targets: JSON!
+  outcomes: [YouTubeAnalyticsIngestOutcome!]!
+  records: [YouTubeVideoAnalyticsRecord!]!
+  summary: YouTubeSeparatedAnalyticsSummary!
+  schemaVersion: String!
+  metricDefinitions: JSON!
+}
+
+type YouTubeAnalyticsListResult {
+  count: Int!
+  records: [YouTubeVideoAnalyticsRecord!]!
+  summary: YouTubeSeparatedAnalyticsSummary!
+  schemaVersion: String!
+  metricDefinitions: JSON!
+}
+
+type YouTubeFormatAnalyticsBucket {
+  videoFormat: String!
+  videoCount: Int!
+  totalViews: Int!
+  totalWatchTimeMinutes: Float!
+  weightedAvgViewDurationSeconds: Float!
+  totalSubscribersGained: Int!
+  totalSubscribersLost: Int!
+  netSubscribersGained: Int!
+  videosWithRetention: Int!
+  totalImpressions: Int
+  weightedImpressionsCtr: Float
+}
+
+type YouTubeJobAnalyticsResult {
+  jobId: String!
+  count: Int!
+  records: [YouTubeVideoAnalyticsRecord!]!
+  summary: YouTubeSeparatedAnalyticsSummary!
+  schemaVersion: String!
+  metricDefinitions: JSON!
+}
+
+type YouTubeMetricDefinitionsResult {
+  schemaVersion: String!
+  metricDefinitions: JSON!
+}
+
+type YouTubeRetentionPoint {
+  elapsedRatio: Float!
+  audienceWatchRatio: Float!
+  relativeRetentionPerformance: Float
+}
+
+type YouTubeSeparatedAnalyticsSummary {
+  tenantId: String!
+  shorts: YouTubeFormatAnalyticsBucket!
+  longForm: YouTubeFormatAnalyticsBucket!
+  schemaVersion: String!
+  metricDefinitions: JSON!
+}
+
+type YouTubeVideoAnalyticsRecord {
+  recordId: String!
+  tenantId: String!
+  externalVideoId: String!
+  publicationId: String
+  jobId: String
+  channelProfileId: String
+  videoFormat: String!
+  periodStart: String!
+  periodEnd: String!
+  retrievedAt: String!
+  views: Int!
+  watchTimeMinutes: Float!
+  avgViewDurationSeconds: Float!
+  avgViewPercentage: Float
+  subscribersGained: Int!
+  subscribersLost: Int!
+  netSubscribersGained: Int!
+  likes: Int
+  comments: Int
+  shares: Int
+  impressions: Int
+  impressionsCtr: Float
+  retentionAvailable: Boolean!
+  retentionCurve: [YouTubeRetentionPoint!]
+  schemaVersion: String!
+  metricDefinitions: JSON!
+}

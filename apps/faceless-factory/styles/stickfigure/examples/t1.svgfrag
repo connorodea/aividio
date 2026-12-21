@@ -1,0 +1,7 @@
+<rect width="1920" height="1080" fill="#d49a5a"/><rect y="880" width="1920" height="200" fill="#8f8f8f"/><path d="M0 880 H1920" stroke="#1d1d1d" stroke-width="6"/>
+<g filter="url(#ink)">
+ <use href="#body-point" x="520" y="590"/><use href="#head-curious" x="520" y="528"/>
+ <use href="#body-shrug" x="1350" y="590"/><use href="#head-worried" x="1350" y="528"/>
+ <use href="#prop-mirror" x="940" y="700"/><use href="#prop-question" x="1350" y="330"/>
+ <use href="#prop-bulb" x="520" y="300"/>
+</g>

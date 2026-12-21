@@ -1,0 +1,8 @@
+{
+  "repository": "connorodea/aividio-shorts-maker",
+  "source_commit": "022ee68afab4e5c318c8e3efedea0f2793be1d23",
+  "destination": "legacy/automation-prototypes/aividio-shorts-maker",
+  "excluded": [],
+  "history_archive": "aividio-shorts-maker.bundle",
+  "status": "source-preserved; superseded runtime is not installed"
+}

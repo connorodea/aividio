@@ -1,0 +1,14 @@
+{
+ "method": "GET",
+ "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+ "status": 200,
+ "params": {
+  "tool": "video-studio",
+  "db": "pubmed",
+  "term": "(\"tirzepatide\" OR \"Zepbound\" OR \"Mounjaro\" OR \"GIP GLP-1 receptor agonist\") AND (\"weight loss\" OR \"obesity treatment\" OR \"comparative efficacy\")",
+  "retmax": "5",
+  "retmode": "json",
+  "sort": "relevance"
+ },
+ "body": "{\"header\":{\"type\":\"esearch\",\"version\":\"0.3\"},\"esearchresult\":{\"count\":\"6169\",\"retmax\":\"5\",\"retstart\":\"0\",\"idlist\":[\"35658024\",\"38015216\",\"36050763\",\"38819983\",\"38976257\"],\"translationset\":[],\"querytranslation\":\"(\\\"tirzepatide\\\"[All Fields] OR \\\"Zepbound\\\"[All Fields] OR \\\"Mounjaro\\\"[All Fields] OR ((\\\"receptor\\\"[All Fields] OR \\\"receptor s\\\"[All Fields] OR \\\"receptors\\\"[All Fields]) AND (\\\"agonist\\\"[All Fields] OR \\\"agonist s\\\"[All Fields] OR \\\"agonistic\\\"[All Fields] OR \\\"agonistically\\\"[All Fields] OR \\\"agonistics\\\"[All Fields] OR \\\"agonists\\\"[MeSH Subheading] OR \\\"agonists\\\"[All Fields]))) AND (\\\"weight loss\\\"[All Fields] OR \\\"obesity treatment\\\"[All Fields] OR \\\"comparative efficacy\\\"[All Fields])\",\"warninglist\":{\"phrasesignored\":[],\"quotedphrasesnotfound\":[\"\\\"GIPGLP-1 receptor agonist\\\"\"],\"outputmessages\":[]}}}\n"
+}

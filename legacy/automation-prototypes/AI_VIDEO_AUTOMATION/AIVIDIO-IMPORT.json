@@ -1,0 +1,24 @@
+{
+  "repository": "connorodea/AI_VIDEO_AUTOMATION",
+  "source_commit": "8825badb1e9fe139a4ddccab1997629c15a5b4c1",
+  "destination": "legacy/automation-prototypes/AI_VIDEO_AUTOMATION",
+  "excluded": [
+    {
+      "path": ".DS_Store",
+      "sha": "1762649b5b9ae1ac3097f6a57d66360e6517d5f5",
+      "reason": "generated packaging or Mac metadata retained in archive only"
+    },
+    {
+      "path": "ui/web/.DS_Store",
+      "sha": "5dd0285cca050d09efb27e74ac352369a7e91bcd",
+      "reason": "generated packaging or Mac metadata retained in archive only"
+    },
+    {
+      "path": "ui/web/static/.DS_Store",
+      "sha": "121a755a53bd82659b419a1806cea935a245d734",
+      "reason": "generated packaging or Mac metadata retained in archive only"
+    }
+  ],
+  "history_archive": "AI_VIDEO_AUTOMATION.bundle",
+  "status": "source-preserved; superseded runtime is not installed"
+}

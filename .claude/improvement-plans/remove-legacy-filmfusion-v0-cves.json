@@ -1,0 +1,44 @@
+{
+  "id": "remove-legacy-filmfusion-v0-cves",
+  "title": "Archive and remove legacy/filmfusion-v0 manifests causing 194 Dependabot alerts",
+  "category": "security",
+  "impact": "high",
+  "effort": "small",
+  "objective": "Eliminate 194 of 235 open GitHub Dependabot alerts (including 16 of 17 critical alerts) by removing the abandoned legacy/filmfusion-v0/ tree after confirming no active code or scripts depend on it.",
+  "context": "Audit finding SEC-01: Live GitHub Dependabot query on 2026-12-12 returned 235 open alerts (17 critical, 104 high). Exactly 194 alerts (82.6%) and 16 of 17 criticals originate from legacy/filmfusion-v0/pnpm-lock.yaml (82), legacy/filmfusion-v0/package.json (40), and legacy/filmfusion-v0/backend/requirements.txt (72), including Next.js RCEs (GHSA-2464-fhr4-w9xw, GHSA-9qr9-h5gf-34mp), Pillow heap overflows (CVE-2026-112398, CVE-2026-112900), and python-jose algorithm confusion (CVE-2026-85394).",
+  "source_of_truth": [
+    "docs/audits/2026-12-12-comprehensive-audit.md",
+    "legacy/README.md",
+    "legacy/filmfusion-v0/README.md",
+    "CONTRIBUTING.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Before deleting legacy/filmfusion-v0/, preserve a tagged archive commit SHA or reference in legacy/README.md so git history remains recoverable without keeping vulnerable lockfiles on main."
+  ],
+  "execution_steps": [
+    "Search the repository (`git grep filmfusion-v0`) to confirm no active Python, web, deploy, or script target imports or references files under legacy/filmfusion-v0/.",
+    "Record the last commit SHA containing legacy/filmfusion-v0/ in legacy/README.md (or create an annotated archive tag if owner approves).",
+    "Remove legacy/filmfusion-v0/ from the working tree on a dedicated chore branch.",
+    "Run `uv run ruff check src tests && uv run pytest -q tests/test_docs.py` and verify `scripts/license_check.py` still passes.",
+    "After merge to main, verify GitHub Dependabot open alert count drops from 235 to <=41."
+  ],
+  "acceptance_criteria": [
+    "`git ls-files legacy/filmfusion-v0/` returns empty output.",
+    "`git grep filmfusion-v0` shows only the historical archive pointer in legacy/README.md.",
+    "`uv run python scripts/license_check.py` exits 0 and `scripts/gate.sh` (with VS_GATE_REMOTE=0) passes.",
+    "Post-merge `env -u GITHUB_TOKEN gh api 'repos/connorodea/video-studio/dependabot/alerts?state=open&per_page=100' --paginate` reports 0 alerts under `legacy/filmfusion-v0/*`."
+  ],
+  "non_goals": [
+    "Rewriting git history with filter-repo (normal git removal suffices for Dependabot).",
+    "Upgrading dependencies inside legacy/filmfusion-v0/."
+  ],
+  "dependencies": [],
+  "stop_conditions": [
+    "An active production script, test fixture, or deploy manifest still imports directly from legacy/filmfusion-v0/.",
+    "Owner requests keeping legacy/filmfusion-v0/ in-tree and excluding it via Dependabot config instead."
+  ],
+  "status": "proposed"
+}

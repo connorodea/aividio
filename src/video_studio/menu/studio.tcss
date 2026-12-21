@@ -1,0 +1,318 @@
+Screen {
+    background: $background;
+}
+
+StatusHeader {
+    dock: top;
+    height: 2;
+    padding: 0 1;
+    background: $surface;
+    border-bottom: solid $foreground 16%;
+}
+
+Footer {
+    color: $text-muted;
+    background: $surface;
+    padding: 0 1;
+}
+
+Footer FooterKey {
+    background: transparent;
+}
+
+Footer FooterKey.-compact > .footer-key--key {
+    color: $text;
+    background: transparent;
+    padding: 0 1 0 0;
+}
+
+Footer FooterKey.-compact > .footer-key--description {
+    color: $text-muted;
+    background: transparent;
+    padding: 0;
+}
+
+#body {
+    height: 1fr;
+}
+
+#sidebar {
+    width: 25;
+    padding: 1 1 0 1;
+}
+
+#nav {
+    height: 1fr;
+    padding: 0;
+    border: none;
+    background: transparent;
+}
+
+#nav:focus {
+    border: none;
+    background-tint: transparent;
+}
+
+#nav > .option-list--option-disabled {
+    color: $text-muted;
+}
+
+#nav > .option-list--option-highlighted {
+    background: $primary 12%;
+    color: $primary-lighten-1;
+}
+
+#nav:focus > .option-list--option-highlighted {
+    background: $primary 24%;
+    color: $text;
+    text-style: bold;
+}
+
+#views {
+    width: 1fr;
+    margin: 1 1 1 0;
+    border: round $foreground 16%;
+    background: $surface;
+}
+
+#views > * {
+    padding: 0 2;
+}
+
+.title {
+    text-style: bold;
+    color: $text;
+    margin: 1 0;
+}
+
+.subtitle {
+    text-style: bold;
+    margin-top: 1;
+}
+
+.dim {
+    color: $text-muted;
+}
+
+.row {
+    height: auto;
+}
+
+.row > Input {
+    width: 1fr;
+}
+
+.row > Select {
+    width: 22;
+}
+
+.card {
+    border: round $foreground 18%;
+    padding: 0 1;
+    width: 1fr;
+    height: auto;
+}
+
+.buttons {
+    height: auto;
+    margin: 1 0;
+}
+
+.buttons > Button {
+    margin-right: 1;
+}
+
+.buttons > Input {
+    width: 40;
+}
+
+#examples, #template-list {
+    height: auto;
+    max-height: 14;
+}
+
+#dash-spark {
+    height: 3;
+    margin: 0 0 0 0;
+}
+
+#dash-jobs, #batch-table, #doc-table {
+    height: auto;
+    max-height: 24;
+}
+
+#batch-topics {
+    height: 8;
+}
+
+#batch-progress, #job-progress {
+    margin: 1 0;
+}
+
+#job-body {
+    padding: 1 2;
+}
+
+#job-progress-row {
+    height: 3;
+}
+
+#job-eta {
+    width: 1fr;
+    padding: 1 0;
+}
+
+#job-actions {
+    height: auto;
+    layout: grid;
+    grid-size: 4;
+    grid-gutter: 0 1;
+}
+
+#job-actions > Button {
+    width: 100%;
+}
+
+#job-log {
+    height: 8;
+    border: round $primary;
+}
+
+ModalScreen {
+    align: center middle;
+    background: $background 60%;
+}
+
+.dialog {
+    width: 72;
+    height: auto;
+    border: thick $primary;
+    background: $panel;
+    padding: 1 2;
+}
+
+.dialog.danger {
+    border: thick $error;
+}
+
+#editor {
+    padding: 1 2;
+}
+
+#cap-table {
+    height: 1fr;
+}
+
+#create-actions {
+    dock: bottom;
+    height: auto;
+    background: $surface;
+}
+
+.look {
+    height: auto;
+    margin: 1 0 0 0;
+}
+
+#transition {
+    width: 40;
+}
+
+Screen.-compact #sidebar {
+    display: none;
+}
+Screen.-compact.nav-open #sidebar {
+    display: block;
+    width: 1fr;
+}
+Screen.-compact.nav-open #views {
+    display: none;
+}
+Screen.-compact #views {
+    margin: 0;
+    border: none;
+}
+Screen.-compact #views > * {
+    padding: 0 1;
+}
+Screen.-compact .dialog {
+    width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+}
+#production TabbedContent, #production TabPane {
+    height: auto;
+}
+#production TabPane {
+    padding: 1 0;
+}
+#production Input {
+    margin-bottom: 1;
+}
+#production Button {
+    margin-bottom: 1;
+}
+#production .title {
+    color: $text;
+}
+#receipt-output {
+    margin-top: 1;
+}
+
+#library > .title {
+    color: $primary-lighten-1;
+}
+
+#lib-controls {
+    height: auto;
+    margin-bottom: 1;
+}
+
+#lib-controls > Input, #lib-controls > Select > SelectCurrent {
+    border: tall $foreground 38%;
+    padding: 0 1;
+}
+
+#lib-controls > Input:focus, #lib-controls > Select:focus > SelectCurrent {
+    border: tall $primary;
+}
+
+#lib-controls > #lib-filter {
+    width: 1fr;
+    margin-right: 1;
+}
+
+#lib-controls > #lib-status {
+    width: 19;
+}
+
+#library.library-stacked #lib-controls {
+    layout: vertical;
+}
+
+#library.library-stacked #lib-controls > #lib-filter {
+    width: 1fr;
+    margin: 0 0 1 0;
+}
+
+#library.library-stacked #lib-controls > #lib-status {
+    width: 1fr;
+}
+
+#lib-state {
+    height: auto;
+    border: round $foreground 16%;
+    padding: 0 1;
+}
+
+#lib-more {
+    margin-top: 1;
+}
+
+#lib-table {
+    height: 1fr;
+    min-height: 4;
+    scrollbar-size-vertical: 1;
+    scrollbar-color: $foreground 25%;
+    scrollbar-background: $surface;
+}

@@ -1,0 +1,14 @@
+{
+  "repository": "connorodea/aividio_frontend",
+  "source_commit": "d93aaa583a108fbc7da55722644fcf0e933f27d4",
+  "destination": "legacy/automation-prototypes/aividio_frontend",
+  "excluded": [],
+  "history_archive": "aividio_frontend.bundle",
+  "status": "source-preserved; superseded runtime is not installed",
+  "sanitized_files": [
+    {
+      "path": "app/(dashboard)/settings/page.tsx",
+      "reason": "Credential-shaped UI display and masked-display literals replaced in public snapshot; original byte-exact source remains in verified history archive."
+    }
+  ]
+}

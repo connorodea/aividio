@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Conventional Commits: <type>(<scope>)!: <summary>. Merge, revert and fixup commits pass.
+set -euo pipefail
+subject="$(head -1 "$1")"
+re='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .{3,}$'
+[[ "$subject" =~ $re || "$subject" =~ ^(Merge|Revert|fixup!|squash!) ]] && exit 0
+echo "commit-msg: subject must follow Conventional Commits, e.g. 'feat(web): add library grid'" >&2
+echo "  got: $subject" >&2
+exit 1

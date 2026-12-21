@@ -1,0 +1,95 @@
+{
+  "title": "Why would anyone build a bridge that's meant to move?",
+  "description": "The Golden Gate Bridge can sway up to 27 feet at its center in strong winds. The video contrasts this with the 1940 Tacoma Narrows Bridge, which twisted apart in a 42 mph wind, and explains how engineers use wind tunnel tests to shape decks.",
+  "hashtags": [
+    "#bridges",
+    "#engineering",
+    "#goldengate",
+    "#physics",
+    "#wind",
+    "#history"
+  ],
+  "tags": [
+    "wind",
+    "sway",
+    "bridge",
+    "deck",
+    "winds",
+    "motion",
+    "would",
+    "anyone",
+    "build",
+    "meant",
+    "move",
+    "golden",
+    "gate",
+    "feet",
+    "center",
+    "strong",
+    "steel",
+    "cables",
+    "enormous",
+    "tension",
+    "flex",
+    "without",
+    "breaking",
+    "open",
+    "trust",
+    "lets",
+    "slip",
+    "through",
+    "instead",
+    "pushing"
+  ],
+  "chapters": [
+    {
+      "start_ms": 0,
+      "title": "Would Anyone Build"
+    },
+    {
+      "start_ms": 18342,
+      "title": "Open Trust Lets"
+    },
+    {
+      "start_ms": 34980,
+      "title": "Caught Wind Motion"
+    }
+  ],
+  "source": "llm",
+  "medical": false,
+  "usage": {
+    "provider": "openrouter",
+    "model": "anthropic/claude-haiku-5.5",
+    "prompt_tokens": 421,
+    "completion_tokens": 643,
+    "cost_usd": 0.000359964,
+    "seconds": 3.61
+  },
+  "cover": {
+    "file": "cover.jpg",
+    "frame": "visual_00",
+    "width": 1080,
+    "height": 1920,
+    "text_box": [
+      164,
+      385,
+      916,
+      997
+    ],
+    "safe_zone": [
+      151,
+      230,
+      929,
+      1440
+    ],
+    "font": "DejaVuSans-Bold.ttf",
+    "font_size": 93,
+    "lines": [
+      "Why would",
+      "anyone build",
+      "a bridge",
+      "that's meant",
+      "to move?"
+    ]
+  }
+}

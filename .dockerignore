@@ -1,0 +1,11 @@
+.git
+**/.venv
+**/.env
+var
+**/__pycache__
+.pytest_cache
+.ruff_cache
+*.zip
+*.xlsx
+web/node_modules
+web/.next

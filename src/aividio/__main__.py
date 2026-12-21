@@ -1,5 +1,3 @@
-"""Allow running as `python -m aividio`."""
+from aividio.cli import main
 
-from aividio.cli.app import app
-
-app()
+raise SystemExit(main())

@@ -1,0 +1,53 @@
+{
+  "description": null,
+  "dialogue_mode": null,
+  "lead_ms": 0,
+  "notes": [
+    "Dawn over a towering steel suspension bridge, golden light sliding across its cables, cinematic wide shot, no text in image",
+    "Slow-motion wide shot of a suspension bridge's main span bending gently in strong crosswind, mist drifting below, no text in image",
+    "Extreme close-up of taut steel main cables under tension, sunlight glinting off the wire strands, no text in image",
+    "Aerial view of an open steel truss deck with gaps through which the wind passes, cinematic overhead angle, no text in image",
+    "Moody archival-style footage of a bridge twisting violently in a storm, grainy and dramatic, no text in image",
+    "Engineers observing a scale bridge model in a wind tunnel, smooth airflow lines visible, cinematic lighting, no text in image",
+    "Sunset shot of a suspension bridge gently swaying, cables humming against an orange sky, no text in image"
+  ],
+  "pauses_ms": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "provider": "custom",
+  "scenes": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    4,
+    5,
+    6
+  ],
+  "search_terms": [
+    "Why suspension bridges are engineered to sway in the wind"
+  ],
+  "sentences": [
+    "Why would anyone build a bridge that's meant to move?",
+    "The Golden Gate Bridge can sway up to 27 feet at its center in strong winds.",
+    "Its steel cables are under enormous tension, so the deck can flex without breaking.",
+    "Its open truss deck lets wind slip through instead of pushing against it.",
+    "In 1940, the Tacoma Narrows Bridge twisted itself apart in a 42 mph wind.",
+    "Its solid, flat deck caught the wind and kept the motion going.",
+    "Today, engineers test scale models in wind tunnels to shape decks that keep motion from building.",
+    "A bridge that bends with the wind is built to survive it."
+  ],
+  "show_speaker_labels": true,
+  "sources": null,
+  "speaker_voices": null,
+  "speakers": null,
+  "title": "Why suspension bridges are engineered to sway in the wind"
+}

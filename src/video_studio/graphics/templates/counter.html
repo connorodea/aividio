@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b1020; color: #f7f7f7; overflow: hidden;
+      font-family: system-ui, sans-serif; }
+    #wrap { display: flex; align-items: center; justify-content: center; height: 100vh; }
+    #value { font-size: min(20vw, 30vh); font-weight: 700; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <div id="wrap"><div id="value"></div></div>
+  <script>
+    (function () {
+      // params: from (0), to (100), decimals (0-6), duration_s (1.5), prefix, suffix
+      const p = window.__vsParams || {};
+      const finite = (v, fallback) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : fallback);
+      const from = finite(p.from, 0);
+      const to = finite(p.to, 100);
+      const decimals = Math.min(6, Math.max(0, Math.trunc(finite(p.decimals, 0))));
+      const durationS = finite(p.duration_s, 1.5) > 0 ? finite(p.duration_s, 1.5) : 1.5;
+      const prefix = String(p.prefix || "");
+      const suffix = String(p.suffix || "");
+      const out = document.getElementById("value");
+
+      const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+      window.__vsSeek = (t) => {
+        const k = easeOutCubic(Math.min(1, Math.max(0, t / durationS)));
+        out.textContent = prefix + (from + (to - from) * k).toFixed(decimals) + suffix;
+      };
+      window.__vsSeek(0);
+    })();
+  </script>
+</body>
+</html>

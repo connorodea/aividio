@@ -1,0 +1,46 @@
+{
+  "id": "clean-stale-domain-worktree-and-rhubarb-docs",
+  "title": "Clean stale medicalrxlab, ToshibaODEA, Rhubarb CLI, and operator email references across docs",
+  "category": "docs",
+  "impact": "low",
+  "effort": "small",
+  "objective": "Remove outdated operational instructions and personal contact emails across repository docs so developers and AI agents follow current G-Drive worktree paths, `studio.aividio.com`, and word-time viseme alignment (without un-audited Rhubarb CLI).",
+  "context": "Audit finding DOC-02 & review-p0.md:23 & review-signup.md:115-120: `CONTRIBUTING.md:17` still names `/Volumes/ToshibaODEA/worktrees/FilmFusion/`; `docs/animation-studio/{coding_agent_tasks,pipeline_architecture,agent_prompts}.md` still instruct agents to run Rhubarb CLI even though VS-14-005 rejected un-audited Rhubarb; `docs/STATUS-2026-10-23.md` exposes legacy operator emails (`nate@medicalrxlab.com`, `nathanieljgriffis@gmail.com`); and `docs/CLI.md:257`, `docs/FISH_WHATSAPP_AGENT.md:41,46-47` still point at `studio.medicalrxlab.com` on main.",
+  "source_of_truth": [
+    "CONTRIBUTING.md",
+    "docs/animation-studio/pipeline_architecture.md",
+    "docs/animation-studio/coding_agent_tasks.md",
+    "docs/STATUS-2026-10-23.md",
+    "docs/CLI.md",
+    "docs/FISH_WHATSAPP_AGENT.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Preserve historical context where explicitly dated, redacting personal email addresses and clearly marking legacy hostnames as historical.",
+    "Coordinate with `feat/domain-aividio` (`93c7950`) so domain-doc fixes are not duplicated."
+  ],
+  "execution_steps": [
+    "Update `CONTRIBUTING.md:17` worktree path from `/Volumes/ToshibaODEA/worktrees/FilmFusion/` to `/Volumes/GDriveODEA/worktrees/video-studio/`.",
+    "Update `docs/animation-studio/{pipeline_architecture,coding_agent_tasks,agent_prompts}.md` to state that word-time/envelope viseme alignment is the active VS-14-005 contract and Rhubarb CLI is NOT approved without a `P0_LICENSE_AUDIT.md` entry.",
+    "Redact personal operator email addresses in `docs/STATUS-2026-10-23.md` and mark the snapshot as historical.",
+    "Extend `tests/test_domain_aividio.py` (once merged) and `tests/test_docs.py` to catch stale `studio.medicalrxlab.com` or `ToshibaODEA` worktree directives in active operator docs."
+  ],
+  "acceptance_criteria": [
+    "`git grep -n 'ToshibaODEA/worktrees/FilmFusion' CONTRIBUTING.md` returns 0 matches.",
+    "`git grep -n 'nate@medicalrxlab.com\\|nathanieljgriffis@gmail.com' docs/` returns 0 matches.",
+    "Active `docs/animation-studio/` instructions do not tell coding agents to execute Rhubarb CLI.",
+    "`uv run pytest -q tests/test_docs.py` passes."
+  ],
+  "non_goals": [
+    "Deleting historical design notes under `docs/design/` or `docs/automation/`."
+  ],
+  "dependencies": [
+    "feat/domain-aividio"
+  ],
+  "stop_conditions": [
+    "None expected."
+  ],
+  "status": "proposed"
+}

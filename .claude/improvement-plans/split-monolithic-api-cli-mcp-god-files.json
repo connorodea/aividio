@@ -1,0 +1,46 @@
+{
+  "id": "split-monolithic-api-cli-mcp-god-files",
+  "title": "Decompose monolithic api.py, cli.py, mcp_server.py, and client.py merge-conflict hotspots",
+  "category": "tech-debt",
+  "impact": "medium",
+  "effort": "large",
+  "objective": "Break up the largest god files (`api.py` 2,232 LOC, `cli.py` 2,117 LOC, `mcp_server.py` 1,776 LOC, `client.py` 819 LOC) into cohesive domain submodules with declarative registries so parallel lanes stop colliding on every PR.",
+  "context": "Audit finding ARCH-03 & converge-review.md:30: Every build wave suffers 4-9 branch textual merge conflicts in `cli.py` (9 branches), `client.py` & `llms.py` (6 branches), `api.py` (5 branches), and `mcp_server.py` (4 branches). `src/video_studio/api.py` is 2,232 LOC, `cli.py` is 2,117 LOC, `mcp_server.py` is 1,776 LOC, `media_library.py` is 1,709 LOC, and `agent/tools.py` is 1,539 LOC.",
+  "source_of_truth": [
+    "src/video_studio/api.py",
+    "src/video_studio/cli.py",
+    "src/video_studio/mcp_server.py",
+    "src/video_studio/client.py",
+    "CONTRIBUTING.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Perform strictly mechanical refactorings in dedicated no-behavior-change PRs (and add squash commits to `.git-blame-ignore-revs` per CONTRIBUTING.md:45).",
+    "Preserve 100% of public imports, OpenAPI operation schemas, CLI flags/exit codes, and MCP tool names."
+  ],
+  "execution_steps": [
+    "Extract remaining inline route groups from `src/video_studio/api.py` (jobs, batches, experiments, billing, uploads, account/keys) into dedicated `APIRouter` modules while keeping `api.py` as a thin app assembly file (<350 LOC).",
+    "Extract remaining inline CLI command handlers from `src/video_studio/cli.py` into `cli_<area>.py` modules registered from a single sorted registry list.",
+    "Split `src/video_studio/mcp_server.py` tool registrations into domain modules (`mcp_tools/jobs.py`, `mcp_tools/studio.py`, `mcp_tools/creative.py`, `mcp_tools/agent.py`, `mcp_tools/channels.py`) while keeping path-safety helpers (`_existing_file`, `_safe_save_path`) in `mcp_tools/_safety.py`.",
+    "Organize `src/video_studio/client.py` via domain mixin classes composed into `Client` so new domains add a mixin file + 1 base-class entry instead of conflicting at the bottom of `client.py`.",
+    "Verify zero OpenAPI diff (`openapi_doc`), zero MCP tool-list diff, and full sharded gate green."
+  ],
+  "acceptance_criteria": [
+    "`api.py`, `cli.py`, and `mcp_server.py` each drop below 500 LOC while exposing the exact same 209+ routes, CLI subcommands, and 139+ MCP tools.",
+    "OpenAPI JSON schema diff before vs after refactor is empty (ignoring internal helper names).",
+    "Full `scripts/gate.sh` (with VS_GATE_REMOTE=0) passes with 0 test modifications required for external contracts."
+  ],
+  "non_goals": [
+    "Changing API routes, response shapes, or CLI flags during the structural split."
+  ],
+  "dependencies": [
+    "feat/cli-wave1-integration",
+    "feat/cli-whop-style"
+  ],
+  "stop_conditions": [
+    "High merge queue churn is active on `api.py`/`cli.py` \u2014 execute only during a quiet window immediately after the current merge queue drains."
+  ],
+  "status": "proposed"
+}

@@ -1,0 +1,14 @@
+{
+ "method": "GET",
+ "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+ "status": 200,
+ "params": {
+  "tool": "video-studio",
+  "db": "pubmed",
+  "term": "(\"semaglutide\" OR \"Ozempic\" OR \"Wegovy\" OR \"Rybelsus\" OR \"GLP-1 receptor agonist\")",
+  "retmax": "4",
+  "retmode": "json",
+  "sort": "relevance"
+ },
+ "body": "{\"header\":{\"type\":\"esearch\",\"version\":\"0.3\"},\"esearchresult\":{\"count\":\"8649\",\"retmax\":\"4\",\"retstart\":\"0\",\"idlist\":[\"34706925\",\"40583149\",\"34543259\",\"38613667\"],\"translationset\":[],\"querytranslation\":\"\\\"semaglutide\\\"[All Fields] OR \\\"Ozempic\\\"[All Fields] OR \\\"Wegovy\\\"[All Fields] OR \\\"Rybelsus\\\"[All Fields] OR \\\"GLP-1 receptor agonist\\\"[All Fields]\"}}\n"
+}

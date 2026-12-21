@@ -1,0 +1,13 @@
+<rect width="1920" height="1080" fill="#9fbf9a"/><rect y="880" width="1920" height="200" fill="#8f8f8f"/><path d="M0 880 H1920" stroke="#1d1d1d" stroke-width="6"/>
+<g filter="url(#ink)">
+<g transform="translate(640 648) scale(0.8)">
+<use href="#body-stand"/>
+<g transform="translate(0 -62) scale(1.2)"><use href="#head-happy"/></g>
+<circle cx="0" cy="-57" r="12" fill="#e0525e" stroke="#1d1d1d" stroke-width="3"/>
+</g>
+<use href="#prop-mirror" transform="translate(1300 682) scale(1.8)"/>
+<g transform="translate(1300 640) scale(-0.9 0.9)">
+<use href="#head-happy"/>
+<circle cx="0" cy="4" r="12" fill="#e0525e" stroke="#1d1d1d" stroke-width="3"/>
+</g>
+</g>

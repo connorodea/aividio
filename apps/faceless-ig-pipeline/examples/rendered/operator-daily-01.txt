@@ -1,0 +1,7 @@
+Start with one recurring task. Write down its inputs, steps, decisions, and definition of done. Then test a small automation against real examples before putting it on a schedule.
+
+A useful first target: collecting files, renaming them consistently, and preparing a draft for review.
+
+What task would you remove from your week?
+
+Original editorial advice; no performance claim or affiliate offer.

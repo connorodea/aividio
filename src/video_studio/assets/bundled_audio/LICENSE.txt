@@ -1,0 +1,10 @@
+Video Studio Bundled Fallback Audio Assets
+==========================================
+
+License: CC0 1.0 Universal (Public Domain Dedication)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+All audio files in this directory (music/ambient-pulse.m4a, sfx/whoosh-soft.m4a,
+sfx/intro-riser.m4a) are original procedurally synthesized works created for
+Video Studio with no third-party recordings or copyrighted samples.
+They are free for commercial and non-commercial use without attribution.

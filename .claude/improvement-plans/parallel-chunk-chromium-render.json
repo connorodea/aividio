@@ -1,0 +1,43 @@
+{
+  "id": "parallel-chunk-chromium-render",
+  "title": "Implement deterministic parallel frame-range chunk rendering for Chromium graphics",
+  "category": "performance",
+  "impact": "high",
+  "effort": "large",
+  "objective": "Eliminate the single-Chromium sequential frame-capture bottleneck by partitioning graphic/composition renders into deterministic frame-range chunks rendered in parallel and stitched losslessly via FFmpeg concat.",
+  "context": "Audit finding PERF-02 & PARITY.md Rank 2 (R7): `src/video_studio/graphics/capture.mjs` captures frames `0..N-1` sequentially in one Chromium process. A 60s 1080p/60fps composition (3,600 frames) bottlenecks on a single CPU/browser instance. `creative_spec.py:351` already exposes a `frame_ranges` hook, making deterministic chunking a clean drop-in upgrade.",
+  "source_of_truth": [
+    "src/video_studio/graphics/capture.mjs",
+    "src/video_studio/graphics/runtime.js",
+    "src/video_studio/graphics/render.py",
+    "src/video_studio/graphics/creative_spec.py",
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/parity-research/PARITY.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Use integer frame addressing (`startFrame`, `frameCount`) everywhere \u2014 never accumulated float seconds \u2014 to guarantee zero frame drift at chunk boundaries.",
+    "Preserve Chromium network blackhole (`--host-resolver-rules=MAP * ~NOTFOUND`), CSP, and `verify_video_cadence`/`verify_audio_clock` checks."
+  ],
+  "execution_steps": [
+    "Extend `src/video_studio/graphics/capture.mjs` and `runtime.js` to accept `startFrame` and `frameCount` integer parameters and seek frame-exact virtual time `(frame * 1000) / fps`.",
+    "Create `src/video_studio/graphics/chunked_render.py` to partition total frames into deterministic chunks (default `chunk_frames=90`), execute up to `concurrency` bounded sandboxed Chromium workers (local ProcessPool or Celery chord), verify each chunk with `verify_video_cadence`, stitch losslessly via `ffmpeg -f concat -safe 0 -i chunks.txt -c copy`, and perform single-pass audio muxing.",
+    "Expose optional `chunk_frames` and `concurrency` settings on render requests and add a CLI benchmark command (`video-studio renders benchmark --json`).",
+    "Add deterministic parity tests in `tests/test_chunked_render.py` proving 1-chunk vs 4-chunk renders produce identical frame counts, CFR cadence, and pixel-identical frames across chunk seams.",
+    "Produce a real playable 9:16 MP4 (verified via ffprobe: 1080x1920, H.264+AAC, audio + captions + duration match) as evidence."
+  ],
+  "acceptance_criteria": [
+    "`tests/test_chunked_render.py` passes and proves 1-chunk vs 4-chunk outputs have identical frame count and pixel-identical decoded frames at seam boundaries.",
+    "4-chunk parallel render of a 10s 30fps composition completes measurably faster (>=2x speedup on 4+ cores) than single-chunk capture.",
+    "Produced 9:16 MP4 passes ffprobe verification for resolution, codec, audio stream, captions, and duration within 150 ms."
+  ],
+  "non_goals": [
+    "Cloud Lambda/CloudRun external cluster orchestration (local multi-process and Celery worker pools only)."
+  ],
+  "dependencies": [],
+  "stop_conditions": [
+    "A Chromium template uses non-deterministic `Math.random()` or wall-clock `Date.now()` that diverges across chunks (must document and enforce seeded PRNG in `runtime.js`)."
+  ],
+  "status": "proposed"
+}

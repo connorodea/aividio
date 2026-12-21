@@ -1,0 +1,19 @@
+pages:
+  - id: page-001
+    handle: yourthemehandle
+    niche: motivational side hustle tips
+    daily_posts: 3
+    hashtag_library:
+      - "#sidehustle"
+      - "#makemoneyonline"
+      - "#facelessmarketing"
+      - "#instagramreels"
+      - "#passiveincome"
+    caption_template: "{hook}\n\n{script}\n\nFollow @{handle} for daily automation gems!"
+    credentials:
+      ig_user_id: "123456789"
+      access_token: "EAABsb..."
+    asset_bucket: "my-instagram-assets"
+    asset_prefix: "theme-pages/page-001"
+    image_theme: "bold neon gradients, minimal text overlays"
+    prompt_style: "energetic mentor guiding audience to monetize reels"

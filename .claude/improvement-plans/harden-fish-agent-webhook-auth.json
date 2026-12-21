@@ -1,0 +1,40 @@
+{
+  "id": "harden-fish-agent-webhook-auth",
+  "title": "Enforce fail-closed Fish webhook signature checks and durable replay dedupe",
+  "category": "security",
+  "impact": "high",
+  "effort": "small",
+  "objective": "Close fail-open webhook authentication on /v1/fish-agent/webhooks/{inbound,events} so unsigned requests are rejected with 503/401 whenever VS_FISH_WEBHOOK_SECRET is unset, and persist webhook event_id deduplication across restarts/workers.",
+  "context": "Audit finding SEC-02: src/video_studio/fish_agent_api.py:409-421 only verifies x-fish-webhook-signature `if secret:`; when VS_FISH_WEBHOOK_SECRET is empty (the default), arbitrary unauthenticated POSTs are accepted and audited. Furthermore, config.py:428-443 production_problems() never checks VS_FISH_WEBHOOK_SECRET, and fish_agent.py:201-212 mark_event_seen() stores event IDs only in a process-local OrderedDict.",
+  "source_of_truth": [
+    "src/video_studio/fish_agent_api.py",
+    "src/video_studio/fish_agent.py",
+    "src/video_studio/config.py",
+    "tests/test_fish_voice_agent.py"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Fail closed by default: missing VS_FISH_WEBHOOK_SECRET must return 503 service_unavailable (not accept unsigned payloads), with an explicit opt-in flag only for local dev/tests if needed."
+  ],
+  "execution_steps": [
+    "Update `_parse_fish_webhook` in src/video_studio/fish_agent_api.py to reject requests with HTTP 503 when `fish_webhook_secret` is unset (instead of falling through to unsigned JSON parsing).",
+    "Add a check in `config.py:production_problems()` requiring `VS_FISH_WEBHOOK_SECRET` whenever Fish voice agent integration is enabled (`VS_FISH_API_KEY` set).",
+    "Replace or back `mark_event_seen()` in src/video_studio/fish_agent.py with durable PostgreSQL/Redis deduplication (keyed with TTL/unique constraint) so duplicate deliveries across worker processes or restarts are rejected.",
+    "Add unit and API tests in tests/test_fish_voice_agent.py covering missing secret (503), invalid signature (401), valid signature (200), and cross-restart duplicate event_id handling."
+  ],
+  "acceptance_criteria": [
+    "POST /v1/fish-agent/webhooks/inbound and /events return 503 when VS_FISH_WEBHOOK_SECRET is empty and 401 when signature is missing or invalid.",
+    "`production_problems()` flags missing VS_FISH_WEBHOOK_SECRET when VS_ENV=production and Fish agent is enabled.",
+    "`uv run pytest -q tests/test_fish_voice_agent.py` passes with positive, negative, and duplicate-replay assertions."
+  ],
+  "non_goals": [
+    "Redesigning the Fish Audio voice session protocol or preview UI."
+  ],
+  "dependencies": [],
+  "stop_conditions": [
+    "Existing production deployment relies on unsigned Fish webhooks without VS_FISH_WEBHOOK_SECRET configured (requires human ops confirmation before deploy)."
+  ],
+  "status": "proposed"
+}

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Refuse pushes to main and non-fast-forward (force) pushes. GitHub enforces the same rules server-side.
+set -euo pipefail
+zero=0000000000000000000000000000000000000000
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [[ "$remote_ref" == refs/heads/main ]] && { echo "pre-push: never push to main; merge a PR" >&2; exit 1; }
+  [[ "$local_sha" == "$zero" || "$remote_sha" == "$zero" || "$remote_ref" != refs/heads/* ]] && continue
+  git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null \
+    || { echo "pre-push: $remote_ref would be rewritten (force push); history is never rewritten" >&2; exit 1; }
+done

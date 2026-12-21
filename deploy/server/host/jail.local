@@ -1,0 +1,20 @@
+# /etc/fail2ban/jail.d/video-studio.local
+[sshd]
+enabled = true
+maxretry = 4
+bantime = 1h
+
+[nginx-botsearch]
+enabled = true
+backend = auto
+logpath = /var/log/nginx/access.log
+maxretry = 5
+bantime = 1h
+
+[nginx-limit-req]
+enabled = true
+backend = auto
+logpath = /var/log/nginx/error.log
+maxretry = 20
+findtime = 2m
+bantime = 15m

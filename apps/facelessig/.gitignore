@@ -1,0 +1,42 @@
+# env
+.env
+.env.local
+.env.*.local
+
+# python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+*.egg
+build/
+dist/
+.eggs/
+.venv/
+venv/
+env/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# generated output
+output/
+runs/
+*.png.tmp
+
+# downloaded fonts (run `faceless setup-fonts` to populate)
+fonts/*.ttf
+fonts/*.otf
+fonts/*.ttc
+!fonts/README.md
+
+# editor / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+*.swo
+
+# logs
+*.log

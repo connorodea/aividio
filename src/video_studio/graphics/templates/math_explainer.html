@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="vendor/katex.min.css">
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; background: #000; color: #f2f2f2; overflow: hidden;
+      font-family: system-ui, sans-serif; }
+    #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+    .abs { position: absolute; }
+    #topic { left: 60px; top: 44px; font-size: 46px; font-weight: 600; letter-spacing: 0.01em; }
+    #rule { left: 60px; top: 120px; width: 1800px; height: 2px; background: #ffffff26; }
+    .caption { font-size: 20px; color: #ffffff8c; text-transform: uppercase; letter-spacing: 0.14em; }
+    .slot { display: flex; align-items: center; justify-content: center; }
+    .state { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex;
+      align-items: center; justify-content: center; opacity: 0; }
+    .katex { font-size: 2.1em; }
+    .row { position: absolute; left: 1000px; width: 860px; height: 62px; display: flex; align-items: baseline;
+      justify-content: space-between; border-bottom: 1px solid #ffffff1f; }
+    .row .label { font-size: 28px; }
+    .row .value { font-size: 40px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="topic" class="abs"></div>
+    <div id="rule" class="abs"></div>
+    <div id="arm-caption" class="abs caption" style="left:60px;top:150px">planar two-link arm</div>
+    <svg id="arm" class="abs" style="left:60px;top:170px" width="900" height="560" viewBox="0 0 900 560"></svg>
+    <div id="plot-caption" class="abs caption" style="left:60px;top:735px"></div>
+    <svg id="plot" class="abs" style="left:60px;top:770px" width="900" height="280" viewBox="0 0 900 280"></svg>
+    <div id="right-caption" class="abs caption" style="left:1000px;top:150px">typeset model</div>
+    <div id="readout-caption" class="abs caption" style="left:1000px;top:640px">live readouts</div>
+  </div>
+  <script src="vendor/katex.min.js"></script>
+  <script>
+    (function () {
+      // Every number drawn here is read from values.json (window.__vsParams). Layout offsets are presentation only.
+      const V = window.__vsParams;
+      const SVG_NS = "http://www.w3.org/2000/svg";
+      const FADE_MS = 350;
+      const ORIGIN = { x: 450, y: 470 };
+      const SLOTS = [
+        { left: 1000, top: 190, width: 860, height: 270 },
+        { left: 1000, top: 470, width: 860, height: 150 },
+      ];
+      const ROW_TOP = 690;
+      const clamp01 = (v) => Math.min(1, Math.max(0, v));
+      const el = (tag, attrs, parent, ns) => {
+        const node = ns ? document.createElementNS(SVG_NS, tag) : document.createElement(tag);
+        for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, String(v));
+        if (parent) parent.appendChild(node);
+        return node;
+      };
+      const fmt = (v, p) => {
+        const s = Number(v).toFixed(p);
+        return Number(s) === 0 && s.startsWith("-") ? s.slice(1) : s;
+      };
+      const frameAt = (t) => Math.min(V.frame_count - 1, Math.max(0, Math.round(t * V.fps)));
+      const F = V.frames;
+      const stage = document.getElementById("stage");
+      const armSvg = document.getElementById("arm");
+      const plotSvg = document.getElementById("plot");
+
+      document.getElementById("topic").textContent = V.topic;
+      document.getElementById("plot-caption").textContent = V.plot.title;
+
+      // Arm: map model units to pixels.
+      const toPx = (x, y) => [ORIGIN.x + x * V.view.scale, ORIGIN.y - y * V.view.scale];
+      const trail = el("polyline", { fill: "none", stroke: V.colors.x, "stroke-width": 3, "stroke-opacity": 0.55 }, armSvg, true);
+      const link1 = el("line", { stroke: V.colors.theta_s_deg, "stroke-width": 14, "stroke-linecap": "round" }, armSvg, true);
+      const link2 = el("line", { stroke: V.colors.theta_e_deg, "stroke-width": 14, "stroke-linecap": "round" }, armSvg, true);
+      const shoulder = el("circle", { r: 14, fill: "#f2f2f2" }, armSvg, true);
+      const elbowDot = el("circle", { r: 11, fill: "#f2f2f2" }, armSvg, true);
+      const tip = el("circle", { r: 9, fill: V.colors.x }, armSvg, true);
+      const [sx, sy] = toPx(0, 0);
+      shoulder.setAttribute("cx", sx);
+      shoulder.setAttribute("cy", sy);
+
+      // Plot: model series mapped linearly onto the plot box.
+      const P = V.plot;
+      const PW = 760, PH = 170, PX = 90, PY = 30;
+      const plotX = (v) => PX + ((v - P.x_min) / (P.x_max - P.x_min)) * PW;
+      const plotY = (v) => PY + PH - ((v - P.y_min) / (P.y_max - P.y_min)) * PH;
+      el("rect", { x: PX, y: PY, width: PW, height: PH, fill: "none", stroke: "#ffffff26" }, plotSvg, true);
+      el("line", { x1: PX, x2: PX + PW, y1: plotY(0), y2: plotY(0), stroke: "#ffffff33" }, plotSvg, true);
+      const pts = P.x.map((xv, k) => `${plotX(xv)},${plotY(P.y[k])}`).join(" ");
+      el("polyline", { points: pts, fill: "none", stroke: V.colors.det, "stroke-width": 4 }, plotSvg, true);
+      for (const tk of P.x_ticks) {
+        el("text", { x: plotX(tk.v), y: PY + PH + 30, fill: "#ffffff99", "font-size": 20, "text-anchor": "middle" }, plotSvg, true).textContent = tk.label;
+      }
+      for (const tk of P.y_ticks) {
+        el("text", { x: PX - 10, y: plotY(tk.v) + 7, fill: "#ffffff99", "font-size": 20, "text-anchor": "end" }, plotSvg, true).textContent = tk.label;
+      }
+      el("text", { x: PX + PW / 2, y: PY + PH + 58, fill: "#ffffff99", "font-size": 20, "text-anchor": "middle" }, plotSvg, true).textContent = P.x_label;
+      el("text", { x: 0, y: PY - 14, fill: "#ffffff99", "font-size": 20 }, plotSvg, true).textContent = P.y_label;
+      const playhead = el("line", { y1: PY, y2: PY + PH, stroke: "#ffffffaa", "stroke-width": 2 }, plotSvg, true);
+      const playDot = el("circle", { r: 8, fill: V.colors.det }, plotSvg, true);
+
+      // Typeset blocks: each step is a KaTeX render with a fixed slot; steps crossfade in narration order.
+      const typesetStates = V.typesets.map((typeset, slotIndex) => {
+        const slot = SLOTS[slotIndex];
+        const box = el("div", { class: "abs slot", style: `left:${slot.left}px;top:${slot.top}px;width:${slot.width}px;height:${slot.height}px` }, stage);
+        return typeset.states.map((state) => {
+          const node = el("div", { class: "state" }, box);
+          katex.render(state.latex, node, { displayMode: true, throwOnError: true });
+          return { node, t_ms: state.t_ms };
+        });
+      });
+
+      // Live readouts, one row per configured field.
+      const rows = V.readouts.map((r, k) => {
+        const row = el("div", { class: "row", style: `top:${ROW_TOP + k * 62}px` }, stage);
+        const label = el("span", { class: "label" }, row);
+        label.textContent = r.label;
+        label.style.color = r.color;
+        const value = el("span", { class: "value" }, row);
+        value.style.color = r.color;
+        return { field: r.field, precision: r.precision, value };
+      });
+
+      function drawArm(i) {
+        const elbow = toPx(F.elbow_x[i], F.elbow_y[i]);
+        const tipPx = toPx(F.x[i], F.y[i]);
+        link1.setAttribute("x1", sx); link1.setAttribute("y1", sy);
+        link1.setAttribute("x2", elbow[0]); link1.setAttribute("y2", elbow[1]);
+        link2.setAttribute("x1", elbow[0]); link2.setAttribute("y1", elbow[1]);
+        link2.setAttribute("x2", tipPx[0]); link2.setAttribute("y2", tipPx[1]);
+        elbowDot.setAttribute("cx", elbow[0]); elbowDot.setAttribute("cy", elbow[1]);
+        tip.setAttribute("cx", tipPx[0]); tip.setAttribute("cy", tipPx[1]);
+        const trailPts = [];
+        for (let k = 0; k <= i; k++) trailPts.push(toPx(F.x[k], F.y[k]).join(","));
+        trail.setAttribute("points", trailPts.join(" "));
+      }
+
+      function drawPlot(i) {
+        const xv = F.theta_e_deg[i];
+        playhead.setAttribute("x1", plotX(xv)); playhead.setAttribute("x2", plotX(xv));
+        playDot.setAttribute("cx", plotX(xv)); playDot.setAttribute("cy", plotY(F.det[i]));
+      }
+
+      function drawReadouts(i) {
+        for (const row of rows) {
+          if (row.field === "singular") {
+            row.value.textContent = F.singular[i] ? "singular" : "regular";
+          } else {
+            row.value.textContent = fmt(F[row.field][i], row.precision);
+          }
+        }
+      }
+
+      function drawTypesets(tm) {
+        for (const states of typesetStates) {
+          let k = -1;
+          for (let j = 0; j < states.length; j++) if (states[j].t_ms <= tm) k = j;
+          for (let j = 0; j < states.length; j++) {
+            let opacity = 0;
+            if (k >= 0 && j === k) opacity = clamp01((tm - states[k].t_ms) / FADE_MS);
+            else if (k >= 1 && j === k - 1) opacity = 1 - clamp01((tm - states[k].t_ms) / FADE_MS);
+            states[j].node.style.opacity = String(opacity);
+          }
+        }
+      }
+
+      window.__vsSeek = (t) => {
+        const i = frameAt(t);
+        drawArm(i);
+        drawPlot(i);
+        drawReadouts(i);
+        drawTypesets(t * 1000);
+      };
+      window.__vsSeek(0);
+      stage.style.transform = `scale(${Math.min(window.innerWidth / 1920, window.innerHeight / 1080)})`;
+    })();
+  </script>
+</body>
+</html>

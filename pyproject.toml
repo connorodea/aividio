@@ -1,124 +1,132 @@
+[project]
+name = "aividio"
+version = "0.7.0"
+description = "AI video editing and automation platform"
+requires-python = ">=3.13,<3.14"
+license-files = ["THIRD_PARTY_NOTICES.md"]
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "sqlalchemy>=2.0.36",
+    "psycopg[binary]>=3.2",
+    "alembic>=1.14",
+    "celery[redis]>=5.4",
+    "httpx>=0.28",
+    "pillow>=11.0",
+    "numpy>=2.1",
+    "rich>=15.0.0",
+    "boto3>=1.43.117",
+    "sentry-sdk[celery,fastapi]>=2.40,<3",
+    "textual>=8.2.8",
+    "cryptography>=44",
+    "anthropic>=2.3,<3",
+    "langgraph>=1.2.25,<2",
+    "langsmith>=0.16.7,<1",
+    "strawberry-graphql[fastapi]>=0.250",
+    "python-multipart>=0.0.20",
+    "defusedxml>=0.7.1",
+]
+
+[project.scripts]
+aividio = "aividio.cli:main"
+aividio-mcp = "video_studio.mcp_server:main"
+aividio-creator = "video_studio.creator.cli:main"
+vidmation = "aividio.cli:main"
+video-studio = "video_studio.cli:main"
+video-studio-mcp = "video_studio.mcp_server:main"
+video-studio-creator = "video_studio.creator.cli:main"
+clipsmachine = "clipsmachine.cli:main"
+
+[project.optional-dependencies]
+clips = [
+    "faster-whisper>=1.2.1",
+    "yt-dlp>=2025.1.1",
+]
+asr = [
+    "faster-whisper>=1.2.1",
+]
+mcp = [
+    "mcp>=1.20,<2",
+]
+publish = [
+    "google-api-python-client>=2.201.0",
+    "google-auth>=2.62.0",
+    "google-auth-oauthlib>=1.5.0",
+]
+localize = [
+    "spacy>=3.8,<4",
+    "uharfbuzz>=0.40",
+]
+segment = [
+    "rembg[cpu]>=2.0.65",
+]
+beats = [
+    "librosa>=0.10.2",
+]
+
+[dependency-groups]
+dev = [
+    "jsonschema>=4.23",
+    "moto[s3]>=5.2.4",
+    "packaging>=26.3",
+    "pytest>=8.3",
+    "pytest-asyncio>=1.4.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.8",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-[project]
-name = "aividio"
-version = "0.1.0"
-description = "AI-powered faceless YouTube video automation platform"
-readme = "README.md"
-license = "MIT"
-requires-python = ">=3.11"
-authors = [
-    { name = "Connor O'Dea", email = "connor@upscaledinc.com" },
-]
-keywords = [
-    "youtube", "video", "automation", "ai", "faceless",
-    "tts", "captions", "ffmpeg", "content-creation",
-]
-classifiers = [
-    "Development Status :: 3 - Alpha",
-    "Intended Audience :: Developers",
-    "Intended Audience :: End Users/Desktop",
-    "License :: OSI Approved :: MIT License",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
-    "Topic :: Multimedia :: Video",
-    "Topic :: Scientific/Engineering :: Artificial Intelligence",
-]
-
-dependencies = [
-    # Core
-    "pydantic>=2.0",
-    "pydantic-settings>=2.0",
-    "sqlalchemy>=2.0",
-    "alembic>=1.12",
-
-    # CLI
-    "typer[all]>=0.12",
-    "rich>=13.0",
-
-    # Web
-    "fastapi>=0.110",
-    # FastAPI 0.165 still uses positional OpenTelemetry logger arguments.
-    "opentelemetry-api>=1.45.1,<1.46",
-    "uvicorn[standard]>=0.27",
-    "jinja2>=3.1",
-    "python-multipart>=0.0.7",
-
-    # AI / LLM
-    "anthropic>=0.40",
-    "openai>=1.50",
-
-    # TTS
-    "elevenlabs>=1.0",
-
-    # AI Model Platforms
-    "replicate>=0.25",
-    "fal-client>=0.4",
-
-    # Media
-    "ffmpeg-python>=0.2.0",
-    "pydub>=0.25",
-    "Pillow>=10.0",
-
-    # Speech-to-text (captions)
-    "openai-whisper>=20240930",
-
-    # Google / YouTube API
-    "google-auth>=2.15",
-    "google-auth-oauthlib>=1.0",
-    "google-auth-httplib2>=0.1",
-    "google-api-python-client>=2.0",
-
-    # HTTP
-    "httpx>=0.27",
-
-    # Auth
-    "bcrypt>=4.0",
-    "PyJWT>=2.8",
-    "email-validator>=2.0",
-
-    # Billing
-    "stripe>=8.0",
-
-    # Database drivers
-    "psycopg2-binary>=2.9,<2.10",
-
-    # Utils
-    "pyyaml>=6.0",
-    "python-dotenv>=1.0",
-]
-
-[project.urls]
-Homepage = "https://github.com/connorodea/aividio"
-Repository = "https://github.com/connorodea/aividio"
-Issues = "https://github.com/connorodea/aividio/issues"
-
-[project.optional-dependencies]
-redis = ["redis>=5.0", "rq>=1.16"]
-dev = ["pytest>=8.0", "pytest-asyncio", "ruff", "mypy"]
-
-[project.scripts]
-aividio = "aividio.cli.app:app"
-vidmation = "aividio.cli.app:app"
-
 [tool.hatch.build.targets.wheel]
-packages = ["src/aividio", "src/vidmation"]
+packages = ["src/aividio", "src/video_studio", "src/clipsmachine"]
 
-[tool.ruff]
-target-version = "py311"
-line-length = 120
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src/aividio", "src/video_studio", "src/clipsmachine", "migrations", "alembic.ini", "docs", "scripts", "services", "web", "tests",
+    "pyproject.toml", "uv.lock", "README.md", "THIRD_PARTY_NOTICES.md", "CONTRIBUTING.md",
+    "deploy", "macapp", "CHANGELOG.md", "Dockerfile", "compose.yaml", "compose.effects.yaml", ".dockerignore", "Brewfile", ".python-version",
+]
+exclude = [
+    "**/.env*", "**/__pycache__", "**/__pycache__/**", "**/*.pyc", "**/*.zip", "**/*.tar", "**/*.tar.gz",
+    "**/.venv", "**/.venv/**", "**/node_modules", "**/node_modules/**", "**/.next", "**/.next/**",
+    "**/.pytest_cache", "**/.pytest_cache/**", "**/.ruff_cache", "**/.ruff_cache/**", "**/.cache", "**/.cache/**",
+    "**/build", "**/build/**", "**/dist", "**/dist/**", "**/test-results", "**/test-results/**",
+    "**/playwright-report", "**/playwright-report/**",
+]
 
-[tool.ruff.lint]
-select = ["E", "F", "W"]
-ignore = ["F401", "F841", "E501"]
+[tool.hatch.build.targets.sdist.force-include]
+".env.example" = ".env.example"
+
+[tool.uv]
+required-version = ">=0.11.7"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Live tests call paid/remote APIs; run them explicitly with `pytest -m live`.
+addopts = "-m 'not live'"
+markers = [
+    "db: needs PostgreSQL (DATABASE_URL)",
+    "render: runs real ffmpeg + espeak-ng renders",
+    "slow: slow integration/media tests skipped by scripts/gate.sh --fast",
+    "resolve: drives a local DaVinci Resolve Studio; also needs VS_RESOLVE_LIVE=1",
+    "live: calls real external APIs (PubMed, ClinicalTrials.gov, openFDA, OpenRouter, Replicate); opt-in",
+]
 
-[tool.mypy]
-python_version = "3.11"
-strict = true
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+# legacy/ is an archived prototype kept for reference; it is not held to this codebase's lint bar.
+extend-exclude = ["legacy"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S101", "S603", "S607"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106"]
+"migrations/*" = ["E501"]
+

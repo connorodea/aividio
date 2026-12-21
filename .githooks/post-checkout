@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Warn when the primary checkout leaves main: that is how it drifted onto a stale branch before.
+[[ "${3:-0}" == 1 ]] || exit 0
+[[ "$(git rev-parse --git-dir)" == "$(git rev-parse --git-common-dir)" ]] || exit 0
+branch="$(git branch --show-current)"
+[[ "$branch" == main ]] && exit 0
+echo "post-checkout: WARNING the primary checkout is now on '${branch:-detached HEAD}'." >&2
+echo "  Go back with 'git switch main' and use 'wt switch -c <branch>' for branch work." >&2

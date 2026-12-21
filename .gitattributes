@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.png binary
+*.jpg binary
+*.mp4 binary
+*.zip binary
+*.xlsx binary
+uv.lock linguist-generated=true -diff
+web/pnpm-lock.yaml linguist-generated=true -diff
+# Preserve historical snapshot bytes; the current application keeps its normal lint/format gate.
+legacy/automation-prototypes/** -text -whitespace

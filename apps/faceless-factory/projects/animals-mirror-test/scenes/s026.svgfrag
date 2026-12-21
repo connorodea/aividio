@@ -1,0 +1,18 @@
+<rect width="1920" height="1080" fill="#f4c19c"/><rect y="880" width="1920" height="200" fill="#d9d6cf"/><path d="M0 880 H1920" stroke="#1d1d1d" stroke-width="6"/>
+<g filter="url(#ink)">
+<g transform="translate(640 880) scale(2)">
+<path d="M-72 0 Q-102 -140 -26 -206 L34 -206 Q102 -140 64 0 Z" fill="#8a6446" stroke="#1d1d1d" stroke-width="7" stroke-linejoin="round"/>
+<circle cx="6" cy="-256" r="64" fill="#8a6446" stroke="#1d1d1d" stroke-width="7"/>
+<ellipse cx="34" cy="-240" rx="32" ry="40" fill="#e8c9a0" stroke="#1d1d1d" stroke-width="5"/>
+<circle cx="44" cy="-254" r="7" fill="#1d1d1d"/>
+<path d="M26 -200 q12 8 24 -4" stroke="#1d1d1d" stroke-width="5" fill="none" stroke-linecap="round"/>
+</g>
+<use href="#prop-mirror" transform="translate(1400 660) scale(2)"/>
+<g transform="translate(1400 640) scale(-1.1 1.1)">
+<circle cx="0" cy="0" r="64" fill="#8a6446" stroke="#1d1d1d" stroke-width="7"/>
+<ellipse cx="28" cy="16" rx="30" ry="38" fill="#e8c9a0" stroke="#1d1d1d" stroke-width="5"/>
+<circle cx="38" cy="2" r="7" fill="#1d1d1d"/>
+<circle cx="36" cy="-30" r="9" fill="#e0525e" stroke="#1d1d1d" stroke-width="3"/>
+</g>
+<use href="#prop-question" transform="translate(1000 230) scale(1.6)"/>
+</g>

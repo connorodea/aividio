@@ -1,3 +1,5 @@
-"""AIVIDIO - AI-powered faceless YouTube video automation platform."""
+"""Aividio's public package; the editing implementation retains its compatible module names."""
 
-__version__ = "0.1.0"
+from video_studio import __version__
+
+__all__ = ["__version__"]

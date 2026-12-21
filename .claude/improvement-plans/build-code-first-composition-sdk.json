@@ -1,0 +1,49 @@
+{
+  "id": "build-code-first-composition-sdk",
+  "title": "Build MIT-licensed TS/JSX composition SDK (@aividio/sdk) on sandboxed Chromium renderer",
+  "category": "product-gap",
+  "impact": "high",
+  "effort": "large",
+  "objective": "Achieve Remotion-class code-first video authoring with zero Remotion license fees by building `@aividio/sdk` (TS/JSX hooks, spring/interpolate physics, Sequence/Series/TransitionSeries, ThreeCanvas, seeded random, delayRender) compiled via sandboxed esbuild and rendered on our existing headless Chromium runtime.",
+  "context": "PARITY.md Rank 1 (Matrix R1-R4, R11-R14, S2): Frontier AI agents write React/TSX far more reliably than raw keyframe JSON (`CreativeSpec`), yet AIVIDIO currently lacks a code-first composition model. Policy forbids adopting Remotion's paid commercial license; our existing sandboxed headless Chromium renderer (`graphics/render.py`, `capture.mjs`, `runtime.js`, vendored MIT `three.min.js`/`d3.min.js`) already provides the deterministic rendering runtime.",
+  "source_of_truth": [
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/parity-research/PARITY.md",
+    "src/video_studio/graphics/render.py",
+    "src/video_studio/graphics/capture.mjs",
+    "src/video_studio/graphics/runtime.js",
+    "docs/CREATIVE_DESIGNS.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "100% MIT/Apache-2.0 stack only (React MIT, esbuild MIT, Three.js MIT, Playwright Apache-2.0). Never copy or depend on any Remotion package or source.",
+    "Server-side esbuild compiler must enforce a strict module import allowlist (`@aividio/sdk`, `react`, `three`, `d3` only; no Node built-ins, fs, child_process, or network access).",
+    "Keep Chromium network blackhole and CSP intact; all fonts and tenant assets must be embedded/bound via verified local asset maps."
+  ],
+  "execution_steps": [
+    "Scaffold `packages/aividio-sdk/` (MIT) implementing `defineComposition`, `useCurrentFrame`, `useVideoConfig`, `useInputProps`, `interpolate`, `interpolateColors`, `Easing`, `spring` (deterministic RK4/closed-form), `<AbsoluteFill>`, `<Sequence>`, `<Series>`, `<TransitionSeries>`, `<Img>`, `<Audio>`, `<ThreeCanvas>`, `random(seed)` (stateless splitmix32), `loadFont`, and `delayRender`/`continueRender`.",
+    "Build `src/video_studio/composition/` (`contracts.py`, `compiler.py` using sandboxed esbuild with strict import allowlist, `manifest.py` frame-0 probe, `render_spec_adapter.py` for `RenderSpec` `kind: composition` clips).",
+    "Upgrade `graphics/runtime.js` and `capture.mjs` to await `__vsPendingDelays()` (bounded per-frame timeout) and call `ReactDOM.flushSync` on integer frames.",
+    "Expose tenant-scoped FastAPI routes in `src/video_studio/composition_api.py` (`POST /v1/compositions/{validate,still,render}` + saved versioned compositions), CLI group `src/video_studio/cli_composition.py` (`--json`), and matching MCP tools.",
+    "Add unit, sandbox-escape negative tests, golden SHA-256 determinism tests, and render a verified 1080x1920 9:16 MP4 with audio + captions."
+  ],
+  "acceptance_criteria": [
+    "Sandboxed compiler rejects imports of `fs`, `child_process`, `http`, or arbitrary URLs with HTTP 422.",
+    "Two independent renders of a sample TSX composition (with `<Sequence>`, `spring()`, and `random(seed)`) produce byte-identical frame SHA-256 digests.",
+    "Verified 9:16 MP4 (1080x1920, H.264+AAC, audio + captions + duration within 150 ms) rendered via `video-studio composition render --json`.",
+    "`uv run pytest -q tests/test_composition_*.py` and `packages/aividio-sdk` unit tests pass."
+  ],
+  "non_goals": [
+    "Building the interactive browser `<AividioPlayer>` UI in `web/` (separate frontend lane).",
+    "Supporting arbitrary npm package installs from user code at render time."
+  ],
+  "dependencies": [
+    "feat/backend-timeline-render",
+    "parallel-chunk-chromium-render"
+  ],
+  "stop_conditions": [
+    "esbuild binary licensing or Linux arm64 Docker packaging issue requires container base-image update."
+  ],
+  "status": "proposed"
+}

@@ -1,0 +1,202 @@
+{
+  "version": 1,
+  "asset_root": ".",
+  "assets": {
+    "art-01": {
+      "path": "art/art-01.png",
+      "license": ""
+    },
+    "art-02": {
+      "path": "art/art-02.png",
+      "license": ""
+    },
+    "art-03": {
+      "path": "art/art-03.png",
+      "license": ""
+    },
+    "art-04": {
+      "path": "art/art-04.png",
+      "license": ""
+    },
+    "art-05": {
+      "path": "art/art-05.png",
+      "license": ""
+    },
+    "art-06": {
+      "path": "art/art-06.png",
+      "license": ""
+    },
+    "art-07": {
+      "path": "art/art-07.png",
+      "license": ""
+    },
+    "art-08": {
+      "path": "art/art-08.png",
+      "license": ""
+    },
+    "art-09": {
+      "path": "art/art-09.png",
+      "license": ""
+    },
+    "art-10": {
+      "path": "art/art-10.png",
+      "license": ""
+    },
+    "art-11": {
+      "path": "art/art-11.png",
+      "license": ""
+    },
+    "art-12": {
+      "path": "art/art-12.png",
+      "license": ""
+    },
+    "art-13": {
+      "path": "art/art-13.png",
+      "license": ""
+    },
+    "art-14": {
+      "path": "art/art-14.png",
+      "license": ""
+    },
+    "art-15": {
+      "path": "art/art-15.png",
+      "license": ""
+    },
+    "art-16": {
+      "path": "art/art-16.png",
+      "license": ""
+    },
+    "art-17": {
+      "path": "art/art-17.png",
+      "license": ""
+    },
+    "art-18": {
+      "path": "art/art-18.png",
+      "license": ""
+    },
+    "art-19": {
+      "path": "art/art-19.png",
+      "license": ""
+    },
+    "art-20": {
+      "path": "art/art-20.png",
+      "license": ""
+    },
+    "art-21": {
+      "path": "art/art-21.png",
+      "license": ""
+    },
+    "art-22": {
+      "path": "art/art-22.png",
+      "license": ""
+    },
+    "art-23": {
+      "path": "art/art-23.png",
+      "license": ""
+    },
+    "art-24": {
+      "path": "art/art-24.png",
+      "license": ""
+    },
+    "art-25": {
+      "path": "art/art-25.png",
+      "license": ""
+    },
+    "art-26": {
+      "path": "art/art-26.png",
+      "license": ""
+    },
+    "art-27": {
+      "path": "art/art-27.png",
+      "license": ""
+    },
+    "art-28": {
+      "path": "art/art-28.png",
+      "license": ""
+    },
+    "art-29": {
+      "path": "art/art-29.png",
+      "license": ""
+    },
+    "art-30": {
+      "path": "art/art-30.png",
+      "license": ""
+    },
+    "art-31": {
+      "path": "art/art-31.png",
+      "license": ""
+    },
+    "art-32": {
+      "path": "art/art-32.png",
+      "license": ""
+    },
+    "insert-01": {
+      "path": "inserts/insert-01.png",
+      "license": ""
+    },
+    "insert-02": {
+      "path": "inserts/insert-02.png",
+      "license": ""
+    },
+    "insert-03": {
+      "path": "inserts/insert-03.png",
+      "license": ""
+    },
+    "insert-04": {
+      "path": "inserts/insert-04.png",
+      "license": ""
+    },
+    "insert-05": {
+      "path": "inserts/insert-05.png",
+      "license": ""
+    },
+    "insert-06": {
+      "path": "inserts/insert-06.png",
+      "license": ""
+    },
+    "insert-07": {
+      "path": "inserts/insert-07.png",
+      "license": ""
+    },
+    "insert-08": {
+      "path": "inserts/insert-08.png",
+      "license": ""
+    },
+    "insert-09": {
+      "path": "inserts/insert-09.png",
+      "license": ""
+    },
+    "insert-10": {
+      "path": "inserts/insert-10.png",
+      "license": ""
+    },
+    "insert-11": {
+      "path": "inserts/insert-11.png",
+      "license": ""
+    },
+    "insert-12": {
+      "path": "inserts/insert-12.png",
+      "license": ""
+    },
+    "lut": {
+      "path": "look/print.cube",
+      "license": ""
+    },
+    "grain": {
+      "path": "look/grain-detail.mkv",
+      "license": ""
+    },
+    "burn": {
+      "path": "look/amber-burn.mov",
+      "license": ""
+    },
+    "mix": {
+      "path": "audio/finished-mix.wav",
+      "license": ""
+    },
+    "music": {
+      "path": "audio/music.mp3",
+      "license": ""
+    }
+  }
+}

@@ -1,0 +1,362 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aividio.com/schemas/animation/contracts.schema.json",
+  "title": "Artifacts passed between animation pipeline stages",
+  "description": "One $defs entry per JSON file a stage writes. The episode itself is docs/animation-studio/episode.schema.json and is not repeated here.",
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{1,63}$"},
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "rights": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["basis", "record_id", "human_checked"],
+      "properties": {"basis": {"enum": ["original", "licensed", "public_domain"]}, "record_id": {"type": "string", "minLength": 3}, "human_checked": {"type": "boolean"}}
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {"path": {"type": "string"}, "sha256": {"$ref": "#/$defs/sha256"}}
+    },
+    "brief": {
+      "description": "What the episode teaches and to whom. Same fields as video_studio.director.models.Brief, plus the process to act out.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic", "audience", "goal", "tone", "length_s", "key_message", "process_steps"],
+      "properties": {
+        "topic": {"type": "string", "minLength": 3},
+        "audience": {"type": "string", "minLength": 3},
+        "goal": {"type": "string", "minLength": 3},
+        "tone": {"type": "string", "minLength": 3},
+        "length_s": {"type": "integer", "minimum": 30, "maximum": 300},
+        "key_message": {"type": "string", "minLength": 3},
+        "process_steps": {"type": "array", "minItems": 3, "maxItems": 12, "items": {"type": "string", "minLength": 3}, "description": "The real-world process, in order. Each step becomes one or more scenes."}
+      }
+    },
+    "claims": {
+      "description": "Every fact the script may state, with its source. A line that states a fact must cite a claim id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claims"],
+      "properties": {
+        "claims": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "text", "source_url", "checked"],
+            "properties": {"id": {"$ref": "#/$defs/id"}, "text": {"type": "string", "minLength": 5}, "source_url": {"type": "string", "pattern": "^https://"}, "checked": {"type": "boolean"}}
+          }
+        }
+      }
+    },
+    "cast": {
+      "description": "The characters of one episode. A character stands for one thing in the process (an organ, a molecule, a machine part).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["show_id", "characters", "locations"],
+      "properties": {
+        "show_id": {"$ref": "#/$defs/id"},
+        "characters": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name", "stands_for", "personality", "design", "voice_profile_id", "is_new"],
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "name": {"type": "string", "minLength": 1},
+              "stands_for": {"type": "string", "minLength": 2},
+              "personality": {"type": "string", "minLength": 3},
+              "design": {"type": "string", "minLength": 10, "description": "Plain description of an original design: body shape, colours, features. No named third-party character or artist."},
+              "voice_profile_id": {"type": "string", "minLength": 2},
+              "is_new": {"type": "boolean", "description": "True: no approved rig exists in the show's asset library, so rig_build must run and a person must approve it."}
+            }
+          }
+        },
+        "locations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "description", "is_new"],
+            "properties": {"id": {"$ref": "#/$defs/id"}, "description": {"type": "string", "minLength": 10}, "is_new": {"type": "boolean"}}
+          }
+        },
+        "doodle_sheet": {"anyOf": [{"$ref": "#/$defs/doodle_sheet"}, {"type": "null"}]}
+      }
+    },
+    "doodle_palette_color": {
+      "type": "string",
+      "enum": ["#d49a5a", "#a3a3a3", "#9fbf9a", "#e0857a", "#c98d92", "#b9a6dc", "#a8dcc4", "#f4c19c", "#f4f1ea", "#7fa7e0", "#f08a9b", "#ffd95a", "#8fc79a", "#e0525e"]
+    },
+    "doodle_sheet": {
+      "description": "One episode-wide character sheet for the doodle kit.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["character_id", "display_name", "heads", "bodies", "shirt_fills", "accent", "stroke", "stroke_width"],
+      "properties": {
+        "character_id": {"$ref": "#/$defs/id"},
+        "display_name": {"type": "string", "minLength": 1},
+        "heads": {"type": "array", "minItems": 1, "items": {
+          "enum": ["head-base", "head-neutral", "head-happy", "head-curious", "head-worried", "head-surprised", "head-thinking", "head-smug", "head-sad"]
+        }},
+        "bodies": {"type": "array", "items": {
+          "enum": ["body-stand", "body-point", "body-present", "body-shrug", "body-think", "body-walk", "body-kneel", "body-wave", "body-armscrossed"]
+        }},
+        "shirt_fills": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/doodle_palette_color"}},
+        "accent": {"$ref": "#/$defs/doodle_palette_color"},
+        "stroke": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+        "stroke_width": {
+          "description": "Inclusive width range. The minimum must be at most the maximum.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "max"],
+          "properties": {
+            "min": {"type": "number", "exclusiveMinimum": 0},
+            "max": {"type": "number", "exclusiveMinimum": 0}
+          }
+        },
+        "glasses": {"type": ["boolean", "null"]},
+        "props": {"type": ["array", "null"], "items": {
+          "enum": ["prop-question", "prop-check", "prop-cross", "prop-heart", "prop-bulb", "prop-brain", "prop-clock", "prop-magnifier", "prop-paper", "prop-gear", "prop-thought", "prop-arrow", "prop-eye", "prop-mirror", "prop-dot"]
+        }}
+      }
+    },
+    "dialogue_script": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "word_count", "scenes"],
+      "properties": {
+        "title": {"type": "string", "minLength": 1, "maxLength": 120},
+        "word_count": {"type": "integer", "minimum": 1},
+        "scenes": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "location_id", "purpose", "lines"],
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "location_id": {"$ref": "#/$defs/id"},
+              "purpose": {"type": "string", "minLength": 5},
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["line_id", "speaker_id", "text", "emotion", "claims"],
+                  "properties": {
+                    "line_id": {"$ref": "#/$defs/id"},
+                    "speaker_id": {"$ref": "#/$defs/id"},
+                    "text": {"type": "string", "minLength": 1, "maxLength": 700},
+                    "emotion": {"enum": ["neutral", "dry", "surprised", "fearful", "angry", "joyful", "whisper"]},
+                    "claims": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+                    "stage_direction": {"type": "string"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "rig_manifest": {
+      "description": "One layered SVG character that the renderer can pose. Every part and mouth shape named here must exist as an element id in the SVG.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["character_id", "version", "svg", "view_box", "parts", "mouths", "eyes", "pose_sheet", "rights"],
+      "properties": {
+        "character_id": {"$ref": "#/$defs/id"},
+        "version": {"type": "integer", "minimum": 1},
+        "svg": {"$ref": "#/$defs/file"},
+        "view_box": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}},
+        "parts": {
+          "type": "array",
+          "minItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "parent", "pivot", "rotate_deg"],
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "parent": {"type": ["string", "null"]},
+              "pivot": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+              "rotate_deg": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}, "description": "Allowed [min, max] rotation. The renderer clamps to it."}
+            }
+          }
+        },
+        "mouths": {
+          "description": "Element id for each mouth shape. Keys are the Rhubarb Lip Sync shape names.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["A", "B", "C", "D", "E", "F", "X"],
+          "properties": {"A": {"type": "string"}, "B": {"type": "string"}, "C": {"type": "string"}, "D": {"type": "string"}, "E": {"type": "string"}, "F": {"type": "string"}, "G": {"type": "string"}, "H": {"type": "string"}, "X": {"type": "string"}}
+        },
+        "eyes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["open", "closed"],
+          "properties": {"open": {"type": "string"}, "closed": {"type": "string"}, "pupils": {"type": "string"}}
+        },
+        "pose_sheet": {"$ref": "#/$defs/file"},
+        "rights": {"$ref": "#/$defs/rights"}
+      }
+    },
+    "background_manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["location_id", "image", "width", "height", "provider", "rights"],
+      "properties": {
+        "location_id": {"$ref": "#/$defs/id"},
+        "image": {"$ref": "#/$defs/file"},
+        "width": {"type": "integer", "minimum": 480},
+        "height": {"type": "integer", "minimum": 480},
+        "provider": {"type": "string"},
+        "cost_usd": {"type": "number", "minimum": 0},
+        "rights": {"$ref": "#/$defs/rights"}
+      }
+    },
+    "voice_manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sample_rate_hz", "lines"],
+      "properties": {
+        "sample_rate_hz": {"type": "integer", "minimum": 16000},
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["line_id", "speaker_id", "voice_profile_id", "provider", "wav", "duration_ms"],
+            "properties": {
+              "line_id": {"$ref": "#/$defs/id"},
+              "speaker_id": {"$ref": "#/$defs/id"},
+              "voice_profile_id": {"type": "string"},
+              "provider": {"type": "string"},
+              "wav": {"$ref": "#/$defs/file"},
+              "duration_ms": {"type": "integer", "minimum": 1},
+              "cost_usd": {"type": "number", "minimum": 0}
+            }
+          }
+        }
+      }
+    },
+    "timing": {
+      "description": "Measured from the audio. No model writes any number in this file.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fps", "lines"],
+      "properties": {
+        "fps": {"enum": [24, 25, 30, 60]},
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["line_id", "start_frame", "duration_frames", "words", "visemes"],
+            "properties": {
+              "line_id": {"$ref": "#/$defs/id"},
+              "start_frame": {"type": "integer", "minimum": 0},
+              "duration_frames": {"type": "integer", "minimum": 1},
+              "words": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["word", "start_ms", "end_ms"], "properties": {"word": {"type": "string"}, "start_ms": {"type": "integer", "minimum": 0}, "end_ms": {"type": "integer", "minimum": 0}}}},
+              "visemes": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["frame", "shape"], "properties": {"frame": {"type": "integer", "minimum": 0}, "shape": {"enum": ["A", "B", "C", "D", "E", "F", "G", "H", "X"]}}}}
+            }
+          }
+        }
+      }
+    },
+    "validation_report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "episode_sha256", "errors"],
+      "properties": {"ok": {"type": "boolean"}, "episode_sha256": {"$ref": "#/$defs/sha256"}, "errors": {"type": "array", "items": {"type": "string"}}}
+    },
+    "render_manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["renderer_version", "draft", "shots"],
+      "properties": {
+        "renderer_version": {"type": "string"},
+        "draft": {"type": "boolean"},
+        "shots": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["shot_id", "video", "frames", "spec_sha256"],
+            "properties": {"shot_id": {"$ref": "#/$defs/id"}, "video": {"$ref": "#/$defs/file"}, "frames": {"type": "integer", "minimum": 1}, "spec_sha256": {"$ref": "#/$defs/sha256"}}
+          }
+        }
+      }
+    },
+    "mix_manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["audio", "duration_ms", "integrated_lufs", "true_peak_dbtp", "tracks"],
+      "properties": {
+        "audio": {"$ref": "#/$defs/file"},
+        "duration_ms": {"type": "integer", "minimum": 1},
+        "integrated_lufs": {"type": "number"},
+        "true_peak_dbtp": {"type": "number"},
+        "tracks": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["kind", "asset_id", "start_frame", "gain_db"], "properties": {"kind": {"enum": ["dialogue", "sfx", "music"]}, "asset_id": {"type": "string"}, "start_frame": {"type": "integer", "minimum": 0}, "gain_db": {"type": "number"}}}}
+      }
+    },
+    "qa_report": {
+      "description": "Every value is measured from the finished MP4 by ffprobe or ffmpeg.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "video_sha256", "checks"],
+      "properties": {
+        "ok": {"type": "boolean"},
+        "video_sha256": {"$ref": "#/$defs/sha256"},
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "ok", "measured", "expected"],
+            "properties": {"id": {"$ref": "#/$defs/id"}, "ok": {"type": "boolean"}, "measured": {"type": ["string", "number", "boolean"]}, "expected": {"type": ["string", "number", "boolean"]}}
+          }
+        }
+      }
+    },
+    "approval": {
+      "description": "A person's decision on one exact version. Changing the file it names makes the approval void.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gate", "decision", "reviewer_id", "subject_sha256", "decided_at"],
+      "properties": {
+        "gate": {"$ref": "#/$defs/id"},
+        "decision": {"enum": ["approved", "changes_requested", "rejected"]},
+        "reviewer_id": {"type": "string", "minLength": 1},
+        "subject_sha256": {"$ref": "#/$defs/sha256"},
+        "decided_at": {"type": "string", "format": "date-time"},
+        "feedback": {"type": "string"}
+      }
+    },
+    "publication_package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["video", "thumbnail", "title", "description", "tags", "captions", "provenance"],
+      "properties": {
+        "video": {"$ref": "#/$defs/file"},
+        "thumbnail": {"$ref": "#/$defs/file"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 100},
+        "description": {"type": "string"},
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "captions": {"$ref": "#/$defs/file"},
+        "provenance": {"type": "object", "description": "Models, providers, voices and asset rights used. Copied into the job record."}
+      }
+    }
+  }
+}

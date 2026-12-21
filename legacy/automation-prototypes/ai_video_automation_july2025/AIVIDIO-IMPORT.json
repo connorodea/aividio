@@ -1,0 +1,8 @@
+{
+  "repository": "connorodea/ai_video_automation_july2025",
+  "source_commit": "51abe8b1f5afbc5fa35ec115ec1be4317bdb785c",
+  "destination": "legacy/automation-prototypes/ai_video_automation_july2025",
+  "excluded": [],
+  "history_archive": "ai_video_automation_july2025.bundle",
+  "status": "source-preserved; superseded runtime is not installed"
+}

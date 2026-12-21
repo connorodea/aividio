@@ -1,0 +1,5 @@
+<rect width="1920" height="1080" fill="#a3a3a3"/><rect y="880" width="1920" height="200" fill="#8f8f8f"/><path d="M0 880 H1920" stroke="#1d1d1d" stroke-width="6"/>
+<g filter="url(#ink)">
+<g transform="translate(860 440) scale(2.6)"><path d="M-125 270 Q-120 75 0 55 Q120 75 125 270 Z" fill="#e0857a" stroke="#1d1d1d" stroke-width="3"/><use href="#head-curious"/></g>
+<use href="#prop-question" x="1350" y="330"/><use href="#body-point" x="300" y="590"/><use href="#head-happy" x="300" y="528"/>
+</g>

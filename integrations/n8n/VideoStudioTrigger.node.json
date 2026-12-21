@@ -1,0 +1,78 @@
+{
+  "name": "videoStudioTrigger",
+  "displayName": "Video Studio Trigger",
+  "version": 1,
+  "description": "Triggers workflows via signed Video Studio job completion webhooks",
+  "group": [
+    "trigger"
+  ],
+  "defaults": {
+    "name": "Video Studio Trigger"
+  },
+  "inputs": [],
+  "outputs": [
+    "main"
+  ],
+  "credentials": [
+    {
+      "name": "videoStudioApi",
+      "required": true
+    }
+  ],
+  "webhooks": [
+    {
+      "name": "default",
+      "httpMethod": "POST",
+      "responseMode": "onReceived",
+      "path": "video-studio"
+    }
+  ],
+  "webhookMethods": {
+    "default": {
+      "checkExists": {
+        "method": "GET",
+        "url": "https://studio.aividio.com/v1/webhooks/subscriptions"
+      },
+      "create": {
+        "method": "POST",
+        "url": "https://studio.aividio.com/v1/webhooks/subscriptions",
+        "connector": "n8n"
+      },
+      "delete": {
+        "method": "DELETE",
+        "url": "https://studio.aividio.com/v1/webhooks/subscriptions/{{$webhookData.subscriptionId}}"
+      }
+    }
+  },
+  "verification": {
+    "signatureHeader": "X-VS-Signature",
+    "deliveryHeader": "X-VS-Delivery",
+    "eventHeader": "X-VS-Event",
+    "toleranceSeconds": 300
+  },
+  "properties": [
+    {
+      "displayName": "Events",
+      "name": "events",
+      "type": "multiOptions",
+      "required": true,
+      "default": [
+        "job.succeeded"
+      ],
+      "options": [
+        {
+          "name": "Job Succeeded",
+          "value": "job.succeeded"
+        },
+        {
+          "name": "Job Failed",
+          "value": "job.failed"
+        },
+        {
+          "name": "Job Canceled",
+          "value": "job.canceled"
+        }
+      ]
+    }
+  ]
+}

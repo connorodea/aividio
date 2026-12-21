@@ -1,0 +1,5 @@
+# Mechanical reformatting; git blame skips these (scripts/setup-dev.sh sets blame.ignoreRevsFile).
+# Use the SHA on main: branch commits are squashed away. A reformat belongs in its own PR so its squash
+# commit holds nothing else.
+# chore(repo): git hooks, local-gate status, contributing guide (#62) — includes ruff format of all Python
+11ffa15b82870836cf7d8ca73e73e1211a57a581
