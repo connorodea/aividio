@@ -14,7 +14,7 @@ from video_studio.illustrate.build import compose_scene, scene_digest
 from video_studio.illustrate.sanitize import UnsafeSvgError, kit_ids
 
 FIXTURES = Path(__file__).parent / "fixtures" / "illustrate"
-PROTOTYPE_SCENES = Path("/Users/connorodea/faceless-factory/projects/animals-mirror-test/scenes")
+PROTOTYPE_SCENES = Path(__file__).resolve().parents[1] / "apps/faceless-factory/projects/animals-mirror-test/scenes"
 NS = {"svg": "http://www.w3.org/2000/svg"}
 
 
@@ -32,7 +32,6 @@ def test_prototype_scene_composes_with_packaged_kit(filename):
     assert all(node.attrib["href"][1:] in kit_ids(defs) for node in uses)
 
 
-@pytest.mark.skipif(not PROTOTYPE_SCENES.is_dir(), reason="local prototype scenes are unavailable")
 def test_all_local_prototype_scenes_compose():
     scenes = sorted(PROTOTYPE_SCENES.glob("*.svgfrag"))
     assert len(scenes) >= 99
