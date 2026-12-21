@@ -1,0 +1,19 @@
+{
+  "repository": "connorodea/cutroom",
+  "source_commit": "a463503429c4496ea8fdc825706fdc0df641c4b4",
+  "source_branch": "feat/studio-editor",
+  "destination": "legacy/automation-prototypes/cutroom",
+  "status": "Historical Studio editor source preserved; not a second installed runtime or accepted native feature",
+  "history_archive": "github-repositories/cutroom/repository.git",
+  "uncommitted_work": "Entire original checkout including macOS draft retained privately in retired-local-checkouts/cutroom",
+  "excluded": [
+    {
+      "path": ".github/workflows/deploy.yml",
+      "reason": "GitHub Actions disabled"
+    },
+    {
+      "path": "apps/web/public/hero.png",
+      "reason": "media retained in private verified history pending rights review"
+    }
+  ]
+}

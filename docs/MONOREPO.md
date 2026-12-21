@@ -80,3 +80,12 @@ source does not assert that an old prototype has passed the current product gate
 accepted. Native caption, brand, enhancement, narration, media and audio features use the one current implementation.
 
 See [Aividio setup](AIVIDIO_SETUP.md) for the managed installation and the archive/source boundaries.
+
+
+## Cutroom source preservation
+
+The former `connorodea/cutroom` Studio editor is preserved under `legacy/automation-prototypes/cutroom/` at its
+committed `feat/studio-editor` revision. It is historical reference source, not a second installed editor or an
+accepted native feature. Its complete Git refs and the original dirty checkout, including the uncommitted macOS
+camera companion, are retained privately in the same G-Drive archive. `AIVIDIO-IMPORT.json` identifies the exact
+revision and excluded media. The active Aividio runtime, dependencies, and release gate are unchanged.
