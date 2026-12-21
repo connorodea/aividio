@@ -13,16 +13,16 @@ import tempfile
 import unittest
 import warnings
 import zipfile
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
-
-from PIL import Image
 
 from faceless_ig.analytics import init_analytics
 from faceless_ig.backup_restore import BackupError, inspect_backup, restore_backup
 from faceless_ig.funnel import init_funnel
 from faceless_ig.operations import backup
 from faceless_ig.store import Store, worker_lock
+from PIL import Image
 
 
 class BackupRestoreTests(unittest.TestCase):
@@ -49,39 +49,119 @@ class BackupRestoreTests(unittest.TestCase):
             media = self.data / "media" / f"{post_id}.jpg"
             Image.new("RGB", (108, 135), "#AABBCC").save(media, "JPEG")
             payload = {
-                "draft": {"headline": "A supported original headline", "facts": [{"text": "Source-supported fact", "url": "https://source.example/fact"}]},
-                "article": {"url": "https://source.example/article", "text": f"The literal path {self.data}/media is part of the source text."},
-                "offer": {"id": "offer-one", "url": "https://affiliate.example/?ref=preserve-exactly", "disclosure": "Ad / affiliate link"},
-                "photo": {"path": str(photo), "credit": "Illustrative licensed photo", "source_url": "https://pexels.com/photo/source"},
-                "layout": {"path": str(media), "background_path": str(photo), "elements": [{"text": str(media), "box": [1, 2, 3, 4]}]},
+                "draft": {
+                    "headline": "A supported original headline",
+                    "facts": [{"text": "Source-supported fact", "url": "https://source.example/fact"}],
+                },
+                "article": {
+                    "url": "https://source.example/article",
+                    "text": f"The literal path {self.data}/media is part of the source text.",
+                },
+                "offer": {
+                    "id": "offer-one",
+                    "url": "https://affiliate.example/?ref=preserve-exactly",
+                    "disclosure": "Ad / affiliate link",
+                },
+                "photo": {
+                    "path": str(photo),
+                    "credit": "Illustrative licensed photo",
+                    "source_url": "https://pexels.com/photo/source",
+                },
+                "layout": {
+                    "path": str(media),
+                    "background_path": str(photo),
+                    "elements": [{"text": str(media), "box": [1, 2, 3, 4]}],
+                },
             }
-            post = {"id": post_id, "page_id": "page-one", "slot": f"2026-11-{number + 1:02d}T12:00:00+00:00",
-                    "source_url": f"https://source.example/{number}", "content_hash": f"content-{number}",
-                    "status": state, "payload": payload, "image_path": str(media),
-                    "caption": "An exact caption. Ad / affiliate link. " + post_id, "offer_id": "offer-one"}
+            post = {
+                "id": post_id,
+                "page_id": "page-one",
+                "slot": f"2026-11-{number + 1:02d}T12:00:00+00:00",
+                "source_url": f"https://source.example/{number}",
+                "content_hash": f"content-{number}",
+                "status": state,
+                "payload": payload,
+                "image_path": str(media),
+                "caption": "An exact caption. Ad / affiliate link. " + post_id,
+                "offer_id": "offer-one",
+            }
             self.store.add(post)
             self.posts.append(copy.deepcopy(post))
         with self.store.db:
-            self.store.db.execute("UPDATE posts SET created_at=?,updated_at=?,container_id='container-123',media_id='media-456'", (self.created, self.updated))
-            self.store.db.execute("INSERT INTO runtime_state(name,value,updated_at) VALUES(?,?,?)", ("account_binding:page-one", json.dumps({"id": "ig-123", "username": "bound_owner"}), self.updated))
-            self.store.db.execute("INSERT INTO runtime_state(name,value,updated_at) VALUES(?,?,?)", ("paused:*", "false", self.updated))
-            self.store.db.execute("INSERT INTO events(at,post_id,kind,detail) VALUES(?,?,?,?)", (self.created, self.first_id, "original_audit", '{"keep":"exact bytes"}'))
-            self.store.db.execute("INSERT INTO job_state VALUES(?,?,?,?,?)", ("publish:page-one", 2, "2026-11-11T00:00:00+00:00", "TimeoutError", self.updated))
+            self.store.db.execute(
+                "UPDATE posts SET created_at=?,updated_at=?,container_id='container-123',media_id='media-456'",
+                (self.created, self.updated),
+            )
+            self.store.db.execute(
+                "INSERT INTO runtime_state(name,value,updated_at) VALUES(?,?,?)",
+                ("account_binding:page-one", json.dumps({"id": "ig-123", "username": "bound_owner"}), self.updated),
+            )
+            self.store.db.execute(
+                "INSERT INTO runtime_state(name,value,updated_at) VALUES(?,?,?)", ("paused:*", "false", self.updated)
+            )
+            self.store.db.execute(
+                "INSERT INTO events(at,post_id,kind,detail) VALUES(?,?,?,?)",
+                (self.created, self.first_id, "original_audit", '{"keep":"exact bytes"}'),
+            )
+            self.store.db.execute(
+                "INSERT INTO job_state VALUES(?,?,?,?,?)",
+                ("publish:page-one", 2, "2026-11-11T00:00:00+00:00", "TimeoutError", self.updated),
+            )
             self.store.db.execute("INSERT INTO budgets VALUES(?,?,?)", ("2026-10-21", "global", 3))
-            self.store.db.execute("INSERT INTO commissions VALUES(?,?,?,?,?,?)", ("sale-1", self.first_id, 1234, "USD", "paid", self.created))
-            self.store.db.execute("CREATE TABLE IF NOT EXISTS generation_checkpoints (page_id TEXT NOT NULL,slot TEXT NOT NULL,record TEXT NOT NULL,fingerprint TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(page_id,slot))")
-            record = {"article": copy.deepcopy(self.posts[0]["payload"]["article"]), "draft": {"headline": "Verified earlier"},
-                      "verdict": {"approved": True}, "photo": {"path": str(photo)}, "layout": {"path": self.posts[0]["image_path"]}}
-            self.store.db.execute("INSERT INTO generation_checkpoints VALUES(?,?,?,?,?,?)", ("page-one", "2026-12-01T12:00:00+00:00", json.dumps(record), "fingerprint-unchanged", self.created, self.updated))
+            self.store.db.execute(
+                "INSERT INTO commissions VALUES(?,?,?,?,?,?)",
+                ("sale-1", self.first_id, 1234, "USD", "paid", self.created),
+            )
+            self.store.db.execute(
+                "CREATE TABLE IF NOT EXISTS generation_checkpoints ("
+                "page_id TEXT NOT NULL,slot TEXT NOT NULL,record TEXT NOT NULL,"
+                "fingerprint TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,"
+                "PRIMARY KEY(page_id,slot))"
+            )
+            record = {
+                "article": copy.deepcopy(self.posts[0]["payload"]["article"]),
+                "draft": {"headline": "Verified earlier"},
+                "verdict": {"approved": True},
+                "photo": {"path": str(photo)},
+                "layout": {"path": self.posts[0]["image_path"]},
+            }
+            self.store.db.execute(
+                "INSERT INTO generation_checkpoints VALUES(?,?,?,?,?,?)",
+                (
+                    "page-one",
+                    "2026-12-01T12:00:00+00:00",
+                    json.dumps(record),
+                    "fingerprint-unchanged",
+                    self.created,
+                    self.updated,
+                ),
+            )
             self.store.db.execute("PRAGMA user_version=3")
         init_analytics(self.store)
         init_funnel(self.store)
         with self.store.db:
-            self.store.db.execute("INSERT INTO media_metrics(post_id,media_id,observed_at,recorded_at,response_hash,metrics_json,unavailable_json) VALUES(?,?,?,?,?,?,?)", (self.first_id, "media-456", self.created, self.updated, "observation-fingerprint", '{"reach":0,"saved":null}', '["saved"]'))
+            self.store.db.execute(
+                "INSERT INTO media_metrics(post_id,media_id,observed_at,recorded_at,"
+                "response_hash,metrics_json,unavailable_json) VALUES(?,?,?,?,?,?,?)",
+                (
+                    self.first_id,
+                    "media-456",
+                    self.created,
+                    self.updated,
+                    "observation-fingerprint",
+                    '{"reach":0,"saved":null}',
+                    '["saved"]',
+                ),
+            )
             self.store.db.execute("INSERT INTO funnel_state VALUES(1,1,?)", (self.updated,))
             self.store.db.execute("INSERT INTO funnel_periods VALUES(1,?,NULL)", (self.created,))
-            self.store.db.execute("INSERT INTO funnel_counts VALUES(?,?,?,?,?,?)", (1, self.first_id, "post_view", 0, self.created, self.updated))
-        (self.data / "exports" / f"{self.first_id}.json").write_text(json.dumps(self.posts[0], indent=2), encoding="utf-8")
+            self.store.db.execute(
+                "INSERT INTO funnel_counts VALUES(?,?,?,?,?,?)",
+                (1, self.first_id, "post_view", 0, self.created, self.updated),
+            )
+        (self.data / "exports" / f"{self.first_id}.json").write_text(
+            json.dumps(self.posts[0], indent=2), encoding="utf-8"
+        )
         (self.data / "exports" / f"{self.first_id}.txt").write_text(self.posts[0]["caption"], encoding="utf-8")
         (self.data / ".env").write_text("SENSITIVE_API_TOKEN=must-not-restore")
         (self.data / "config.json").write_text('{"secret":"must-not-restore"}')
@@ -102,17 +182,23 @@ class BackupRestoreTests(unittest.TestCase):
     @staticmethod
     def manifest_for(payload):
         manifest = json.loads(payload["backup-manifest.json"])
-        manifest["files"] = [{"path": path, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
-                             for path, raw in payload.items() if path != "backup-manifest.json"]
+        manifest["files"] = [
+            {"path": path, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+            for path, raw in payload.items()
+            if path != "backup-manifest.json"
+        ]
         payload["backup-manifest.json"] = json.dumps(manifest).encode()
 
-    def edit_database(self, payload, sql):
+    def edit_database(self, payload, sql, parameters=None):
         database = self.root / "edited.sqlite3"
         database.write_bytes(payload["state.sqlite3"])
         connection = sqlite3.connect(database)
         try:
             connection.execute("PRAGMA journal_mode=DELETE")
-            connection.executescript(sql)
+            if parameters is None:
+                connection.executescript(sql)
+            else:
+                connection.execute(sql, parameters)
             connection.commit()
         finally:
             connection.close()
@@ -149,7 +235,7 @@ class BackupRestoreTests(unittest.TestCase):
         restored = sqlite3.connect(destination / "state.sqlite3")
         restored.row_factory = sqlite3.Row
         self.addCleanup(restored.close)
-        for previous, row in zip(original_rows, restored.execute("SELECT * FROM posts ORDER BY id")):
+        for previous, row in zip(original_rows, restored.execute("SELECT * FROM posts ORDER BY id"), strict=True):
             current = dict(row)
             old_payload = json.loads(previous.pop("payload"))
             new_payload = json.loads(current.pop("payload"))
@@ -161,17 +247,35 @@ class BackupRestoreTests(unittest.TestCase):
             self.assertEqual(old_payload["layout"]["elements"], new_payload["layout"]["elements"])
             self.assertEqual(new_payload["photo"]["path"], str(destination / "photos" / self.photo.name))
             self.assertEqual(new_payload["layout"]["path"], str(destination / "media" / f"{current['id']}.jpg"))
-        binding = restored.execute("SELECT value,updated_at FROM runtime_state WHERE name='account_binding:page-one'").fetchone()
+        binding = restored.execute(
+            "SELECT value,updated_at FROM runtime_state WHERE name='account_binding:page-one'"
+        ).fetchone()
         self.assertEqual(json.loads(binding["value"]), {"id": "ig-123", "username": "bound_owner"})
         self.assertEqual(binding["updated_at"], self.updated)
         paused = restored.execute("SELECT value,updated_at FROM runtime_state WHERE name='paused:*'").fetchone()
         self.assertTrue(json.loads(paused["value"]))
         self.assertEqual(paused["updated_at"], self.updated)
         for previous in original_events:
-            self.assertEqual(tuple(restored.execute("SELECT * FROM events WHERE id=?", (previous[0],)).fetchone()), previous)
+            self.assertEqual(
+                tuple(restored.execute("SELECT * FROM events WHERE id=?", (previous[0],)).fetchone()), previous
+            )
         self.assertEqual(restored.execute("SELECT count(*) FROM events WHERE kind='backup_restored'").fetchone()[0], 1)
-        for table in ("commissions", "commission_metadata", "commission_history", "media_metrics", "budgets", "job_state", "funnel_state", "funnel_periods", "funnel_counts"):
-            self.assertEqual([tuple(row) for row in restored.execute(f"SELECT * FROM {table}")], [tuple(row) for row in self.store.db.execute(f"SELECT * FROM {table}")])
+        for query in (
+            "SELECT * FROM commissions",
+            "SELECT * FROM commission_metadata",
+            "SELECT * FROM commission_history",
+            "SELECT * FROM media_metrics",
+            "SELECT * FROM budgets",
+            "SELECT * FROM job_state",
+            "SELECT * FROM funnel_state",
+            "SELECT * FROM funnel_periods",
+            "SELECT * FROM funnel_counts",
+        ):
+            self.assertEqual(
+                [tuple(row) for row in restored.execute(query)],
+                [tuple(row) for row in self.store.db.execute(query)],
+                query,
+            )
         checkpoint = dict(restored.execute("SELECT * FROM generation_checkpoints").fetchone())
         new_record = json.loads(checkpoint.pop("record"))
         previous_record = json.loads(original_checkpoint.pop("record"))
@@ -182,7 +286,10 @@ class BackupRestoreTests(unittest.TestCase):
         exported = json.loads((destination / "exports" / f"{self.first_id}.json").read_text())
         self.assertEqual(exported["image_path"], str(destination / "media" / f"{self.first_id}.jpg"))
         self.assertEqual(exported["caption"], self.posts[0]["caption"])
-        self.assertEqual((destination / "exports" / f"{self.first_id}.txt").read_bytes(), (self.data / "exports" / f"{self.first_id}.txt").read_bytes())
+        self.assertEqual(
+            (destination / "exports" / f"{self.first_id}.txt").read_bytes(),
+            (self.data / "exports" / f"{self.first_id}.txt").read_bytes(),
+        )
         self.assertEqual((destination / "photos" / self.photo.name).read_bytes(), self.photo.read_bytes())
         for name in ("config.json", ".env", "worker.lock", "backup-manifest.json"):
             self.assertFalse((destination / name).exists())
@@ -199,6 +306,7 @@ class BackupRestoreTests(unittest.TestCase):
         def corrupt(payload):
             name = f"media/{self.first_id}.jpg"
             payload[name] = payload[name][:-1] + b"X"
+
         archive = self.rewrite(corrupt)
         destination = self.root / "restored"
         with self.assertRaisesRegex(BackupError, "checksum"):
@@ -210,6 +318,7 @@ class BackupRestoreTests(unittest.TestCase):
         def remove(payload):
             del payload[f"media/{self.first_id}.jpg"]
             self.manifest_for(payload)
+
         with self.assertRaisesRegex(BackupError, "missing a referenced"):
             inspect_backup(self.rewrite(remove))
 
@@ -217,13 +326,15 @@ class BackupRestoreTests(unittest.TestCase):
         def remove(payload):
             del payload[f"photos/{self.first_id}.jpg"]
             self.manifest_for(payload)
+
         with self.assertRaisesRegex(BackupError, "missing a referenced"):
             inspect_backup(self.rewrite(remove))
 
     def test_every_archive_file_must_be_covered_once_by_manifest(self):
         for change in ("omit", "duplicate", "boolean_size"):
             with self.subTest(change=change):
-                def corrupt(payload):
+
+                def corrupt(payload, change=change):
                     manifest = json.loads(payload["backup-manifest.json"])
                     if change == "omit":
                         manifest["files"].pop()
@@ -232,16 +343,32 @@ class BackupRestoreTests(unittest.TestCase):
                     else:
                         manifest["files"][0]["bytes"] = True
                     payload["backup-manifest.json"] = json.dumps(manifest).encode()
+
                 with self.assertRaises(BackupError):
                     inspect_backup(self.rewrite(corrupt))
 
     def test_unsafe_paths_and_unexpected_files_never_extract(self):
-        for name in ("../escape.jpg", "media/../../escape.jpg", "/absolute.jpg", "media\\escape.jpg", "C:/escape.jpg", "media//escape.jpg", "media/./escape.jpg",
-                     ".env", "config.json", "credentials.json", "exports/config.json", "photos/key.pem", "state.sqlite3-wal"):
+        for name in (
+            "../escape.jpg",
+            "media/../../escape.jpg",
+            "/absolute.jpg",
+            "media\\escape.jpg",
+            "C:/escape.jpg",
+            "media//escape.jpg",
+            "media/./escape.jpg",
+            ".env",
+            "config.json",
+            "credentials.json",
+            "exports/config.json",
+            "photos/key.pem",
+            "state.sqlite3-wal",
+        ):
             with self.subTest(name=name):
-                def add(payload):
+
+                def add(payload, name=name):
                     payload[name] = b"must-never-write"
                     self.manifest_for(payload)
+
                 with self.assertRaises(BackupError):
                     restore_backup(self.rewrite(add), self.root / "destination")
                 self.assertFalse((self.root / "escape.jpg").exists())
@@ -271,6 +398,7 @@ class BackupRestoreTests(unittest.TestCase):
             name = f"media/{self.first_id}.jpg"
             payload[name] = payload[name][:-150]
             self.manifest_for(payload)
+
         with self.assertRaisesRegex(BackupError, "image"):
             inspect_backup(self.rewrite(corrupt))
 
@@ -278,33 +406,44 @@ class BackupRestoreTests(unittest.TestCase):
         def corrupt(payload):
             payload["state.sqlite3"] = b"not a SQLite database"
             self.manifest_for(payload)
+
         with self.assertRaisesRegex(BackupError, "SQLite"):
             inspect_backup(self.rewrite(corrupt))
 
     def test_future_schema_and_executable_schema_are_rejected(self):
-        for sql in ("PRAGMA user_version=99;", "CREATE TRIGGER delete_history AFTER UPDATE ON posts BEGIN DELETE FROM events; END;",
-                    "CREATE VIEW external_data AS SELECT 1;", "DROP TABLE generation_checkpoints;"):
+        for sql in (
+            "PRAGMA user_version=99;",
+            "CREATE TRIGGER delete_history AFTER UPDATE ON posts BEGIN DELETE FROM events; END;",
+            "CREATE VIEW external_data AS SELECT 1;",
+            "DROP TABLE generation_checkpoints;",
+        ):
             with self.subTest(sql=sql):
                 with self.assertRaises(BackupError):
-                    inspect_backup(self.rewrite(lambda payload: self.edit_database(payload, sql)))
+                    inspect_backup(self.rewrite(partial(self.edit_database, sql=sql)))
 
     def test_saved_paths_cannot_traverse_or_point_to_another_post_image(self):
         for value in ("../../etc/passwd", "/previous/media/0000000000000002.jpg"):
             with self.subTest(value=value):
-                sql = f"UPDATE posts SET image_path='{value}' WHERE id='{self.first_id}';"
+                update = partial(
+                    self.edit_database,
+                    sql="UPDATE posts SET image_path=? WHERE id=?",
+                    parameters=(value, self.first_id),
+                )
                 with self.assertRaises(BackupError):
-                    inspect_backup(self.rewrite(lambda payload: self.edit_database(payload, sql)))
+                    inspect_backup(self.rewrite(update))
 
     def test_legacy_database_restores_paused_without_inventing_configuration(self):
         sql = "DROP TABLE generation_checkpoints; DROP TABLE runtime_state; PRAGMA user_version=0;"
-        archive = self.rewrite(lambda payload: self.edit_database(payload, sql))
+        archive = self.rewrite(partial(self.edit_database, sql=sql))
         destination = self.root / "legacy"
         result = restore_backup(archive, destination)
         self.assertEqual(result["schema_version"], 0)
         connection = sqlite3.connect(destination / "state.sqlite3")
         try:
             self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 0)
-            self.assertEqual(connection.execute("SELECT value FROM runtime_state WHERE name='paused:*'").fetchone()[0], "true")
+            self.assertEqual(
+                connection.execute("SELECT value FROM runtime_state WHERE name='paused:*'").fetchone()[0], "true"
+            )
         finally:
             connection.close()
         self.assertFalse((destination / "config.json").exists())
@@ -358,7 +497,13 @@ class BackupRestoreTests(unittest.TestCase):
         self.assertEqual(list(self.root.glob(".race.restore-*/")), [])
 
     def test_archive_limits_are_checked_before_extraction(self):
-        for setting, maximum in (("MAX_FILES", 1), ("MAX_ARCHIVE_BYTES", 100), ("MAX_TOTAL_BYTES", 100), ("MAX_DATABASE_BYTES", 100), ("MAX_FILE_BYTES", 100)):
+        for setting, maximum in (
+            ("MAX_FILES", 1),
+            ("MAX_ARCHIVE_BYTES", 100),
+            ("MAX_TOTAL_BYTES", 100),
+            ("MAX_DATABASE_BYTES", 100),
+            ("MAX_FILE_BYTES", 100),
+        ):
             with self.subTest(setting=setting), patch(f"faceless_ig.backup_restore.{setting}", maximum):
                 with self.assertRaises(BackupError):
                     inspect_backup(self.archive)
