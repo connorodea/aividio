@@ -91,9 +91,9 @@ test("make, pause, resume and cancel schedules, and read a past run", async ({ p
     await page.reload();
     await loop.getByText("Past runs").click();
     await expect(occurrence.first()).toContainText("succeeded", { timeout: 3_000 });
+    await expect(loop.getByTestId("schedule-status")).toHaveText("finished", { timeout: 3_000 });
+    await expect(loop.getByTestId("schedule-timing")).toContainText("1 of 1 runs done", { timeout: 3_000 });
   }).toPass({ timeout: 180_000, intervals: [5_000] });
-  await expect(loop.getByTestId("schedule-status")).toHaveText("finished");
-  await expect(loop.getByTestId("schedule-timing")).toContainText("1 of 1 runs done");
   await occurrence.first().getByRole("link", { name: "Conversation" }).click();
   await page.waitForURL(/\/agent\?c=[0-9a-f-]{36}$/);
   await expect(page.getByTestId("agent-tool")).toHaveCount(0);

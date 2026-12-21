@@ -51,7 +51,7 @@ test("a visitor can play an unlisted or public cut until the owner withdraws sha
   await expect(page.getByRole("heading", { name: "Sign in to AIVIDIO" })).toBeVisible();
   await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(key!);
-  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  await page.getByRole("button", { name: "Log in with API key", exact: true }).click();
   await expect(player).toBeVisible();
   await expect(page.getByText(/^Private ·/)).toBeVisible();
 });

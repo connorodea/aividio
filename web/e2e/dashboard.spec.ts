@@ -210,8 +210,11 @@ test("delete from server needs the download confirmation, then removes the files
 });
 
 test("library shows a card grid that filters by status and opens a job", async ({ page }) => {
+  test.setTimeout(RENDER_TIMEOUT_MS + 120_000);
   await login(page);
-  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await createJob(page, `e2e library ${crypto.randomUUID()}`);
+  await expect(page.getByRole("link", { name: "Download MP4" })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
+  await page.getByRole("complementary", { name: "Main" }).getByRole("link", { name: "Library", exact: true }).click();
   await expect(page).toHaveURL(/\/library$/);
   await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
   const cards = page.getByTestId("job-card");
@@ -277,7 +280,7 @@ test("mobile menu opens the sidebar as a drawer", async ({ page }) => {
 
 test("login help link explains API keys and leads back", async ({ page }) => {
   await page.goto("/login");
-  await page.getByRole("link", { name: "How to get an API key" }).click();
+  await page.getByRole("navigation", { name: "Website" }).getByRole("link", { name: "Help", exact: true }).click();
   await expect(page).toHaveURL(/\/help$/);
   await expect(page.getByRole("heading", { name: "How API keys work" })).toBeVisible();
   await page.getByRole("link", { name: "Back to log in" }).click();

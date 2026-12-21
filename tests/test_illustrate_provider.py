@@ -269,16 +269,24 @@ def test_director_doodle_renders_two_scene_landscape_mp4(tmp_path, chromium):
         ),
     )
     ctx.artifacts["assets"] = media.run_assets(ctx, "")
-    ctx.artifacts["vision"] = media.run_vision(ctx, "")
-    assert media.gate_vision(ctx, ctx.artifacts["vision"]).passed
+    vision = media.run_vision(ctx, "")
+    ctx.artifacts["vision"] = vision
+    assert media.gate_vision(ctx, vision).passed
     assembly = assemble.run_assembly(ctx, "")
     timeline = Timeline.model_validate_json((ctx.job_dir / assembly.timeline).read_text())
     assert len(timeline.visuals()) == 2
     assert [cap.text for cap in timeline.captions()] == captions
     assert sorted(chat.calls) == ["vision:s1:1", "vision:s2:1"]
-    for clip in timeline.visuals():
+    chosen = {choice.shot: choice for choice in vision.choices}
+    for shot, clip in zip(shots.shots, timeline.visuals(), strict=True):
         asset = timeline.asset(clip.asset_id)
-        assert asset.provenance.model_dump(exclude_none=True) == {"source": "doodle-kit", "license": "generated"}
+        assert chosen[shot.id].score is not None
+        assert asset.provenance.model_dump(exclude_none=True) == {
+            "source": "doodle-kit",
+            "license": "generated",
+            "qa_score": chosen[shot.id].score,
+            "qa_method": "director_vision",
+        }
         with Image.open(ctx.job_dir / asset.path) as image:
             assert image.size == (1920, 1080)
     info = verify_output(ctx.job_dir / assembly.output, timeline)  # ffprobe, including yuv420p and duration
