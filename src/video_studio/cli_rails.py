@@ -98,6 +98,8 @@ def format_failure(message: str, *, next_hint: str | None = None, color: bool = 
 def _read_raw_key(stdin: TextIO) -> str:
     """Read a single keypress (`up`, `down`, `enter`, `ctrl_c`, or raw char) from a POSIX TTY."""
     try:
+        import os
+        import select
         import termios
         import tty
     except ImportError:
@@ -107,17 +109,22 @@ def _read_raw_key(stdin: TextIO) -> str:
     fd = stdin.fileno()
     old = termios.tcgetattr(fd)
     try:
-        tty.setraw(fd)
-        ch = stdin.read(1)
+        # Keep keys typed while the menu was drawing; TCSAFLUSH drops rapid Enter/arrow input.
+        tty.setraw(fd, when=termios.TCSANOW)
+        ch = os.read(fd, 1).decode("utf-8", errors="replace")
         if ch in ("\r", "\n"):
             return "enter"
-        if ch == "\x03":
+        if ch in ("\x03", "\x04", ""):
             raise KeyboardInterrupt
         if ch == "\x1b":
-            seq = stdin.read(2)
-            if seq == "[A":
+            seq = b""
+            for _ in range(2):
+                if not select.select([fd], [], [], 0.08)[0]:
+                    return "esc"
+                seq += os.read(fd, 1)
+            if seq == b"[A":
                 return "up"
-            if seq == "[B":
+            if seq == b"[B":
                 return "down"
             return "esc"
         return ch
