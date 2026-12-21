@@ -129,9 +129,9 @@ export async function proxy(req: NextRequest): Promise<NextResponse> {
     }
   }
   if (await missingJob(req, key, session)) {
-    const missing = req.nextUrl.clone();
-    missing.pathname = "/jobs/missing";
-    return NextResponse.rewrite(missing, { status: 404 });
+    // Set the status before streaming. The job page renders notFound() at the original URL.
+    // Rewriting to another /jobs/:id can send the request back through this same check.
+    return NextResponse.next({ status: 404 });
   }
   return NextResponse.next();
 }

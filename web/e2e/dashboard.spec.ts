@@ -322,9 +322,11 @@ test("create form offers caption styles with preview stills", async ({ page }) =
 
 test("an unknown or malformed job link answers 404 on first load", async ({ page }) => {
   await login(page);
-  for (const id of ["00000000-0000-4000-8000-000000000000", "not-a-job-id"]) {
+  for (const id of ["00000000-0000-4000-8000-000000000000", "not-a-job-id", "missing"]) {
     const res = await page.goto(`/jobs/${id}`);
     expect(res?.status()).toBe(404);
+    expect(new URL(page.url()).pathname).toBe(`/jobs/${id}`);
     await expect(page.getByText("Video not found")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Open library", exact: true })).toHaveAttribute("href", "/library");
   }
 });
