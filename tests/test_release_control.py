@@ -177,3 +177,59 @@ def test_invalid_compose_never_migrates_or_starts_services(server):
     assert "invalid compose services" in result.stdout
     assert not (app / "running-tag").exists()
     assert "run --rm migrate" not in (app / "commands").read_text()
+
+
+@pytest.mark.parametrize(
+    "origin,allowed",
+    [
+        ("https://github.com/connorodea/aividio.git", True),
+        ("git@github.com:connorodea/aividio.git", True),
+        ("https://github.com/connorodea/aividioXgit", False),
+        ("https://github.com/another-owner/aividio.git", False),
+    ],
+)
+def test_release_origin_guard_runs_before_any_remote_fetch(tmp_path, origin, allowed):
+    import shutil
+
+    source = tmp_path / "source"
+    scripts = source / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy2(ROOT / "scripts/release.sh", scripts / "release.sh")
+    bins = tmp_path / "bin"
+    bins.mkdir()
+    uv = bins / "uv"
+    uv.write_text("#!/bin/sh\nprintf '{}\\n'\n")
+    uv.chmod(0o755)
+    fake_git = bins / "git"
+    fake_git.write_text("""#!/usr/bin/env python3
+import os, pathlib, sys
+args=sys.argv[1:]
+if args==["remote","get-url","origin"]: print(os.environ["AIVIDIO_TEST_ORIGIN"])
+elif args==["branch","--show-current"]: print("main")
+elif args==["status","--porcelain"]: pass
+elif args[:2]==["fetch","origin"]:
+    pathlib.Path(os.environ["AIVIDIO_TEST_FETCH_MARKER"]).write_text("fetch attempted")
+    sys.exit(1)
+else: sys.exit(99)
+""")
+    fake_git.chmod(0o755)
+    notes = tmp_path / "notes.md"
+    notes.write_text("Test release")
+    marker = tmp_path / "fetch"
+    env = {
+        **os.environ,
+        "PATH": str(bins) + os.pathsep + os.environ["PATH"],
+        "AIVIDIO_RELEASE_DIR": str(tmp_path / "artifacts"),
+        "AIVIDIO_TEST_ORIGIN": origin,
+        "AIVIDIO_TEST_FETCH_MARKER": str(marker),
+    }
+    result = subprocess.run(
+        ["bash", str(scripts / "release.sh"), "publish", "0.7.0", "--notes-file", str(notes)],
+        cwd=source,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode != 0  # The fake fetch deliberately stops before any real remote operation.
+    assert marker.exists() is allowed

@@ -18,6 +18,9 @@ def _choose(keys: bytes) -> tuple[str, list, list]:
     master, slave = pty.openpty()
     before = termios.tcgetattr(master)
     script = """
+import fcntl
+import termios
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 from video_studio.cli_rails import RailSession, RadioOption
 try:
     options = [RadioOption("approve", "Approve once"), RadioOption("deny", "Keep original")]
@@ -26,7 +29,9 @@ try:
 except KeyboardInterrupt:
     print("CANCELLED", flush=True)
 """
-    child = subprocess.Popen([sys.executable, "-c", script], stdin=slave, stdout=slave, stderr=slave)
+    child = subprocess.Popen(
+        [sys.executable, "-c", script], stdin=slave, stdout=slave, stderr=slave, start_new_session=True
+    )
     os.close(slave)
     output = bytearray()
     sent = False

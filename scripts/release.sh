@@ -26,7 +26,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)/v$VERSION"
 [[ "$OUT" != "$ROOT"/* ]] || { echo 'release artifacts must be outside the source checkout' >&2; exit 1; }
 [[ ! -e "$OUT" ]] || { echo 'release directory exists; preserve it and choose an empty archive path' >&2; exit 1; }
-[[ "$(git remote get-url origin)" =~ ^(https://github.com/|git@github.com:)connorodea/aividio(.git)?$ ]] || exit 1
+[[ "$(git remote get-url origin)" =~ ^(https://github.com/|git@github.com:)connorodea/aividio(\.git)?$ ]] || exit 1
 [[ "$(git branch --show-current)" == main && -z "$(git status --porcelain)" ]] || { echo 'publish from clean main' >&2; exit 1; }
 git fetch origin main --tags
 SHA="$(git rev-parse HEAD)"
