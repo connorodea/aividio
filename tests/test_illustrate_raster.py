@@ -98,7 +98,8 @@ def test_invalid_operator_browser_refused_before_raster_spawn(tmp_path, monkeypa
 @pytest.mark.parametrize("canvas", [(1920, 1080), (1080, 1920)])
 def test_rasterizes_each_scene_at_both_sizes(tmp_path, chromium, filename, canvas):
     svg = compose_scene((FIXTURES / filename).read_text(encoding="utf-8"), canvas=canvas)
-    out = rasterize_svg(svg, tmp_path / "scene.png", width=canvas[0], height=canvas[1])
+    # Checks the image, not speed: Chromium startup alone can pass the 30s product default on a loaded machine.
+    out = rasterize_svg(svg, tmp_path / "scene.png", width=canvas[0], height=canvas[1], timeout_s=180)
     with Image.open(out) as image:
         assert image.format == "PNG"
         assert image.size == canvas
