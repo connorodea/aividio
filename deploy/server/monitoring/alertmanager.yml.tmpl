@@ -21,9 +21,7 @@ route:
       group_wait: 0s
       group_interval: 1m
       repeat_interval: 5m
-    - matchers:
-        - severity = "page"
-      repeat_interval: 1h
+${PAGER_ROUTES_BLOCK}
 
 receivers:
   - name: heartbeat
@@ -38,6 +36,7 @@ receivers:
     email_configs:
       - to: ${VS_ALERT_EMAIL_TO}
         send_resolved: true
+${PAGER_RECEIVER_BLOCK}
 
 inhibit_rules:
   - source_matchers:

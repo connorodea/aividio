@@ -6,16 +6,19 @@ metrics registry whose render_prometheus() renders Prometheus text exposition fo
 audit() writes redacted INFO records on the 'video_studio.audit' logger.
 """
 
+import hashlib
 import json
 import logging
+import os
 import re
 import sys
 import threading
 import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -487,6 +490,193 @@ class RequestContextMiddleware:
 _SENSITIVE_FIELDS = re.compile(r"key|secret|token|password|authorization", re.IGNORECASE)
 _AUDIT_LOG = logging.getLogger("video_studio.audit")
 
+GENESIS_AUDIT_HASH = "0" * 64
+_AUDIT_PAYLOAD_KEYS = ("seq", "ts", "event", "context", "fields", "prev_hash")
+_AUDIT_ENTRY_KEYS = frozenset((*_AUDIT_PAYLOAD_KEYS, "hash"))
+
+
+class AuditVerificationError(ValueError):
+    """Raised when an append-only audit log fails sequence, hash-chain, or JSON verification."""
+
+    def __init__(self, line_number: int, reason: str) -> None:
+        self.line_number = line_number
+        self.reason = reason
+        super().__init__(f"audit log verification failed at line {line_number}: {reason}")
+
+
+def _compute_audit_hash(payload: Mapping[str, Any]) -> str:
+    canonical = json.dumps(dict(payload), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def verify_audit_log(path: str | os.PathLike[str]) -> list[dict[str, Any]]:
+    """Verify every JSONL record's sequence number, prev_hash link, and SHA-256 digest."""
+    log_path = Path(path)
+    content = log_path.read_text(encoding="utf-8")
+    if not content:
+        return []
+
+    raw_lines = content.splitlines(keepends=True)
+    verified: list[dict[str, Any]] = []
+    expected_seq = 1
+    expected_prev_hash = GENESIS_AUDIT_HASH
+
+    for line_number, raw_line in enumerate(raw_lines, start=1):
+        if not raw_line.endswith("\n"):
+            raise AuditVerificationError(line_number, "truncated line (missing trailing newline)")
+        stripped = raw_line.rstrip("\r\n")
+        if not stripped:
+            raise AuditVerificationError(line_number, "empty line in audit log")
+        try:
+            entry = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise AuditVerificationError(line_number, f"invalid JSON: {exc.msg}") from exc
+
+        if not isinstance(entry, dict):
+            raise AuditVerificationError(line_number, "entry must be a JSON object")
+        if set(entry) != _AUDIT_ENTRY_KEYS:
+            raise AuditVerificationError(line_number, f"unexpected entry keys: {sorted(entry)}")
+
+        seq = entry["seq"]
+        if type(seq) is not int or seq != expected_seq:
+            raise AuditVerificationError(line_number, f"expected seq {expected_seq}, got {seq!r}")
+
+        prev_hash = entry["prev_hash"]
+        if not isinstance(prev_hash, str) or prev_hash != expected_prev_hash:
+            raise AuditVerificationError(
+                line_number,
+                f"prev_hash mismatch (expected {expected_prev_hash}, got {prev_hash!r})",
+            )
+
+        payload = {key: entry[key] for key in _AUDIT_PAYLOAD_KEYS}
+        expected_hash = _compute_audit_hash(payload)
+        actual_hash = entry["hash"]
+        if not isinstance(actual_hash, str) or actual_hash != expected_hash:
+            raise AuditVerificationError(line_number, "entry SHA-256 hash mismatch")
+
+        verified.append(entry)
+        expected_seq += 1
+        expected_prev_hash = expected_hash
+
+    return verified
+
+
+class AuditStore:
+    """Thread-safe, append-only, SHA-256 hash-chained JSONL audit log store."""
+
+    def __init__(self, path: str | os.PathLike[str]) -> None:
+        self.path = Path(path)
+        self._lock = threading.Lock()
+        self._fd: int | None = None
+
+        parent = self.path.parent
+        if not parent.exists():
+            parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            parent.chmod(0o700)
+
+        if self.path.exists() and self.path.stat().st_size > 0:
+            existing = verify_audit_log(self.path)
+            self._seq = existing[-1]["seq"]
+            self._prev_hash = existing[-1]["hash"]
+        else:
+            self._seq = 0
+            self._prev_hash = GENESIS_AUDIT_HASH
+
+        fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        os.fchmod(fd, 0o600)
+        self._fd = fd
+
+    def close(self) -> None:
+        with self._lock:
+            if self._fd is not None:
+                try:
+                    os.close(self._fd)
+                finally:
+                    self._fd = None
+
+    def append(self, event: str, fields: Mapping[str, Any]) -> dict[str, Any]:
+        bound_context = {name: value for name, var in _CONTEXT_VARS.items() if (value := var.get()) is not None}
+        with self._lock:
+            if self._fd is None:
+                raise RuntimeError("AuditStore is closed")
+            next_seq = self._seq + 1
+            payload: dict[str, Any] = {
+                "seq": next_seq,
+                "ts": datetime.now(tz=UTC).isoformat(),
+                "event": _redact_log_value(event),
+                "context": _redact_log_value(bound_context),
+                "fields": _redact_log_value(dict(fields)),
+                "prev_hash": self._prev_hash,
+            }
+            digest = _compute_audit_hash(payload)
+            entry = {**payload, "hash": digest}
+            encoded = (json.dumps(entry, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode(
+                "utf-8"
+            )
+
+            view = memoryview(encoded)
+            written = 0
+            while written < len(view):
+                written += os.write(self._fd, view[written:])
+            os.fsync(self._fd)
+
+            self._seq = next_seq
+            self._prev_hash = digest
+            return entry
+
+
+_AUDIT_CONFIG_LOCK = threading.Lock()
+_ACTIVE_AUDIT_STORE: AuditStore | None = None
+_AUDIT_STORE_PINNED: bool = False
+_AUDIT_ENV_PATH: str = ""
+_AUDIT_SUPPRESSED_ENV_PATH: str | None = None
+
+
+def configure_audit_store(path: str | os.PathLike[str] | None) -> AuditStore | None:
+    """Explicitly configure or disable the append-only audit store."""
+    global _ACTIVE_AUDIT_STORE, _AUDIT_STORE_PINNED, _AUDIT_ENV_PATH, _AUDIT_SUPPRESSED_ENV_PATH
+    with _AUDIT_CONFIG_LOCK:
+        if _ACTIVE_AUDIT_STORE is not None:
+            _ACTIVE_AUDIT_STORE.close()
+            _ACTIVE_AUDIT_STORE = None
+        if path is None:
+            _AUDIT_STORE_PINNED = False
+            _AUDIT_ENV_PATH = ""
+            current_env = os.environ.get("VS_AUDIT_LOG_PATH", "").strip()
+            _AUDIT_SUPPRESSED_ENV_PATH = current_env if current_env else None
+            return None
+        store = AuditStore(path)
+        _ACTIVE_AUDIT_STORE = store
+        _AUDIT_STORE_PINNED = True
+        _AUDIT_ENV_PATH = str(store.path)
+        _AUDIT_SUPPRESSED_ENV_PATH = None
+        return store
+
+
+def _get_active_audit_store() -> AuditStore | None:
+    global _ACTIVE_AUDIT_STORE, _AUDIT_ENV_PATH, _AUDIT_SUPPRESSED_ENV_PATH
+    with _AUDIT_CONFIG_LOCK:
+        if _AUDIT_STORE_PINNED:
+            return _ACTIVE_AUDIT_STORE
+        env_path = os.environ.get("VS_AUDIT_LOG_PATH", "").strip()
+        if not env_path:
+            if _ACTIVE_AUDIT_STORE is not None:
+                _ACTIVE_AUDIT_STORE.close()
+                _ACTIVE_AUDIT_STORE = None
+            _AUDIT_ENV_PATH = ""
+            _AUDIT_SUPPRESSED_ENV_PATH = None
+            return None
+        if _AUDIT_SUPPRESSED_ENV_PATH is not None:
+            if env_path == _AUDIT_SUPPRESSED_ENV_PATH:
+                return None
+            _AUDIT_SUPPRESSED_ENV_PATH = None
+        if _ACTIVE_AUDIT_STORE is None or _AUDIT_ENV_PATH != env_path:
+            if _ACTIVE_AUDIT_STORE is not None:
+                _ACTIVE_AUDIT_STORE.close()
+            _ACTIVE_AUDIT_STORE = AuditStore(env_path)
+            _AUDIT_ENV_PATH = env_path
+        return _ACTIVE_AUDIT_STORE
+
 
 def audit(event: str, **fields: Any) -> None:
     """INFO audit record on 'video_studio.audit'; secret-looking fields are dropped with a warning."""
@@ -500,3 +690,9 @@ def audit(event: str, **fields: Any) -> None:
     if dropped:
         _AUDIT_LOG.warning("dropped audit fields: %s", ",".join(sorted(dropped)))
     _AUDIT_LOG.info(event, extra={**safe, "event": event})
+    try:
+        store = _get_active_audit_store()
+        if store is not None:
+            store.append(event, safe)
+    except Exception as exc:
+        _AUDIT_LOG.error("audit store append failed: %s", exc)

@@ -1,6 +1,9 @@
 import io
 import json
 import logging
+import os
+import stat
+import threading
 
 import pytest
 from fastapi import FastAPI
@@ -255,3 +258,150 @@ def test_metrics_refused_when_no_token_is_configured(client, make_tenant, monkey
     finally:
         monkeypatch.delenv("VS_METRICS_TOKEN")
         get_settings.cache_clear()
+
+
+def test_audit_store_persists_redacted_hash_chained_records_and_binds_context(tmp_path, monkeypatch, json_log):
+    audit_dir = tmp_path / "audit_sub"
+    audit_path = audit_dir / "audit.jsonl"
+    obs.configure_audit_store(None)
+    monkeypatch.setenv("VS_AUDIT_LOG_PATH", str(audit_path))
+
+    t_req = obs.request_id_var.set("req-audit-001")
+    t_ten = obs.tenant_id_var.set("ten-42")
+    t_job = obs.job_id_var.set("job-99")
+    try:
+        obs.audit(
+            "job.created",
+            plan="pro",
+            api_key="vs_drop_this_secret",
+            download_url="https://alice:pw123@example.test/v1/media/tok_abc?sig=secret_sig#frag",
+            nested={"X-API-Key": "nested_secret_key", "safe_count": 3},
+        )
+        obs.audit("job.published", channel="youtube")
+    finally:
+        obs.request_id_var.reset(t_req)
+        obs.tenant_id_var.reset(t_ten)
+        obs.job_id_var.reset(t_job)
+        monkeypatch.delenv("VS_AUDIT_LOG_PATH", raising=False)
+        obs.configure_audit_store(None)
+
+    assert audit_path.is_file()
+    assert stat.S_IMODE(audit_dir.stat().st_mode) == 0o700
+    assert stat.S_IMODE(audit_path.stat().st_mode) == 0o600
+
+    raw = audit_path.read_text(encoding="utf-8")
+    for leaked in ("vs_drop_this_secret", "pw123", "tok_abc", "secret_sig", "frag", "nested_secret_key"):
+        assert leaked not in raw
+
+    entries = obs.verify_audit_log(audit_path)
+    assert len(entries) == 2
+    assert entries[0]["seq"] == 1
+    assert entries[0]["prev_hash"] == obs.GENESIS_AUDIT_HASH
+    assert entries[0]["event"] == "job.created"
+    assert entries[0]["context"] == {"request_id": "req-audit-001", "tenant_id": "ten-42", "job_id": "job-99"}
+    assert "api_key" not in entries[0]["fields"]
+    assert entries[0]["fields"]["download_url"] == "https://example.test/v1/media/[redacted]?[redacted]#[redacted]"
+    assert entries[0]["fields"]["nested"] == {"X-API-Key": "[redacted]", "safe_count": 3}
+
+    assert entries[1]["seq"] == 2
+    assert entries[1]["prev_hash"] == entries[0]["hash"]
+    assert entries[1]["event"] == "job.published"
+    assert entries[1]["fields"] == {"channel": "youtube"}
+
+
+def test_audit_store_recovers_chain_across_restart_and_concurrent_threads(tmp_path):
+    audit_path = tmp_path / "concurrent_audit.jsonl"
+    try:
+        obs.configure_audit_store(audit_path)
+        for i in range(3):
+            obs.audit("boot.step", step=i)
+
+        obs.configure_audit_store(None)
+        restarted = obs.configure_audit_store(audit_path)
+        assert restarted is not None
+
+        barrier = threading.Barrier(10)
+
+        def worker(tid: int) -> None:
+            barrier.wait()
+            for idx in range(6):
+                obs.audit("worker.event", worker_id=tid, iteration=idx)
+
+        threads = [threading.Thread(target=worker, args=(t,)) for t in range(10)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        obs.configure_audit_store(None)
+
+    entries = obs.verify_audit_log(audit_path)
+    assert len(entries) == 63
+    assert [e["seq"] for e in entries] == list(range(1, 64))
+    assert entries[3]["prev_hash"] == entries[2]["hash"]
+
+
+def test_verify_audit_log_detects_mutation_deletion_and_truncation(tmp_path):
+    audit_path = tmp_path / "tamper.jsonl"
+    try:
+        obs.configure_audit_store(audit_path)
+        for idx in range(4):
+            obs.audit("tenant.action", idx=idx)
+    finally:
+        obs.configure_audit_store(None)
+
+    orig_lines = audit_path.read_text(encoding="utf-8").splitlines()
+    assert len(orig_lines) == 4
+
+    # 1. Mutated field in middle line (line 2)
+    mutated = list(orig_lines)
+    rec2 = json.loads(mutated[1])
+    rec2["fields"]["idx"] = 999
+    mutated[1] = json.dumps(rec2, sort_keys=True, separators=(",", ":"))
+    mutated_path = tmp_path / "mutated.jsonl"
+    mutated_path.write_text("\n".join(mutated) + "\n", encoding="utf-8")
+    with pytest.raises(obs.AuditVerificationError) as exc_mut:
+        obs.verify_audit_log(mutated_path)
+    assert exc_mut.value.line_number == 2
+
+    # 2. Deleted leading line (line 1 removed -> seq starts at 2 instead of 1)
+    dropped_first = tmp_path / "dropped_first.jsonl"
+    dropped_first.write_text("\n".join(orig_lines[1:]) + "\n", encoding="utf-8")
+    with pytest.raises(obs.AuditVerificationError) as exc_first:
+        obs.verify_audit_log(dropped_first)
+    assert exc_first.value.line_number == 1
+
+    # 3. Deleted middle line (line 2 removed -> line 2 now has seq 3 / wrong prev_hash)
+    dropped_mid = tmp_path / "dropped_mid.jsonl"
+    dropped_mid.write_text("\n".join([orig_lines[0], orig_lines[2], orig_lines[3]]) + "\n", encoding="utf-8")
+    with pytest.raises(obs.AuditVerificationError) as exc_mid:
+        obs.verify_audit_log(dropped_mid)
+    assert exc_mid.value.line_number == 2
+
+    # 4. Truncated trailing JSON line (line 4)
+    truncated = tmp_path / "truncated.jsonl"
+    truncated.write_text("\n".join([*orig_lines[:3], orig_lines[3][:-12]]), encoding="utf-8")
+    with pytest.raises(obs.AuditVerificationError) as exc_trunc:
+        obs.verify_audit_log(truncated)
+    assert exc_trunc.value.line_number == 4
+
+
+def test_audit_store_write_failure_logs_error_without_crashing_caller(tmp_path, monkeypatch, json_log):
+    _, stream = json_log
+    audit_path = tmp_path / "io_fail.jsonl"
+    try:
+        obs.configure_audit_store(audit_path)
+        obs.audit("before.failure", ok=True)
+
+        def fail_write(_fd: int, _data: bytes) -> int:
+            raise OSError("simulated disk full")
+
+        monkeypatch.setattr(os, "write", fail_write)
+        obs.audit("during.failure", plan="enterprise")
+    finally:
+        obs.configure_audit_store(None)
+
+    lines = _lines(stream)
+    assert any(entry["msg"] == "during.failure" and entry["plan"] == "enterprise" for entry in lines)
+    assert any(entry["level"] == "ERROR" and "audit store append failed" in entry["msg"] for entry in lines)
+    assert len(obs.verify_audit_log(audit_path)) == 1
