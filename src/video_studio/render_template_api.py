@@ -165,7 +165,7 @@ def _validate_merged_spec(
 ) -> tuple[RenderSpec, ValidationResult]:
     spec, validation = validate_spec_payload(merged, db=db, tenant_id=tenant_id, data_dir=data_dir)
     if spec is not None:
-        provider_issues = _provider_render_errors(spec)
+        provider_issues = _provider_render_errors(spec, tenant_id)
         if provider_issues:
             validation = validation.model_copy(
                 update={"valid": False, "errors": [*validation.errors, *provider_issues]}
@@ -370,7 +370,7 @@ def preview_render_template(
     settings = get_settings()
     spec, validation = validate_spec_payload(merged, db=db, tenant_id=tenant_id, data_dir=settings.data_dir)
     if spec is not None:
-        provider_issues = _provider_render_errors(spec)
+        provider_issues = _provider_render_errors(spec, tenant_id)
         if provider_issues:
             validation = validation.model_copy(
                 update={"valid": False, "errors": [*validation.errors, *provider_issues]}

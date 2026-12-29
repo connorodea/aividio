@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.release_manifest import REPOSITORY, manifest, migration_heads, verify_assets
+from scripts.release_manifest import REPOSITORY, manifest, migration_heads, verify_assets, verify_recovery_metadata
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy/server/vs-deploy.sh"
@@ -25,6 +25,7 @@ def test_manifest_pins_exact_source_locks_schema_and_artifacts(tmp_path):
     assert data["database_revisions"] == migration_heads(ROOT)
     assert len(data["source_commit"]) == 40
     assert all(len(value) == 64 for value in data["pinned_files"].values())
+    verify_recovery_metadata(data, ROOT)
     verify_assets(data, tmp_path)
     asset.write_bytes(b"tampered artifact")
     with pytest.raises(ValueError, match="verification failed"):
@@ -53,72 +54,120 @@ def test_manifest_rejects_path_traversal(name, tmp_path):
 def server(tmp_path):
     app = tmp_path / "server"
     app.mkdir()
-    bins = tmp_path / "bin"
-    bins.mkdir()
     (app / "CURRENT_TAG").write_text("0.7.0\n")
     (app / "database-schema").write_text("schema_a\n")
+    (app / "commands").touch()
     (app / "compose.prod.yaml").write_text("services: {}\n")
     (app / "compose.prod.0.7.0.yaml").write_text("services: {}\n")
     checksum = hashlib.sha256((app / "compose.prod.0.7.0.yaml").read_bytes()).hexdigest()
     (app / "compose.prod.0.7.0.yaml.sha256").write_text(checksum + "\n")
     (app / "schema.0.7.0").write_text("schema_a\n")
     (app / "images.0.7.0.ids").write_text("sha256:video-studio-api:0.7.0\nsha256:video-studio-web:0.7.0\n")
-    fake = bins / "docker"
-    fake.write_text("""#!/usr/bin/env python3
-import os, pathlib, sys, time
-p=pathlib.Path(os.environ["VS_DEPLOY_APP_DIR"]); a=sys.argv[1:]; tag=os.environ.get("VS_IMAGE_TAG", "")
-with (p/"commands").open("a") as f: f.write(tag+" "+" ".join(a)+"\\n")
-if a[:2]==["image","inspect"]:
-    if os.environ.get("MISSING_IMAGE_TAG") and a[-1].endswith(":"+os.environ["MISSING_IMAGE_TAG"]): sys.exit(1)
-    replaced=a[-1].endswith(":0.7.0") and (p/"replace-prior-images").exists()
-    print("sha256:"+a[-1]+("-replaced" if replaced else "")); sys.exit(0)
-if a[0]=="inspect": print("true 0"); sys.exit(0)
-if "psql" in a: print((p/"database-schema").read_text().strip()); sys.exit(0)
-if a[-2:]==["config","--services"]:
-    time.sleep(float(os.environ.get("DELAY_CONFIG", "0")))
-    if os.environ.get("FAIL_COMPOSE"): sys.exit(1)
-    print("api\\nworker\\nweb"); sys.exit(0)
-if a[-3:]==["run","--rm","migrate"] and os.environ.get("NEW_SCHEMA"):
-    (p/"database-schema").write_text(os.environ["NEW_SCHEMA"]+"\\n")
-if "up" in a and "api" in a:
-    (p/"running-tag").write_text(tag)
-    if tag=="0.8.0" and os.environ.get("REPLACE_PREVIOUS_ON_START"): (p/"replace-prior-images").write_text("replaced")
-    if tag=="0.8.0" and (change:=os.environ.get("CHANGE_PREVIOUS_COMPOSE_ON_START")):
-        saved=p/"compose.prod.0.7.0.yaml"
-        if change=="missing-compose": saved.rename(p/"preserved-compose.0.7.0.yaml")
-        else: saved.write_text("services: {}\\n# changed during activation\\n")
-""")
-    fake.chmod(0o755)
-    curl = bins / "curl"
-    curl.write_text("""#!/usr/bin/env python3
-import os,pathlib,sys
-p=pathlib.Path(os.environ["VS_DEPLOY_APP_DIR"])
-if os.environ.get("REQUIRE_CURL_TIMEOUT") and "--max-time" not in sys.argv: sys.exit(99)
-if (p/"running-tag").read_text().strip() == os.environ.get("FAIL_VERSION"): sys.exit(22)
-if "%{http_code}" in sys.argv: print("307",end="")
-""")
-    curl.chmod(0o755)
-    # No real waiting or locking utility is needed in the isolated single-process fixture.
-    for name in ("flock", "sleep"):
-        p = bins / name
-        p.write_text("#!/bin/sh\nexit 0\n")
-        p.chmod(0o755)
+    (app / "deployment-history.log").write_text("2026-01-01T00:00:00Z none 0.7.0\n")
     backup = app / "vs-backup.sh"
-    backup.write_text('#!/bin/sh\nprintf verified > "$VS_DEPLOY_APP_DIR/backup-verified"\n')
+    backup.write_text("#!/bin/sh\necho 'trace> backup' >&2\nprintf verified > \"$VS_DEPLOY_APP_DIR/backup-verified\"\n")
     backup.chmod(0o755)
     env = {
         **os.environ,
-        "PATH": str(bins) + os.pathsep + os.environ["PATH"],
+        "BASH_ENV": str(ROOT / "tests/fixtures/release_server.bash"),
         "VS_DEPLOY_APP_DIR": str(app),
         "VS_DEPLOY_HEALTH_TIMEOUT_S": "1",
     }
 
     def run(*args, **extra):
-        return subprocess.run(
+        result = subprocess.run(
             ["bash", str(DEPLOY), *args], env={**env, **extra}, capture_output=True, text=True, timeout=15
         )
+        # Keep command order without a filesystem write for every simulated Docker call.
+        with (app / "commands").open("a") as commands:
+            commands.writelines(
+                line[7:] for line in result.stderr.splitlines(keepends=True) if line.startswith("trace> ")
+            )
+        return result
 
     return app, run
+
+
+@pytest.fixture
+def legacy_server(server):
+    app, run = server
+    (app / "CURRENT_TAG").write_text("0.6.0\n")
+    (app / "compose.prod.0.7.0.yaml").rename(app / "compose.prod.0.6.0.yaml")
+    (app / "compose.prod.yaml").write_text("services: {}\n# next release\n")
+    for name in ("compose.prod.0.7.0.yaml.sha256", "schema.0.7.0", "images.0.7.0.ids", "deployment-history.log"):
+        (app / name).unlink()
+    return app, run
+
+
+def test_adopt_060_snapshots_running_images_schema_and_backup_before_migration(legacy_server):
+    app, run = legacy_server
+    result = run("0.8.0", NEW_SCHEMA="schema_b")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (app / "compose.prod.0.6.0.yaml.sha256").read_text().strip() == hashlib.sha256(
+        (app / "compose.prod.0.6.0.yaml").read_bytes()
+    ).hexdigest()
+    assert (app / "images.0.6.0.ids").read_text().splitlines() == [
+        "sha256:video-studio-api:0.6.0",
+        "sha256:video-studio-web:0.6.0",
+    ]
+    assert (app / "schema.0.6.0").read_text().strip() == "schema_a"
+    assert "adopted 0.6.0" in (app / "deployment-history.log").read_text()
+    commands = (app / "commands").read_text()
+    assert commands.index("backup\n") < commands.index("up -d") < commands.index("run --rm migrate")
+    assert (app / "CURRENT_TAG").read_text().strip() == "0.8.0"
+
+
+@pytest.mark.parametrize("extra", [{"STALE_SERVICE": "api"}, {"STOPPED_SERVICE": "web"}])
+def test_adoption_requires_matching_running_images(legacy_server, extra):
+    app, run = legacy_server
+    result = run("0.8.0", **extra)
+    assert result.returncode != 0
+    assert "running image" in result.stdout
+    assert not (app / "compose.prod.0.6.0.yaml.sha256").exists()
+    assert not (app / "backup-verified").exists()
+
+
+@pytest.mark.parametrize("mask", range(1, 7))
+def test_partial_current_records_never_adopt_or_start(legacy_server, mask):
+    app, run = legacy_server
+    records = {
+        "compose.prod.0.6.0.yaml.sha256": hashlib.sha256((app / "compose.prod.0.6.0.yaml").read_bytes()).hexdigest(),
+        "images.0.6.0.ids": "sha256:video-studio-api:0.6.0\nsha256:video-studio-web:0.6.0",
+        "schema.0.6.0": "schema_a",
+    }
+    for i, (name, value) in enumerate(records.items()):
+        if mask & (1 << i):
+            (app / name).write_text(value + "\n")
+    assert run("0.8.0").returncode != 0
+    assert not (app / "running-tag").exists()
+    assert not (app / "backup-verified").exists()
+    assert not (app / "deployment-history.log").exists()
+    for i, name in enumerate(records):
+        assert (app / name).exists() == bool(mask & (1 << i))
+
+
+def test_deployment_history_prevents_readoption_even_if_all_records_disappear(legacy_server):
+    app, run = legacy_server
+    (app / "deployment-history.log").touch()
+    assert run("0.8.0").returncode != 0
+    assert not (app / "backup-verified").exists()
+    assert not (app / "compose.prod.0.6.0.yaml.sha256").exists()
+
+
+def test_recorded_install_requires_its_deployment_history(server):
+    app, run = server
+    (app / "deployment-history.log").unlink()
+    result = run("0.8.0", FAIL_COMPOSE="1")
+    assert result.returncode != 0 and "deployment history" in result.stdout
+    assert not (app / "images.0.8.0.ids").exists()
+
+
+def test_restore_instructions_use_a_fresh_separate_database():
+    docs = (ROOT / "deploy/server/README.md").read_text()
+    restore = next(line for line in docs.splitlines() if "pg_restore " in line)
+    assert "--exit-on-error" in restore and "--clean" not in restore
+    assert "-d video_studio_restore " in restore
+    assert docs.index("createdb -U video video_studio_restore &&") < docs.index(restore)
 
 
 def test_update_records_version_and_backup_and_manual_rollback_skips_migrations(server):
@@ -147,7 +196,7 @@ def test_invalid_health_deadline_is_refused_before_any_server_command(server, ti
     app, run = server
     result = run("0.8.0", VS_DEPLOY_HEALTH_TIMEOUT_S=timeout)
     assert result.returncode == 2
-    assert not (app / "commands").exists()
+    assert (app / "commands").read_text() == ""
 
 
 def test_failed_health_restores_previous_same_schema_version(server):
@@ -166,9 +215,9 @@ def test_failed_health_checks_previous_images_and_compose_before_recovery(server
     if failure == "replaced":
         extra["REPLACE_PREVIOUS_ON_START"] = "1"
     elif failure == "missing":
-        extra["MISSING_IMAGE_TAG"] = "0.7.0"
+        extra["REMOVE_PREVIOUS_ON_START"] = "1"
     elif failure == "unretained":
-        (app / "images.0.7.0.ids").write_text("")
+        extra["CLEAR_IDS_ON_START"] = "1"
     else:
         extra["CHANGE_PREVIOUS_COMPOSE_ON_START"] = failure
     result = run("0.8.0", **extra)
@@ -241,11 +290,13 @@ def test_changed_schema_never_automatically_rolls_back_or_downgrades(server):
     result = run("0.8.0", NEW_SCHEMA="schema_b", FAIL_VERSION="0.8.0")
     assert result.returncode == 1
     assert "automatic rollback blocked" in result.stdout
+    assert "separate database" in result.stdout
     assert (app / "database-schema").read_text().strip() == "schema_b"
     assert (app / "running-tag").read_text() == "0.8.0"
     result = run("--rollback", "0.7.0")
     assert result.returncode == 1
     assert "database schema differs" in result.stdout
+    assert "separate database" in result.stdout
 
 
 def test_update_refuses_missing_verified_backup(server):
@@ -340,3 +391,44 @@ else: sys.exit(99)
     )
     assert result.returncode != 0  # The fake fetch deliberately stops before any real remote operation.
     assert marker.exists() is allowed
+
+
+@pytest.mark.parametrize("move_at", ["build", "verify", "push", "stable"])
+def test_release_binds_build_manifest_and_tag_to_initial_sha(tmp_path, move_at):
+    import shutil
+
+    scripts = tmp_path / "source/scripts"
+    scripts.mkdir(parents=True)
+    script = scripts / "release.sh"
+    shutil.copy2(ROOT / "scripts/release.sh", script)
+    sha = "a" * 40
+    gate = scripts / "gate.sh"
+    gate.write_text("#!/bin/sh\nexit 0\n")
+    gate.chmod(0o755)
+    notes = tmp_path / "notes.md"
+    notes.write_text("Local fixture")
+    env = dict(
+        os.environ,
+        BASH_ENV=str(ROOT / "tests/fixtures/release_publish.bash"),
+        MOVE_AT=move_at,
+        SHA0=sha,
+        AIVIDIO_RELEASE_DIR=str(tmp_path / "archive"),
+    )
+    result = subprocess.run(
+        ["bash", str(script), "publish", "0.7.0", "--notes-file", str(notes)],
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=10,
+    )
+    events = result.stderr.splitlines()
+    assert "built" in events
+    if move_at == "stable":
+        assert result.returncode == 0, result.stderr
+        assert any(line.startswith("create ") and f"--source-commit {sha}" in line for line in events)
+        assert any(line.startswith("tag ") and line.split()[-1] == sha for line in events)
+        assert "sent" in events and "draft" in events
+    else:
+        assert result.returncode != 0 and "source changed" in result.stderr
+        assert "draft" not in events
+        assert any(line.startswith("tag ") for line in events) == ("sent" in events) == (move_at == "push")

@@ -250,6 +250,14 @@ def test_validate_collects_multiple_structural_errors_with_json_pointers():
     assert len(result.errors) >= 6
 
 
+def test_render_spec_accepts_every_catalogue_caption_style():
+    from video_studio.caption_styles import catalog
+
+    for row in catalog():
+        _, result = validate_spec_payload({**_valid_spec(), "caption_preset": {"style": row["id"]}})
+        assert result.valid, (row["id"], result.errors)
+
+
 def test_validate_collects_all_semantic_errors_with_json_pointers():
     bad = {
         "schema_version": "1",

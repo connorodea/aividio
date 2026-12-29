@@ -1790,7 +1790,7 @@ def _speaker_tts_factory(settings: Settings, tenant_id: uuid.UUID):
         if settings.tts_provider == "kokoro":
             return _kokoro(settings, voice, speed)
         if settings.tts_provider == "fish_audio":
-            return _fish_audio(settings, voice, speed)
+            return _fish_audio(settings, None if voice == "fish-default" else voice, speed, tenant_id=tenant_id)
         if settings.tts_provider == "deepgram":
             return _deepgram(settings, speed)
         return EspeakTTS(voice=voice, words_per_minute=round(ESPEAK_BASE_WPM * speed))

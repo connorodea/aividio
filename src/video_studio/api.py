@@ -1844,6 +1844,8 @@ def _check_voice(db: Session, tenant_id: uuid.UUID, voice: str | None) -> None:
     try:
         if voice is not None and voice.startswith(voicebox.PREFIX):
             problem = voicebox.check_choice(get_settings(), db, tenant_id, voice)
+        elif voice is not None and voice.startswith("fish:"):
+            problem = check_choice(get_settings(), voice, tenant_id=tenant_id)
         else:
             problem = check_choice(get_settings(), voice)
     except ProviderError as exc:
@@ -1854,9 +1856,8 @@ def _check_voice(db: Session, tenant_id: uuid.UUID, voice: str | None) -> None:
 
 @app.get("/v1/voices")
 def list_voices(tenant_id: TenantId, db: DbSession) -> JSONResponse:
-    """Kokoro voices installed on this server (empty when it narrates with espeak), then the profiles on the
-    tenant's own Voicebox when one is connected, plus this tenant's private custom cloned/designed voices. A Voicebox
-    that cannot be listed is reported in X-Voicebox-Error; the Kokoro and custom voices are still returned."""
+    """List the server's narration voices and this tenant's Fish, Voicebox and custom voices.
+    A Voicebox listing failure is reported in X-Voicebox-Error."""
     from video_studio import voice_cloning, voicebox
     from video_studio.providers.base import ProviderError
     from video_studio.voices import installed
@@ -1867,6 +1868,13 @@ def list_voices(tenant_id: TenantId, db: DbSession) -> JSONResponse:
     except ProviderError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     headers = {}
+    if settings.tts_provider == "fish_audio":
+        from video_studio.providers.fish_audio_tts import fish_catalog
+
+        out += [
+            {"id": f"fish:{ref}", "name": name, "provider": "fish_audio"}
+            for ref, name in fish_catalog(settings, tenant_id).items()
+        ]
     conn = voicebox.get_connection(db, tenant_id)
     if conn is not None:
         try:

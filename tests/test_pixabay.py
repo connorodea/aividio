@@ -50,7 +50,9 @@ def test_prefers_portrait_covering_rendition_and_records_provenance(tmp_path):
 
     result = run(handler, "  ocean   waves ", tmp_path=tmp_path)
     assert result.path == tmp_path / "pixabay_2.mp4" and result.path.read_bytes() == b"v" * 32
-    assert str(seen[1].url) == "https://cdn.pixabay.com/2-medium.mp4"  # smallest that covers 1080x1920
+    assert seen[1].url.path == "/2-medium.mp4"  # smallest that covers 1080x1920
+    assert seen[1].url.host == "93.184.215.14"
+    assert seen[1].headers["host"] == seen[1].extensions["sni_hostname"] == "cdn.pixabay.com"
     params = seen[0].url.params
     assert params["q"] == "ocean waves" and params["key"] == KEY and params["safesearch"] == "true"
     p = result.provenance

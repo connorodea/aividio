@@ -70,7 +70,23 @@ After editing `.env` alert settings, run `monitoring/render-alertmanager.sh` and
   Postgres and checks row counts before marking success (`vs_backup_last_success_timestamp_seconds`; `BackupStale`
   alerts after 30 h). Nothing is pruned automatically.
 - Hetzner daily server backups (7 kept) cover the whole disk, including rendered media.
-- Restore: `docker compose -f compose.prod.yaml exec -T postgres pg_restore -U video -d video_studio --clean --no-owner < <dump>`.
+
+### Restore a backup for review
+
+Set `dump` to the full path of the verified backup and run these commands from `/opt/video-studio` in Bash. Use a fresh database for
+each review. The command chain stops if the review database already exists.
+
+```bash
+export VS_IMAGE_TAG="$(cat CURRENT_TAG)"
+pg=(docker compose -f "compose.prod.$VS_IMAGE_TAG.yaml" exec -T postgres)
+"${pg[@]}" createdb -U video video_studio_restore &&
+  "${pg[@]}" pg_restore -U video -d video_studio_restore --exit-on-error --single-transaction --no-owner < "$dump" &&
+  "${pg[@]}" psql -U video -d video_studio_restore -c 'SELECT version_num FROM alembic_version'
+```
+
+Check the restored revision,
+tenant and job counts, and recent records. Keep the live database serving while you reconcile writes since the
+dump. Agree on the cutover with the owner after verification.
 
 ## Hardening
 

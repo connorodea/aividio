@@ -1070,7 +1070,12 @@ def revoice(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "give a voice: this project has no voice of its own")
     from video_studio.api import _check_voice
 
-    _check_voice(db, tenant_id, body.voice)
+    voice = body.voice
+    if voice is None and get_settings().tts_provider == "fish_audio":
+        voice = project.tts_voice
+        if voice and ":" not in voice:
+            voice = f"fish:{voice}"
+    _check_voice(db, tenant_id, voice)
     return queue(
         db,
         tenant_id,

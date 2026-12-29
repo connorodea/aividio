@@ -215,7 +215,7 @@ class PixabayMediaProvider:
             link,
             target,
             max_bytes=MAX_DOWNLOAD_BYTES,
-            client=self._client,
+            client=None if self._owns_client else self._client,
             label=f"pixabay download for video {video_id}",
             redact=self._redact,
         )
@@ -347,7 +347,7 @@ class PixabayMediaProvider:
             link,
             target,
             max_bytes=MAX_IMAGE_DOWNLOAD_BYTES,
-            client=self._client,
+            client=None if self._owns_client else self._client,
             label=f"pixabay image download for {image_id}",
             redact=self._redact,
             validator=_verify_image,

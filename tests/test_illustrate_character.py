@@ -16,7 +16,7 @@ from video_studio.illustrate.character import (
 from video_studio.illustrate.sanitize import UnsafeSvgError
 
 FIXTURES = Path(__file__).parent / "fixtures" / "illustrate"
-PROTOTYPE_SCENES = Path(__file__).resolve().parents[1] / "apps/faceless-factory/projects/animals-mirror-test/scenes"
+PROTOTYPE_SCENES = FIXTURES / "animals-mirror-test"
 BUST = (
     '<g transform="translate(960 440) scale(2.6)">'
     '<path d="M-125 270 Q-120 75 0 55 Q120 75 125 270 Z" fill="#e0857a" stroke="#1d1d1d" stroke-width="3"/>'

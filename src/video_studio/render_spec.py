@@ -19,7 +19,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from video_studio.asset_library import VIDEO_SUFFIXES, library_dir
-from video_studio.caption_styles import STYLES as CAPTION_STYLE_IDS
+from video_studio.caption_styles import catalog as caption_style_catalog
+from video_studio.caption_styles import is_known_style
 from video_studio.config import Settings, get_settings
 from video_studio.db import Tenant, TenantDestination, Upload, UploadStatus, utcnow
 from video_studio.graphics.creative_spec import (
@@ -656,13 +657,14 @@ def _validate_semantics(spec: RenderSpec) -> tuple[list[ValidationIssue], list[s
             )
         )
 
-    if spec.caption_preset is not None and spec.caption_preset.style not in CAPTION_STYLE_IDS:
+    if spec.caption_preset is not None and not is_known_style(spec.caption_preset.style):
         errors.append(
             ValidationIssue(
                 pointer=json_pointer("caption_preset", "style"),
                 code="unknown_caption_style",
                 message=(
-                    f"unknown caption style {spec.caption_preset.style!r}; choose one of {', '.join(CAPTION_STYLE_IDS)}"
+                    f"unknown caption style {spec.caption_preset.style!r}; "
+                    f"choose one of {', '.join(row['id'] for row in caption_style_catalog())}"
                 ),
             )
         )

@@ -415,7 +415,7 @@ def default_speakers(settings: Settings, mode: DialogueMode = "dialogue") -> lis
     ]
 
 
-def validate_speaker_voice(settings: Settings, speaker: SpeakerSpec) -> str | None:
+def validate_speaker_voice(settings: Settings, speaker: SpeakerSpec, *, tenant_id: object | None = None) -> str | None:
     """Return an error reason if `speaker.voice` cannot run on this server, else None."""
     voice_id = speaker.voice
     if voice_id.startswith("voicebox:"):
@@ -442,13 +442,20 @@ def validate_speaker_voice(settings: Settings, speaker: SpeakerSpec) -> str | No
                 "GET /v1/dialogues/voices lists the available speaker voices"
             )
         return None
-    # Fish Audio / Deepgram accept their configured voice/model id.
+    if settings.tts_provider == "fish_audio":
+        from video_studio.providers.fish_audio_tts import approved_fish_voice
+
+        try:
+            approved_fish_voice(settings, None if voice_id == "fish-default" else voice_id, tenant_id)
+        except ProviderError as exc:
+            return str(exc)
     return None
 
 
 def validate_dialogue_bundle(
     settings: Settings,
     *,
+    tenant_id: object | None = None,
     mode: DialogueMode,
     speakers: list[SpeakerSpec],
     turns: list[DialogueTurn],
@@ -464,7 +471,7 @@ def validate_dialogue_bundle(
         if spk.id in seen_ids:
             raise ValueError(f"duplicate speaker id {spk.id!r}")
         seen_ids.add(spk.id)
-        if problem := validate_speaker_voice(settings, spk):
+        if problem := validate_speaker_voice(settings, spk, tenant_id=tenant_id):
             raise ValueError(problem)
     if mode == "dialogue":
         if len(speakers) < MIN_DIALOGUE_SPEAKERS:

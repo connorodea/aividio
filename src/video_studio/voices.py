@@ -139,7 +139,7 @@ def template_voice(settings: Settings, template) -> str | None:
     return settings.kokoro_voice
 
 
-def check_choice(settings: Settings, voice_id: str | None) -> str | None:
+def check_choice(settings: Settings, voice_id: str | None, *, tenant_id: object | None = None) -> str | None:
     """Why a job cannot use this voice on this server, or None when it can (or no voice was asked for)."""
     if voice_id is None:
         return None
@@ -149,11 +149,17 @@ def check_choice(settings: Settings, voice_id: str | None) -> str | None:
             return "unknown voice; GET /v1/voices lists the installed voices"  # the id is the caller's, not repeated
         return None
     if provider == "fish_audio":
+        from video_studio.providers.fish_audio_tts import approved_fish_voice
+
         if not voice_id.startswith("fish:"):
             return "voice needs the fish: prefix on a fish_audio server; use fish:<reference_id>"
         ref = voice_id.removeprefix("fish:")
         if not _FISH_REF_RE.fullmatch(ref):
             return "invalid Fish Audio voice reference; expected fish:<reference_id>"
+        try:
+            approved_fish_voice(settings, voice_id, tenant_id)
+        except ProviderError as exc:
+            return str(exc)
         return None
     # espeak / deepgram: mapping a named voice onto them would silently give the user a voice they did not pick.
     return f"voice needs the kokoro TTS provider; this server narrates with {provider}"

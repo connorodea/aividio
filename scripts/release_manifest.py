@@ -5,11 +5,13 @@ from __future__ import annotations
 import argparse
 import ast
 import hashlib
+import io
 import json
 import re
 import subprocess
 import tarfile
 import tomllib
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 REPOSITORY = "connorodea/aividio"
@@ -23,10 +25,14 @@ def digest(path: Path) -> str:
 
 
 def migration_heads(root: Path) -> list[str]:
+    return _migration_heads(path.read_text() for path in (root / "migrations/versions").glob("*.py"))
+
+
+def _migration_heads(sources: Iterable[str]) -> list[str]:
     revisions: set[str] = set()
     parents: set[str] = set()
-    for path in sorted((root / "migrations/versions").glob("*.py")):
-        for node in ast.parse(path.read_text()).body:
+    for source in sources:
+        for node in ast.parse(source).body:
             if isinstance(node, ast.Assign):
                 names = [n.id for n in node.targets if isinstance(n, ast.Name)]
                 value = node.value
@@ -46,7 +52,7 @@ def migration_heads(root: Path) -> list[str]:
     return sorted(revisions - parents)
 
 
-def manifest(root: Path, version: str, assets: list[Path]) -> dict:
+def manifest(root: Path, version: str, assets: list[Path], *, source_commit: str | None = None) -> dict:
     if not VERSION.fullmatch(version):
         raise ValueError("version must be X.Y.Z without leading zeros")
     project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
@@ -57,6 +63,8 @@ def manifest(root: Path, version: str, assets: list[Path]) -> dict:
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("invalid source revision")
+    if source_commit is not None and commit != source_commit:
+        raise ValueError("source changed since the release started")
     names = [p.name for p in assets]
     if len(set(names)) != len(names) or any(not p.is_file() or p.is_symlink() for p in assets):
         raise ValueError("assets must be regular files with distinct names")
@@ -145,6 +153,36 @@ def verify_assets(data: dict, directory: Path, *, source_root: Path | None = Non
         if archive not in seen or not any(n.startswith(stem + "-") and n.endswith(".whl") for n in seen):
             raise ValueError("release requires a matching wheel and source archive")
         verify_public_assets(directory / archive, source_root, data["source_commit"])
+        verify_recovery_metadata(data, source_root)
+
+
+def verify_recovery_metadata(data: dict, root: Path) -> None:
+    # Read the named Git tree even when the operator's checkout is on another version.
+    tree = subprocess.run(
+        ["git", "archive", data["source_commit"], "--", *PINNED_FILES, "migrations/versions"],
+        cwd=root,
+        capture_output=True,
+    )
+    if tree.returncode:
+        raise ValueError("release source recovery metadata unavailable")
+    pins = {}
+    migrations = []
+    with tarfile.open(fileobj=io.BytesIO(tree.stdout), mode="r:") as archive:
+        for member in archive:
+            if not member.isfile():
+                continue
+            if member.name in PINNED_FILES:
+                with archive.extractfile(member) as content:
+                    pins[member.name] = hashlib.file_digest(content, "sha256").hexdigest()
+            elif PurePosixPath(member.name).parent == PurePosixPath("migrations/versions") and member.name.endswith(
+                ".py"
+            ):
+                with archive.extractfile(member) as content:
+                    migrations.append(content.read().decode("utf-8"))
+    if set(pins) != set(PINNED_FILES) or data.get("pinned_files") != pins:
+        raise ValueError("pinned file digests differ from release source")
+    if data.get("database_revisions") != _migration_heads(migrations):
+        raise ValueError("database migration heads differ from release source")
 
 
 def main() -> int:
@@ -153,14 +191,19 @@ def main() -> int:
     create = sub.add_parser("create")
     create.add_argument("version")
     create.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    create.add_argument("--source-commit", help="Require HEAD to match the SHA selected at the start of the release")
     create.add_argument("--asset", type=Path, action="append", default=[])
     verify = sub.add_parser("verify")
     verify.add_argument("manifest", type=Path)
-    verify.add_argument("--source-root", type=Path, help="Check packaged dashboard assets against the release commit")
+    verify.add_argument(
+        "--source-root",
+        type=Path,
+        help="Check pinned files, migration heads and dashboard assets against the release commit",
+    )
     args = parser.parse_args()
     try:
         if args.command == "create":
-            print(json.dumps(manifest(args.root, args.version, args.asset), indent=2))
+            print(json.dumps(manifest(args.root, args.version, args.asset, source_commit=args.source_commit), indent=2))
         else:
             verify_assets(json.loads(args.manifest.read_text()), args.manifest.parent, source_root=args.source_root)
             print("Release assets verified")

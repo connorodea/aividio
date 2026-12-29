@@ -285,6 +285,8 @@ def _require_same_request(state: State, ctx: Ctx) -> None:
     brand_kit_id = getattr(ctx, "brand_kit_id", None)
     if brand_kit_id is not None:
         request["brand_kit_id"] = str(brand_kit_id)
+    if lower_thirds := getattr(ctx, "lower_thirds", ()):
+        request["lower_thirds"] = list(lower_thirds)
     character_id = getattr(ctx, "character_id", None)
     if character_id is not None:
         request["character_id"] = str(character_id)
@@ -613,6 +615,7 @@ def run_director(
     captions: object | None = None,
     library_media: dict | None = None,
     brand_kit_id: object | None = None,
+    lower_thirds: tuple[dict, ...] = (),
     character_id: object | None = None,
     character_identity_hash: str | None = None,
 ) -> dict:
@@ -665,6 +668,7 @@ def run_director(
         captions=captions,  # type: ignore[arg-type]
         library_media=library_media,
         brand_kit_id=brand_kit_id,
+        lower_thirds=lower_thirds,
         character_id=character_id,
         character_identity_hash=character_identity_hash,
         tenant_id=tenant_id,

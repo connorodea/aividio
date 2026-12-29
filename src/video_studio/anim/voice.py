@@ -42,7 +42,7 @@ from video_studio.anim.rig import sha256_file
 from video_studio.audio import wav_duration_ms
 from video_studio.providers.base import ProviderError, TTSProvider
 from video_studio.providers.deepgram_tts import DeepgramTTS
-from video_studio.providers.fish_audio_tts import FishAudioTTS
+from video_studio.providers.fish_audio_tts import FishAudioTTS, approved_fish_voice
 from video_studio.providers.kokoro_proc import KokoroProcessTTS
 from video_studio.providers.offline import EspeakTTS
 
@@ -278,7 +278,9 @@ def default_tts_factory(
             speed = _EMOTION_SPEED.get(emotion, 1.0)
             model = cfg.fish_audio_tts_model
             rate = 0.0 if model == "s2.1-pro-free" else _PAID_USD_PER_1K_CHARS["fish_audio"]
-            tts = FishAudioTTS(cfg.fish_api_key, voice=voice_profile_id, model=model, speed=speed)
+            tts = FishAudioTTS(
+                cfg.fish_api_key, voice=approved_fish_voice(cfg, voice_profile_id), model=model, speed=speed
+            )
             return VoiceSpec(provider="fish_audio", provider_model=model, tts=tts, usd_per_1k_chars=rate)
         raise VoiceError(f"unsupported TTS provider {provider!r}")
 

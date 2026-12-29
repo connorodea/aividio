@@ -310,14 +310,12 @@ def uses_director(settings: Settings) -> bool:
     return settings.pipeline == "director"
 
 
-def _tts_factory(settings: Settings):
+def _tts_factory(settings: Settings, tenant_id: object | None = None):
     def make(voice: str | None, speed: float) -> TTSProvider:
         if settings.tts_provider == "kokoro":
             return _kokoro(settings, voice or settings.kokoro_voice, speed)
         if settings.tts_provider == "fish_audio":
-            from video_studio.providers.fish_audio_tts import resolve_fish_voice
-
-            return _fish_audio(settings, resolve_fish_voice(voice, settings.fish_audio_voice), speed)
+            return _fish_audio(settings, voice, speed, tenant_id=tenant_id)
         if settings.tts_provider == "deepgram":
             return _deepgram(settings, speed)
         from video_studio.providers.offline import EspeakTTS
@@ -331,8 +329,8 @@ def _tts_factory(settings: Settings):
 ESPEAK_BASE_WPM = 172
 
 
-def _fish_audio(settings: Settings, voice: str | None, speed: float) -> TTSProvider:
-    from video_studio.providers.fish_audio_tts import MODELS, FishAudioTTS
+def _fish_audio(settings: Settings, voice: str | None, speed: float, *, tenant_id: object | None = None) -> TTSProvider:
+    from video_studio.providers.fish_audio_tts import MODELS, FishAudioTTS, approved_fish_voice
 
     if not settings.fish_api_key:
         raise ProviderError("VS_FISH_API_KEY is not set", retryable=False)
@@ -342,7 +340,7 @@ def _fish_audio(settings: Settings, voice: str | None, speed: float) -> TTSProvi
     backup = _deepgram(settings, speed) if settings.deepgram_api_key else None
     return FishAudioTTS(
         settings.fish_api_key,
-        voice=voice,
+        voice=approved_fish_voice(settings, voice, tenant_id),
         model=settings.fish_audio_tts_model,
         speed=speed,
         backup=backup,
@@ -424,6 +422,7 @@ def build_director(
     visuals: str = "ai",
     *,
     doodle_media: MediaProvider | None = None,
+    tenant_id: object | None = None,
     visual_style: object | None = None,
     quality_tier: str | None = None,
 ) -> "DirectorDeps":
@@ -498,7 +497,7 @@ def build_director(
     return DirectorDeps(
         chat=OpenRouterChat(settings.openrouter_api_key),
         images_fallback=fallback_images,
-        tts=_tts_factory(settings),
+        tts=_tts_factory(settings, tenant_id),
         stock=stock,
         images=images,
         images_backup=ai_images[1] if len(ai_images) > 1 else None,
@@ -572,12 +571,11 @@ def build_providers(
             resolved_speed,
         )
     elif settings.tts_provider == "fish_audio":
-        from video_studio.providers.fish_audio_tts import resolve_fish_voice
-
         tts = _fish_audio(
             settings,
-            resolve_fish_voice(voice, settings.fish_audio_voice),
+            voice,
             resolved_speed,
+            tenant_id=tenant_id,
         )
     elif settings.tts_provider == "deepgram":
         if voice is not None:  # Deepgram voices are Aura model names, not the caller's voice ids
@@ -599,12 +597,19 @@ def build_providers(
                 voice,
                 used,
                 doodle_media=media,
+                tenant_id=tenant_id,
                 visual_style=visual_style,
                 quality_tier=quality_tier,
             )
         else:
             director = build_director(
-                settings, research, voice, used, visual_style=visual_style, quality_tier=quality_tier
+                settings,
+                research,
+                voice,
+                used,
+                tenant_id=tenant_id,
+                visual_style=visual_style,
+                quality_tier=quality_tier,
             )
     return Providers(
         script=script, media=media, tts=tts, research=research, director=director, media_budgets=tuple(media_budgets)
@@ -1540,6 +1545,7 @@ def run_pipeline(
                 captions=captions,
                 library_media=library_media,
                 brand_kit_id=brand_kit_id,
+                lower_thirds=lower_thirds,
                 character_id=character_id,
                 character_identity_hash=character_identity_hash,
             )
@@ -1821,37 +1827,9 @@ def run_pipeline(
             tl = add_news_sources_card(tl, parsed_sources)
         if captions is not None:
             tl = with_caption_choice(tl, job_dir, captions)
-        if lower_thirds and (brand_kit_id is None or tenant_id is None):
-            raise RenderError("lower_thirds requires a resolved tenant brand kit")
-        if brand_kit_id is not None and tenant_id is not None:
-            from video_studio.brand_kit import (
-                BrandKitError,
-                LowerThirdOverlay,
-                apply_brand_kit_to_timeline,
-                brand_kit_root,
-            )
+        from video_studio.brand_kit import apply_job_brand_kit
 
-            lt_overlays = [
-                LowerThirdOverlay(
-                    text=str(item["text"]),
-                    subtitle=str(item.get("subtitle") or ""),
-                    start_ms=int(item.get("start_ms", 0)),
-                    duration_ms=int(item.get("duration_ms", 3000)),
-                )
-                for item in lower_thirds
-                if isinstance(item, dict) and item.get("text")
-            ]
-            try:
-                tl = apply_brand_kit_to_timeline(
-                    brand_kit_root(settings.data_dir),
-                    tenant_id=str(tenant_id),
-                    timeline=tl,
-                    job_dir=job_dir,
-                    kit_id=str(brand_kit_id),
-                    lower_third_overlays=lt_overlays,
-                )
-            except BrandKitError as exc:
-                raise RenderError(str(exc)) from exc
+        tl = apply_job_brand_kit(tl, settings.data_dir, job_dir, tenant_id, brand_kit_id, lower_thirds)
         _write_json(tl_path, tl.model_dump(mode="json"))
     tl = Timeline.model_validate_json(tl_path.read_text())
 

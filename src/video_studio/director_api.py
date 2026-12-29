@@ -190,6 +190,14 @@ async def create_director_run(
 ) -> DirectorRunOut:
     """Create and execute an Agentic Director production run, pausing at the human approval gate."""
     settings = get_settings()
+    if body.voice_model.strip().lower().partition(":")[0] in ("fish", "fish_audio"):
+        from video_studio.providers.base import ProviderError
+        from video_studio.providers.fish_audio_tts import approved_fish_voice
+
+        try:
+            approved_fish_voice(settings, None if body.voice_id == "fish-default" else body.voice_id, tenant_id)
+        except ProviderError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     tenant = db.get(Tenant, tenant_id)
     plan_name = tenant.plan if tenant is not None else "free"
 

@@ -104,10 +104,10 @@ def _describe(tool: Tool) -> ToolOut:
     )
 
 
-def _get_or_404(name: str) -> Tool:
+def _get_or_404(name: str, *, tenant_id: uuid.UUID | None = None, settings: Settings | None = None) -> Tool:
     if name not in TOOLS:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown tool: {name}")
-    return get_tool(name)
+    return get_tool(name, tenant_id=tenant_id, settings=settings)
 
 
 # ---------- signed file links (via storage.sign / storage.verify with kind=TOOL_RUN_KIND) ----------
@@ -378,7 +378,8 @@ def run_tool(
     """Queue an asynchronous run of a media tool on the worker (tenant-scoped, quota-checked)."""
     from video_studio.studio_api import queue
 
-    tool = _get_or_404(name)
+    settings = get_settings()
+    tool = _get_or_404(name, tenant_id=tenant_id, settings=settings)
     ok, reason = tool.available()
     if not ok:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"tool '{name}' is unavailable: {reason}")
@@ -403,7 +404,6 @@ def run_tool(
     except ToolInputError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
 
-    settings = get_settings()
     try:
         check_writable(settings.data_dir)
     except OSError as exc:

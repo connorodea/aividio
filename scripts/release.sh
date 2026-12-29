@@ -47,8 +47,11 @@ existing="$(github api "repos/connorodea/aividio/releases?per_page=100")"
 if printf '%s' "$existing" | uv run --no-sync python -c 'import json,sys; v=sys.argv[1]; sys.exit(0 if any(r["tag_name"] == v for r in json.load(sys.stdin)) else 1)' "v$VERSION"; then
   echo 'release already exists; never replace published assets' >&2; exit 1
 fi
+require_source() {
+  [[ "$(git rev-parse HEAD)" == "$SHA" && -z "$(git status --porcelain)" ]] || { echo 'source changed during release' >&2; exit 1; }
+}
 scripts/gate.sh --web
-[[ -z "$(git status --porcelain)" && "$(git rev-parse HEAD)" == "$SHA" ]] || { echo 'source changed during release checks' >&2; exit 1; }
+require_source
 mkdir "$OUT"
 uv build --out-dir "$OUT"
 if (( MAC )); then
@@ -61,13 +64,18 @@ for f in "$OUT"/*.whl "$OUT"/*.tar.gz "$OUT"/*.dmg; do
   [[ -f "$f" ]] || continue
   args+=(--asset "$f"); assets+=("$f")
 done
-uv run --no-sync python scripts/release_manifest.py create "$VERSION" "${args[@]}" > "$OUT/release-manifest.json"
+require_source
+uv run --no-sync python scripts/release_manifest.py create "$VERSION" --source-commit "$SHA" "${args[@]}" > "$OUT/release-manifest.json"
 uv run --no-sync python scripts/release_manifest.py verify "$OUT/release-manifest.json" --source-root "$ROOT"
 cp "$NOTES" "$OUT/RELEASE-NOTES.md"
+require_source
 if ! git rev-parse --verify "refs/tags/v$VERSION" >/dev/null 2>&1; then
   git tag -a "v$VERSION" -m "Aividio $VERSION" "$SHA"
 fi
+[[ "$(git rev-parse "v$VERSION^{commit}")" == "$SHA" ]] || { echo 'release tag names another commit' >&2; exit 1; }
+require_source
 git push origin "refs/tags/v$VERSION"
+require_source
 github release create "v$VERSION" "${assets[@]}" "$OUT/release-manifest.json" --repo connorodea/aividio \
   --verify-tag --draft --title "Aividio $VERSION" --notes-file "$NOTES"
 echo "Draft release created. Verify assets before publishing. Source: $SHA. No server was changed."

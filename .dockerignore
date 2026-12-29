@@ -1,4 +1,6 @@
 .git
+apps
+legacy
 **/.venv
 **/.env
 var

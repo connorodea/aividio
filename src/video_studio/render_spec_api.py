@@ -170,7 +170,7 @@ def _owned_render_job(db: Session, tenant_id: uuid.UUID, render_id: uuid.UUID) -
     return job
 
 
-def _provider_render_errors(spec: RenderSpec) -> list[ValidationIssue]:
+def _provider_render_errors(spec: RenderSpec, tenant_id: uuid.UUID | None = None) -> list[ValidationIssue]:
     from video_studio.provider_materialize import validate_provider_ref
 
     issues: list[ValidationIssue] = []
@@ -178,7 +178,7 @@ def _provider_render_errors(spec: RenderSpec) -> list[ValidationIssue]:
         for ci, clip in enumerate(track.clips):
             provider = getattr(clip, "provider", None)
             if provider is not None:
-                problem = validate_provider_ref(clip.kind, provider)
+                problem = validate_provider_ref(clip.kind, provider, settings=get_settings(), tenant_id=tenant_id)
                 if problem is not None:
                     issues.append(
                         ValidationIssue(
@@ -244,7 +244,7 @@ async def create_render(
     spec, validation = validate_spec_payload(raw, db=db, tenant_id=tenant_id, data_dir=settings.data_dir)
 
     if spec is not None:
-        provider_issues = _provider_render_errors(spec)
+        provider_issues = _provider_render_errors(spec, tenant_id)
         if provider_issues:
             validation = validation.model_copy(
                 update={"valid": False, "errors": [*validation.errors, *provider_issues]}

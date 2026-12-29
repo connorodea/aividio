@@ -1,0 +1,25 @@
+<rect width="1920" height="1080" fill="#e0857a"/><rect y="880" width="1920" height="200" fill="#8f8f8f"/><path d="M0 880 H1920" stroke="#1d1d1d" stroke-width="6"/>
+<g filter="url(#ink)">
+<g transform="translate(560 880) scale(1.4)">
+<path d="M-70 -20 Q-170 -40 -150 -140" stroke="#1d1d1d" stroke-width="26" fill="none" stroke-linecap="round"/>
+<path d="M-70 -20 Q-170 -40 -150 -140" stroke="#c9a36b" stroke-width="11" fill="none" stroke-linecap="round"/>
+<path d="M-72 0 Q-102 -140 -26 -206 L34 -206 Q102 -140 64 0 Z" fill="#c9a36b" stroke="#1d1d1d" stroke-width="7" stroke-linejoin="round"/>
+<ellipse cx="50" cy="-8" rx="36" ry="16" fill="#c9a36b" stroke="#1d1d1d" stroke-width="6"/>
+<circle cx="-56" cy="-252" r="20" fill="#c9a36b" stroke="#1d1d1d" stroke-width="6"/>
+<circle cx="6" cy="-256" r="64" fill="#c9a36b" stroke="#1d1d1d" stroke-width="7"/>
+<ellipse cx="34" cy="-240" rx="32" ry="40" fill="#f1d9b5" stroke="#1d1d1d" stroke-width="5"/>
+<circle cx="44" cy="-254" r="7" fill="#1d1d1d"/>
+<path d="M26 -200 q12 8 24 -4" stroke="#1d1d1d" stroke-width="5" fill="none" stroke-linecap="round"/>
+</g>
+<use href="#prop-cross" transform="translate(560 300) scale(1.4)"/>
+<g transform="translate(1340 880) scale(1.5)">
+<path d="M-72 0 Q-102 -140 -26 -206 L34 -206 Q102 -140 64 0 Z" fill="#8a6446" stroke="#1d1d1d" stroke-width="7" stroke-linejoin="round"/>
+<ellipse cx="50" cy="-8" rx="36" ry="16" fill="#8a6446" stroke="#1d1d1d" stroke-width="6"/>
+<circle cx="-56" cy="-252" r="16" fill="#8a6446" stroke="#1d1d1d" stroke-width="6"/>
+<circle cx="6" cy="-256" r="64" fill="#8a6446" stroke="#1d1d1d" stroke-width="7"/>
+<ellipse cx="34" cy="-240" rx="32" ry="40" fill="#e8c9a0" stroke="#1d1d1d" stroke-width="5"/>
+<circle cx="44" cy="-254" r="7" fill="#1d1d1d"/>
+<path d="M26 -200 q12 8 24 -4" stroke="#1d1d1d" stroke-width="5" fill="none" stroke-linecap="round"/>
+</g>
+<use href="#prop-check" transform="translate(1340 300) scale(1.4)"/>
+</g>

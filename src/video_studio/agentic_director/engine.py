@@ -730,6 +730,7 @@ class AgenticDirectorEngine:
             self.settings,
             voice_model=voice_policy.voice_model,
             voice_id=voice_policy.voice_id,
+            tenant_id=spec.tenant_id,
             offline_fixture=spec.offline_fixture,
         )
 

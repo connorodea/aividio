@@ -11,6 +11,7 @@ import os
 import socket
 import tempfile
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -140,12 +141,26 @@ def download_public_https_to_file(
     target.parent.mkdir(parents=True, exist_ok=True)
     current = url
     owns_client = client is None
-    http = client or httpx.Client(timeout=timeout or httpx.Timeout(60.0, connect=10.0), follow_redirects=False)
+    http = client or httpx.Client(
+        timeout=timeout or httpx.Timeout(60.0, connect=10.0),
+        trust_env=False,
+        limits=httpx.Limits(max_keepalive_connections=0),
+    )
     try:
         for hop in range(max_redirects + 1):
-            require_public_https(current)
             try:
-                with http.stream("GET", current, follow_redirects=False) as response:
+                logical = httpx.URL(current)
+                host, port = https_destination(str(logical))
+                ip = public_addresses(host, port)[0]
+                # The socket uses the checked IP. Each TLS handshake and Host header names the logical origin,
+                # even for two redirects to different hosts on the same IP. Do not share cookies between them.
+                request = httpx.Request(
+                    "GET",
+                    logical.copy_with(host=ip),
+                    headers={"Host": logical.netloc, "Connection": "close"},
+                    extensions={"sni_hostname": host},
+                )
+                with closing(http.send(request, auth=None, stream=True, follow_redirects=False)) as response:
                     if response.status_code in _REDIRECT_STATUSES:
                         location = response.headers.get("location")
                         if not location:
@@ -154,9 +169,7 @@ def download_public_https_to_file(
                             raise ProviderError(
                                 f"{label}: exceeded maximum redirects ({max_redirects})", retryable=False
                             )
-                        next_url = urljoin(current, location)
-                        require_public_https(next_url)
-                        current = next_url
+                        current = urljoin(current, location)
                         continue
                     if response.status_code != 200:
                         retryable = response.status_code == 429 or response.status_code >= 500
@@ -186,6 +199,8 @@ def download_public_https_to_file(
                         return target
                     finally:
                         tmp.unlink(missing_ok=True)
+            except httpx.InvalidURL as exc:
+                raise ProviderError(f"{label}: invalid URL", retryable=False) from exc
             except httpx.HTTPError as exc:
                 raise ProviderError(f"{label} failed: {_format_http_error(exc, redact)}", retryable=True) from exc
         raise ProviderError(f"{label}: exceeded maximum redirects ({max_redirects})", retryable=False)

@@ -65,3 +65,17 @@ def test_canonical_shell_completion_targets_aividio(shell, capsys):
     script = capsys.readouterr().out
     assert "aividio" in script
     assert "video-studio" not in script
+
+
+@pytest.mark.parametrize(
+    "shell,registration",
+    [
+        ("bash", "complete -F _video_studio_completions vidmation"),
+        ("zsh", "#compdef vidmation"),
+        ("fish", "complete -c vidmation "),
+    ],
+)
+def test_vidmation_completion_registers_invoked_command(monkeypatch, capsys, shell, registration):
+    monkeypatch.setattr("sys.argv", ["/path/to/bin/vidmation", "completion", shell])
+    assert main() == 0
+    assert registration in capsys.readouterr().out

@@ -77,7 +77,9 @@ def test_pixabay_image_rejects_redirect_to_private_host_and_invalid_bytes(monkey
                     ]
                 },
             )
-        if request.url.host == "cdn.pixabay.com":
+        if request.headers["host"] == "cdn.pixabay.com":
+            assert request.url.host == "93.184.216.34"
+            assert request.extensions["sni_hostname"] == "cdn.pixabay.com"
             return httpx.Response(302, headers={"Location": "http://169.254.169.254/latest/meta-data"})
         raise AssertionError(f"must never follow redirect to {request.url}")
 

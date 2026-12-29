@@ -740,7 +740,7 @@ def generate_completion(shell: str, parser: argparse.ArgumentParser | None = Non
     if shell not in generators:
         raise ValueError(f"unsupported shell: {shell}")
     script = generators[shell](root_flags, commands)
-    return script.replace("video-studio", "aividio") if parser.prog == "aividio" else script
+    return script.replace("video-studio", parser.prog) if parser.prog in ("aividio", "vidmation") else script
 
 
 def _completion_cmd(args: argparse.Namespace) -> int:

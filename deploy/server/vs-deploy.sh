@@ -22,9 +22,8 @@ compose() {
   check_retained_compose "$1" >&2 || return 1
   VS_IMAGE_TAG="$1" docker compose -f "compose.prod.$1.yaml" "${@:2}"
 }
-schema() {
-  compose "$1" exec -T postgres psql -U video -d video_studio -At -c 'SELECT version_num FROM alembic_version ORDER BY version_num'
-}
+schema_query=(psql -U video -d video_studio -At -c 'SELECT version_num FROM alembic_version ORDER BY version_num')
+schema() { compose "$1" exec -T postgres "${schema_query[@]}"; }
 app_services_for() {
   local available
   available="$(compose "$1" config --services)" || return 1
@@ -63,12 +62,18 @@ healthy() {
 }
 # Retain immutable image identities and compose snapshots. Never prune rollback images here.
 check_images() {
-  local target="$1" retained="$2" ids='' id image
+  local target="$1" retained="$2" attest_running="${3:-0}" ids='' id image svc state
   if [[ "$retained" == 1 && ! -s "images.$target.ids" ]]; then
     log "image identities for $target are not retained"; return 1
   fi
-  for image in "video-studio-api:$target" "video-studio-web:$target"; do
+  for svc in api web; do
+    image="video-studio-$svc:$target"
     id="$(docker image inspect --format '{{.Id}}' "$image")" || { log "image $image is not loaded"; return 1; }
+    [[ -n "$id" ]] || { log "missing image identity for $image"; return 1; }
+    if (( attest_running )); then
+      state="$(docker inspect --format '{{.State.Running}} {{.Image}}' "video-studio-$svc-1")" || state=''
+      [[ "$state" == "true $id" ]] || { log "running image for $svc does not match $image"; return 1; }
+    fi
     ids+="$id"$'\n'
   done
   if [[ -f "images.$target.ids" ]]; then
@@ -93,8 +98,36 @@ check_retained_compose() {
   actual="$(compose_digest "$file")" || { log "cannot read compose file for $1"; return 1; }
   [[ "$actual" == "$(cat "$file.sha256")" ]] || { log "versioned compose file was replaced for $1"; return 1; }
 }
+if (( ! ROLLBACK )) && [[ -n "$previous" && "$TAG" != "$previous" ]]; then
+  IFS=. read -r major minor patch <<< "$TAG"
+  IFS=. read -r old_major old_minor old_patch <<< "$previous"
+  if (( 10#$major < 10#$old_major ||
+        (10#$major == 10#$old_major && 10#$minor < 10#$old_minor) ||
+        (10#$major == 10#$old_major && 10#$minor == 10#$old_minor && 10#$patch < 10#$old_patch) )); then
+    log 'downgrades require --rollback and a retained compatible version'; exit 1
+  fi
+  # A pre-records installation has no history or retention metadata. Even an empty record rules it out.
+  legacy=1
+  for record in deployment-history.log compose.prod.*.yaml.sha256 images.*.ids schema.*; do
+    if [[ -e "$record" || -L "$record" ]]; then legacy=0; break; fi
+  done
+  if (( legacy )); then
+    snapshot="compose.prod.$previous.yaml"
+    [[ -f "$snapshot" && ! -L "$snapshot" ]] || { log "missing saved compose file for $previous"; exit 1; }
+    digest="$(compose_digest "$snapshot")"
+    live="$(docker exec video-studio-postgres-1 "${schema_query[@]}")"
+    [[ -n "$live" ]] || { log 'cannot determine current database schema'; exit 1; }
+    check_images "$previous" 0 1 || exit 1
+    printf '%s\n' "$digest" > "$snapshot.sha256"
+    printf '%s\n' "$live" > "schema.$previous"
+    log "adopted $previous from the saved compose file and running images" | tee -a deployment-history.log
+  fi
+fi
 if [[ -n "$previous" ]]; then
   check_retained_compose "$previous" || exit 1
+  check_images "$previous" 1 || exit 1
+  [[ -s "schema.$previous" ]] || { log "database schema for $previous is not retained"; exit 1; }
+  [[ -f deployment-history.log && -s deployment-history.log ]] || { log 'deployment history is not retained'; exit 1; }
 fi
 check_images "$TAG" "$ROLLBACK" || exit 1
 if (( ROLLBACK )); then
@@ -113,25 +146,12 @@ else
     compose_digest "compose.prod.$TAG.yaml" > "compose.prod.$TAG.yaml.sha256"
   fi
 fi
-if (( ! ROLLBACK )) && [[ -n "$previous" && "$TAG" != "$previous" ]]; then
-  IFS=. read -r major minor patch <<< "$TAG"
-  IFS=. read -r old_major old_minor old_patch <<< "$previous"
-  if (( 10#$major < 10#$old_major ||
-        (10#$major == 10#$old_major && 10#$minor < 10#$old_minor) ||
-        (10#$major == 10#$old_major && 10#$minor == 10#$old_minor && 10#$patch < 10#$old_patch) )); then
-    log 'downgrades require --rollback and a retained compatible version'; exit 1
-  fi
-fi
 services="$(app_services_for "$TAG")" || { log 'invalid compose services; need api, worker and web'; exit 1; }
 prior_schema=''
 if [[ -n "$previous" ]]; then
   prior_schema="$(schema "$previous")"
   [[ -n "$prior_schema" ]] || { log 'cannot determine current database schema'; exit 1; }
-  if [[ -f "schema.$previous" ]]; then
-    [[ "$prior_schema" == "$(cat "schema.$previous")" ]] || { log 'database schema drift; review before deployment'; exit 1; }
-  else
-    printf '%s\n' "$prior_schema" > "schema.$previous"
-  fi
+  [[ "$prior_schema" == "$(cat "schema.$previous")" ]] || { log 'database schema drift; review before deployment'; exit 1; }
   if [[ "$TAG" != "$previous" ]]; then
     [[ -x "$APP_DIR/vs-backup.sh" ]] || { log 'a verified backup script is required before changing versions'; exit 1; }
     "$APP_DIR/vs-backup.sh"
@@ -170,7 +190,7 @@ if [[ -n "$previous" && "$previous" != "$TAG" ]]; then
       log "rollback to $previous is unhealthy; inspect service logs"
     fi
   else
-    log 'automatic rollback blocked: schema changed; keep backups and use the documented restore procedure'
+    log 'automatic rollback blocked: schema changed; restore the backup to a separate database and reconcile later writes before switching (deploy/server/README.md)'
   fi
 fi
 exit 1

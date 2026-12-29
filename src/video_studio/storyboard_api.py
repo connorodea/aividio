@@ -607,7 +607,7 @@ def render_storyboard_route(
         spec_dict, db=db, tenant_id=tenant_id, data_dir=settings.data_dir
     )
     if validated_spec is not None:
-        provider_issues = _provider_render_errors(validated_spec)
+        provider_issues = _provider_render_errors(validated_spec, tenant_id)
         if provider_issues:
             rs_validation = rs_validation.model_copy(
                 update={"valid": False, "errors": [*rs_validation.errors, *provider_issues]}

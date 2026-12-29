@@ -14,7 +14,7 @@ from video_studio.illustrate.build import compose_scene, scene_digest
 from video_studio.illustrate.sanitize import UnsafeSvgError, kit_ids
 
 FIXTURES = Path(__file__).parent / "fixtures" / "illustrate"
-PROTOTYPE_SCENES = Path(__file__).resolve().parents[1] / "apps/faceless-factory/projects/animals-mirror-test/scenes"
+PROTOTYPE_SCENES = FIXTURES / "animals-mirror-test"
 NS = {"svg": "http://www.w3.org/2000/svg"}
 
 

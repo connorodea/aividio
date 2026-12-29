@@ -3,9 +3,11 @@
 import logging
 import math
 from pathlib import Path
+from uuid import UUID
 
 import httpx
 
+from video_studio.config import Settings
 from video_studio.providers.base import ProviderError, TTSProvider
 from video_studio.providers.wav import save_wav_response
 
@@ -27,6 +29,28 @@ def fish_voice_id_of(voice: str | None) -> str | None:
     if voice.startswith(FISH_VOICE_PREFIX):
         return voice[len(FISH_VOICE_PREFIX) :]
     return voice
+
+
+def fish_catalog(settings: Settings, tenant_id: object | None = None) -> dict[str, str]:
+    """Server-published voices and the operator's verified bindings for this tenant."""
+    if isinstance(tenant_id, str):
+        try:
+            tenant_id = UUID(tenant_id)
+        except ValueError:
+            tenant_id = None
+    private = settings.fish_audio_tenant_voices.get(tenant_id, {}) if isinstance(tenant_id, UUID) else {}
+    public = settings.fish_audio_public_voices if settings.tts_provider == "fish_audio" else {}
+    return public | private
+
+
+def approved_fish_voice(settings: Settings, voice: str | None, tenant_id: object | None = None) -> str | None:
+    default = fish_voice_id_of(settings.fish_audio_voice.strip()) or None
+    if voice is None:
+        return default
+    ref = fish_voice_id_of(voice)
+    if isinstance(ref, str) and ref and (ref == default or ref in fish_catalog(settings, tenant_id)):
+        return ref
+    raise ProviderError("Fish Audio voice is not approved for this tenant", retryable=False)
 
 
 def resolve_fish_voice(channel_voice: str | None, fallback_voice: str | None) -> str | None:

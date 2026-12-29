@@ -1103,17 +1103,24 @@ The per-job visuals choices, the one a job gets when it does not choose, and wha
 
 ### `GET /v1/voices`
 
-Narration voices this tenant can pick, as one array in two groups (`provider`):
+Narration voices available to the authenticated tenant are returned in one array, with a `provider` field.
 
 - `kokoro` — installed on this server, read from its Kokoro voices file (`VS_KOKORO_VOICES`, the
   `voices-v1.0.bin` archive) at request time, not from a fixed list. None when the server narrates with espeak or
   the file is missing. The same for every tenant.
+- `fish_audio` on a Fish server lists public entries from `VS_FISH_AUDIO_PUBLIC_VOICES`
+  (a JSON object mapping reference IDs to display names) and this tenant's entries from
+  `VS_FISH_AUDIO_TENANT_VOICES` (a JSON object mapping tenant UUIDs to the same kind of object).
+  The operator records verified ownership. Both lists start empty. Each entry has an `id` of
+  `fish:<reference_id>`, a `name`, and a `provider`. Omit `voice` to use `VS_FISH_AUDIO_VOICE`.
+  With no configured default, the worker sends no reference. Reload the API and workers after changing these settings.
+  Job creation and the worker both check the reference against their loaded records. Fish previews are unavailable.
 - `voicebox` — the voice profiles on the tenant's own Voicebox server, when one is connected
   (`PUT /v1/integrations/voicebox`). Listed after the Kokoro voices. The list is cached per tenant for
   `VS_VOICEBOX_PROFILE_CACHE_S` (default 60 s) and dropped when the connection changes. When the Voicebox cannot be
   listed, the Kokoro voices are still returned and the response has an `X-Voicebox-Error` header with the reason.
 
-Each voice: `id` (pass as `voice`), `name`, `language`, `language_name`, `gender`, `provider` and `preview_url`.
+Kokoro and Voicebox entries include `id` (pass as `voice`), `name`, `language`, `language_name`, `gender`, `provider` and `preview_url`.
 Voicebox voices have `id` `voicebox:<profile id>`, the profile's own `language` code (also used as
 `language_name`), an empty `gender` and `voice_type` (`preset`, `cloned` or `designed`). For Kokoro voices,
 `language` is the espeak code sent to the engine and `gender` is `female`/`male`. Language and gender come from the Kokoro v1.0 voice-id convention

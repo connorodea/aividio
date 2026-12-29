@@ -108,6 +108,8 @@ def validate_provider_ref(
     ref: ProviderRef,
     *,
     allow_custom_providers: bool = False,
+    settings: Settings | None = None,
+    tenant_id: uuid.UUID | None = None,
 ) -> str | None:
     """Return an error description if ``ref`` cannot be materialized for ``clip_kind``, else ``None``."""
     try:
@@ -121,6 +123,13 @@ def validate_provider_ref(
 
     if pkind == "tts" and not (ref.prompt and ref.prompt.strip()):
         return f"tts provider {ref.name!r} requires a non-empty prompt"
+    if pkind == "tts" and ref.name == "fish_audio" and ref.voice is not None:
+        from video_studio.providers.fish_audio_tts import approved_fish_voice
+
+        try:
+            approved_fish_voice(settings or get_settings(), ref.voice, tenant_id)
+        except ProviderError as exc:
+            return str(exc)
     if pkind in ("image", "video") and ref.name != "procedural" and not (ref.prompt and ref.prompt.strip()):
         return f"{pkind} provider {ref.name!r} requires a non-empty prompt"
     return None
@@ -147,10 +156,10 @@ def _resolve_effective_ref_settings(
             if speed is None:
                 speed = 1.0
             if ref.name == "fish_audio":
-                from video_studio.providers.fish_audio_tts import resolve_fish_voice
+                from video_studio.providers.fish_audio_tts import fish_voice_id_of
 
                 model = model or settings.fish_audio_tts_model
-                voice = resolve_fish_voice(voice, settings.fish_audio_voice)
+                voice = fish_voice_id_of(voice or settings.fish_audio_voice.strip()) or None
             elif ref.name == "deepgram":
                 model = model or voice or settings.deepgram_tts_model
                 voice = model
@@ -669,10 +678,10 @@ def _dispatch_builtin_provider(
         if name == "fish_audio":
             if not settings.fish_api_key:
                 raise ProviderError("fish_audio: VS_FISH_API_KEY is not configured", retryable=False)
-            from video_studio.providers.fish_audio_tts import FishAudioTTS, resolve_fish_voice
+            from video_studio.providers.fish_audio_tts import FishAudioTTS, fish_voice_id_of
 
             model = ref.model or settings.fish_audio_tts_model
-            voice = resolve_fish_voice(ref.voice, settings.fish_audio_voice)
+            voice = fish_voice_id_of(ref.voice or settings.fish_audio_voice.strip()) or None
             tts = FishAudioTTS(settings.fish_api_key, voice=voice, model=model, speed=speed)
             out_wav = tts.synthesize(prompt, wav_out)
             return ProviderDispatchResult(
@@ -731,7 +740,9 @@ def materialize_provider_clip(
     if provider_overrides is not None:
         override = provider_overrides.get((pkind, ref.name)) or provider_overrides.get(ref.name)
 
-    problem = validate_provider_ref(clip_kind, ref, allow_custom_providers=override is not None)
+    problem = validate_provider_ref(
+        clip_kind, ref, allow_custom_providers=override is not None, settings=cfg, tenant_id=tenant_id
+    )
     if problem is not None:
         raise RenderError(problem)
 

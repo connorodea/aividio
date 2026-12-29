@@ -180,7 +180,7 @@ def test_tools_run_enforces_consent_and_rights_gates(client, make_tenant, tmp_pa
             return ToolOutput(files=[], data={})
 
     monkeypatch.setattr("video_studio.tools_api.TOOLS", {"gated-test-tool": "fake"})
-    monkeypatch.setattr("video_studio.tools_api.get_tool", lambda _name: _GatedTool())
+    monkeypatch.setattr("video_studio.tools_api.get_tool", lambda _name, **_kwargs: _GatedTool())
     monkeypatch.setattr("video_studio.worker.enqueue", mock.Mock())
 
     _, headers = make_tenant("gated")

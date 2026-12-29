@@ -3238,7 +3238,7 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
 
 def aividio_main(argv: list[str] | None = None) -> int:
     """Run the canonical command through the same parser, client, and execution paths."""
-    return main(argv, prog="aividio")
+    return main(argv, prog="vidmation" if Path(sys.argv[0]).stem == "vidmation" else "aividio")
 
 
 if __name__ == "__main__":

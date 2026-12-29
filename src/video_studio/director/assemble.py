@@ -239,19 +239,9 @@ def build_timeline(ctx: Ctx, gain_db: float, caption_box: bool, dropped: list[st
         from video_studio.pipeline import with_caption_choice
 
         tl = with_caption_choice(tl, ctx.job_dir, ctx.captions)
-    if ctx.brand_kit_id is not None and ctx.tenant_id is not None:
-        from video_studio.brand_kit import BrandKitError, apply_brand_kit_to_timeline, brand_kit_root
+    from video_studio.brand_kit import apply_job_brand_kit
 
-        try:
-            tl = apply_brand_kit_to_timeline(
-                brand_kit_root(ctx.settings.data_dir),
-                tenant_id=str(ctx.tenant_id),
-                timeline=tl,
-                job_dir=ctx.job_dir,
-                kit_id=str(ctx.brand_kit_id),
-            )
-        except BrandKitError as exc:
-            raise RenderError(str(exc)) from exc
+    tl = apply_job_brand_kit(tl, ctx.settings.data_dir, ctx.job_dir, ctx.tenant_id, ctx.brand_kit_id, ctx.lower_thirds)
     check_length(ctx, tl.duration_ms)
     return tl
 

@@ -69,10 +69,13 @@ Each update and manual rollback verifies the current snapshot before any Compose
 database schema check. The script checks the versioned file again at each use, including automatic recovery.
 A missing file, missing digest or mismatch stops the operation. A healthy update records the new version.
 
-Before an approved upgrade from a version without that file, compare its saved Compose file with the
-`deploy/server/compose.prod.yaml` hash in the verified release manifest. Record that exact 64-character
-digest in the version's missing checksum file only after a match. Preserve existing records. If the file differs
-or the manifest is unavailable, stop and review the recovery plan before changing versions.
+On the first approved upgrade from a pre-records server such as 0.6.0, keep its saved versioned Compose file and
+both running containers. When the host has no deployment history, Compose digests, image IDs or schema records,
+the deployer hashes the saved file, checks the tagged API and web image IDs against the running containers and
+records the live database revision. It logs the adoption in `deployment-history.log` and runs the verified backup
+before starting the new version or migrating. A stopped or mismatched container, an incomplete record set, or a
+missing record after adoption stops the upgrade. A server with retention records also needs its deployment history.
+Preserve these files together for recovery.
 
 ```bash
 # On the VPS, only after the production preview and approval:

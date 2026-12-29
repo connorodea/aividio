@@ -33,7 +33,7 @@ from video_studio.providers.base import ProviderError, TTSProvider
 from video_studio.providers.budget import CostBudget, CostEstimate, GenerationRequest, estimate_model_cost
 from video_studio.providers.deepgram_tts import DeepgramTTS
 from video_studio.providers.fal import MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, FalClient
-from video_studio.providers.fish_audio_tts import FishAudioTTS
+from video_studio.providers.fish_audio_tts import FishAudioTTS, approved_fish_voice
 from video_studio.providers.kokoro_proc import KokoroProcessTTS
 from video_studio.providers.offline import EspeakTTS
 from video_studio.providers.replicate import ReplicateClient, output_urls
@@ -693,7 +693,7 @@ def _extract_fal_video_url(result: dict[str, Any]) -> str:
     raise ProviderError("fal response missing output video url", retryable=False)
 
 
-def _build_tts_provider(settings: Settings, voice: str | None = None) -> TTSProvider:
+def _build_tts_provider(settings: Settings, voice: str | None = None, tenant_id: object | None = None) -> TTSProvider:
     """Wrap the existing `video_studio` TTS providers instead of duplicating synthesis code."""
     provider = settings.tts_provider
     if provider == "kokoro":
@@ -716,7 +716,7 @@ def _build_tts_provider(settings: Settings, voice: str | None = None) -> TTSProv
         )
         return FishAudioTTS(
             settings.fish_api_key,
-            voice=voice or settings.fish_audio_voice or None,
+            voice=approved_fish_voice(settings, voice, tenant_id),
             model=settings.fish_audio_tts_model,
             backup=backup,
         )
@@ -1750,6 +1750,14 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
 
             self._portrait_store = PresenterPortraitStore(self._cfg().data_dir)
 
+    def validate_params(self, params: dict[str, Any]) -> None:
+        settings = self._cfg()
+        if params.get("text") and params.get("voice") and settings.tts_provider == "fish_audio":
+            try:
+                approved_fish_voice(settings, params["voice"], self._tenant_id)
+            except ProviderError as exc:
+                raise ToolInputError([{"path": "params.voice", "message": str(exc)}]) from exc
+
     def _lookup_character_portrait(self, presenter_id: str, errors: list[dict[str, str]]) -> tuple[Path | None, bool]:
         """Resolve a tenant's active character reference photo through the Character store.
 
@@ -1973,7 +1981,9 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
         audio_source = "upload"
         if audio_path is None:
             audio_source = "tts"
-            tts = self._tts_provider or _build_tts_provider(self._cfg(), voice=params.get("voice"))
+            tts = self._tts_provider or _build_tts_provider(
+                self._cfg(), voice=params.get("voice"), tenant_id=self._tenant_id
+            )
             audio_path = tts.synthesize(str(params["text"]), out_dir / "speech.wav")
 
         duration_s = _probe_audio_duration(audio_path)

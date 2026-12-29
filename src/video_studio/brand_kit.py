@@ -30,7 +30,7 @@ from PIL import Image, UnidentifiedImageError
 
 from video_studio import fonts, ingest
 from video_studio.proc import OutputLimitExceeded, run_bounded
-from video_studio.render import render, verify_output
+from video_studio.render import RenderError, render, verify_output
 from video_studio.timeline import (
     Asset,
     AudioClip,
@@ -917,11 +917,19 @@ def _open_catalog(storage_root: Path, *, create_if_missing: bool) -> Iterator[sq
             )
             """
         )
-        cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(brand_kits)").fetchall()}
-        if "watermark_json" not in cols:
-            conn.execute("ALTER TABLE brand_kits ADD COLUMN watermark_json TEXT")
-        if "lower_third_json" not in cols:
-            conn.execute("ALTER TABLE brand_kits ADD COLUMN lower_third_json TEXT")
+
+        def columns() -> set[str]:
+            return {r["name"] for r in conn.execute("PRAGMA table_info(brand_kits)")}
+
+        additions = ("watermark_json", "lower_third_json")
+        if not columns().issuperset(additions):
+            # Another process can finish the upgrade while this connection waits for the write lock.
+            conn.execute("BEGIN IMMEDIATE")
+            existing = columns()
+            for column in additions:
+                if column not in existing:
+                    conn.execute(f"ALTER TABLE brand_kits ADD COLUMN {column} TEXT")
+            conn.commit()
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_brand_kits_tenant_active "
             "ON brand_kits (tenant_id, status, is_default, updated_at)"
@@ -1596,6 +1604,41 @@ def render_lower_third_canvas(
     finally:
         tmp_png.unlink(missing_ok=True)
     return sha
+
+
+def apply_job_brand_kit(
+    timeline: Timeline,
+    data_dir: Path,
+    job_dir: Path,
+    tenant_id: object | None,
+    kit_id: object | None,
+    lower_thirds: tuple[dict, ...],
+) -> Timeline:
+    if tenant_id is None or kit_id is None:
+        if lower_thirds:
+            raise RenderError("lower_thirds requires a resolved tenant brand kit")
+        return timeline
+    overlays = [
+        LowerThirdOverlay(
+            text=str(item["text"]),
+            subtitle=str(item.get("subtitle") or ""),
+            start_ms=int(item.get("start_ms", 0)),
+            duration_ms=int(item.get("duration_ms", 3000)),
+        )
+        for item in lower_thirds
+        if isinstance(item, dict) and item.get("text")
+    ]
+    try:
+        return apply_brand_kit_to_timeline(
+            brand_kit_root(data_dir),
+            tenant_id=str(tenant_id),
+            kit_id=str(kit_id),
+            timeline=timeline,
+            job_dir=job_dir,
+            lower_third_overlays=overlays,
+        )
+    except BrandKitError as exc:
+        raise RenderError(str(exc)) from exc
 
 
 def apply_brand_kit_to_timeline(

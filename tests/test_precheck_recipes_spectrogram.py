@@ -258,6 +258,48 @@ def test_post_recipes_transitions_split_cards_and_soundscapes(tmp_path: Path) ->
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("alias", ["same", "symlink", "hardlink"])
+def test_spectrogram_refuses_input_alias_before_encoding(tmp_path, alias, monkeypatch):
+    src = _make_wav(tmp_path / "audio.png")
+    dst = src if alias == "same" else tmp_path / "alias.png"
+    if alias == "symlink":
+        dst.symlink_to(src)
+    elif alias == "hardlink":
+        dst.hardlink_to(src)
+    original = src.read_bytes()
+    monkeypatch.setattr(audio_polish, "_probe_json", lambda *a, **kw: pytest.fail("probed an invalid target"))
+    with pytest.raises(ValueError, match="input"):
+        audio_polish.generate_spectrogram(src, dst)
+    assert dst.samefile(src) and src.read_bytes() == original
+
+
+def test_spectrogram_requires_png_output(tmp_path):
+    src = _make_wav(tmp_path / "audio.wav")
+    with pytest.raises(ValueError, match=r"\.png"):
+        audio_polish.generate_spectrogram(src, tmp_path / "plot.jpg")
+
+
+@pytest.mark.parametrize("image_type", ["truncated", "jpeg"])
+def test_spectrogram_validates_staged_png_before_replacing_target(tmp_path, monkeypatch, image_type):
+    src = _make_wav(tmp_path / "audio.wav")
+    dst = tmp_path / "plot.png"
+    dst.write_bytes(b"previous output")
+
+    def encode(cmd, **kwargs):
+        path = Path(cmd[-1])
+        Image.new("RGB", (250, 250)).save(path, format="JPEG" if image_type == "jpeg" else "PNG")
+        if image_type == "truncated":
+            path.write_bytes(path.read_bytes()[:45])
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(audio_polish, "_probe_json", lambda *a, **kw: {"streams": [{"codec_type": "audio"}]})
+    monkeypatch.setattr(audio_polish, "_run_media_cmd", encode)
+    with pytest.raises(audio_polish.AudioPolishError, match="PNG"):
+        audio_polish.generate_spectrogram(src, dst)
+    assert dst.read_bytes() == b"previous output"
+    assert not list(tmp_path.glob(".plot.*"))
+
+
 def test_audio_spectrogram_cli_and_registered_tools(tmp_path: Path) -> None:
     wav = _make_wav(tmp_path / "tone.wav", duration_s=1.5, freq_hz=660.0)
     out_png = tmp_path / "spec.png"

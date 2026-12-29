@@ -1312,6 +1312,10 @@ def generate_spectrogram(
 
     src = _require_input_file(Path(audio_path))
     dst = Path(output_path)
+    if dst.exists() and dst.samefile(src):
+        raise ValueError("spectrogram output must be a different file from the input")
+    if dst.suffix.lower() != ".png":
+        raise ValueError("spectrogram output must have a .png extension")
     w, h = int(width), int(height)
     if not (128 <= w <= 4096) or not (128 <= h <= 4096):
         raise ValueError("width and height must be between 128 and 4096")
@@ -1336,9 +1340,15 @@ def generate_spectrogram(
         if res.returncode != 0 or not staged.is_file():
             raise AudioPolishError(f"spectrogram export failed: {res.stderr[-400:]}")
 
-    with Image.open(dst) as img:
-        out_w, out_h = img.size
-    raw = dst.read_bytes()
+        try:
+            with Image.open(staged, formats=("PNG",)) as img:
+                img.verify()
+            with Image.open(staged, formats=("PNG",)) as img:
+                img.load()
+                out_w, out_h = img.size
+        except (OSError, SyntaxError, ValueError) as exc:
+            raise AudioPolishError("spectrogram export is not a valid PNG") from exc
+        raw = staged.read_bytes()
     return SpectrogramResult(
         output_path=dst,
         width=out_w,

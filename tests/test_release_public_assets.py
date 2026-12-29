@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.release_manifest import digest, verify_assets
+from scripts.release_manifest import PINNED_FILES, digest, verify_assets
 
 COMMIT = "a" * 40
 PREVIEW = "web/public/caption-styles/caption.png"
@@ -16,9 +16,25 @@ LICENSE = "web/public/licenses/inter-OFL.txt"
 FILES = {PREVIEW: b"preview", LICENSE: b"license"}
 
 
+def _tar_bytes(files):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as archive:
+        for name, content in files.items():
+            member = tarfile.TarInfo(name)
+            member.size = len(content)
+            archive.addfile(member, io.BytesIO(content))
+    return buf.getvalue()
+
+
 @pytest.fixture
 def release(tmp_path, monkeypatch):
+    pins = {name: name.encode() for name in PINNED_FILES}
+    revisions = {"migrations/versions/schema_a.py": b'revision = "schema_a"\ndown_revision = None\n'}
+
     def ls_tree(command, *, cwd, capture_output):
+        if command[:2] == ["git", "archive"]:
+            assert COMMIT in command and "migrations/versions" in command
+            return subprocess.CompletedProcess(command, 0, stdout=_tar_bytes(pins | revisions))
         assert command == ["git", "ls-tree", "-rz", "--full-tree", COMMIT, "--", "web/public"]
         assert cwd == tmp_path and capture_output
         entries = []
@@ -45,6 +61,8 @@ def release(tmp_path, monkeypatch):
             "version": "0.7.0",
             "tag": "v0.7.0",
             "source_commit": COMMIT,
+            "pinned_files": {name: hashlib.sha256(content).hexdigest() for name, content in pins.items()},
+            "database_revisions": ["schema_a"],
             "assets": [{"name": p.name, "size": p.stat().st_size, "sha256": digest(p)} for p in (archive, wheel)],
         }
 
@@ -54,6 +72,19 @@ def release(tmp_path, monkeypatch):
 def test_matching_dashboard_assets_pass(release, tmp_path):
     data = release([*FILES.items(), ("README.md", b"readme")])
     verify_assets(data, tmp_path, source_root=tmp_path)
+
+
+@pytest.mark.parametrize("field", ["compose", "database_revisions"])
+@pytest.mark.parametrize("change", ["missing", "wrong"])
+def test_source_verification_requires_exact_recovery_metadata(release, tmp_path, field, change):
+    data = release(FILES.items())
+    obj, key = (data["pinned_files"], "deploy/server/compose.prod.yaml") if field == "compose" else (data, field)
+    if change == "missing":
+        del obj[key]
+    else:
+        obj[key] = "0" * 64 if field == "compose" else ["stale_revision"]
+    with pytest.raises(ValueError, match="source"):
+        verify_assets(data, tmp_path, source_root=tmp_path)
 
 
 @pytest.mark.parametrize(

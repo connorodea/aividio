@@ -708,13 +708,16 @@ def run_cleanup(ctx: Context) -> dict:
 
 
 def synthesize(ctx: Context, text: str, voice: str | None, speed: float | None, out: Path) -> Path:
+    from video_studio import voice_cloning
     from video_studio.pipeline import build_providers
     from video_studio.voicebox import PREFIX, tts_for_job
 
     if voice and voice.startswith(PREFIX):
         tts = tts_for_job(ctx.settings, ctx.job.tenant_id, voice, speed)
+    elif voice and voice.startswith(voice_cloning.CUSTOM_PREFIX):
+        tts = voice_cloning.tts_for_job(ctx.settings, ctx.job.tenant_id, voice, speed)
     else:
-        tts = build_providers(ctx.settings, None, voice=voice, speed=speed).tts
+        tts = build_providers(ctx.settings, None, voice=voice, speed=speed, tenant_id=ctx.job.tenant_id).tts
     return tts.synthesize(text, out)
 
 

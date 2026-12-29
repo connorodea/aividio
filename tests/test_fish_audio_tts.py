@@ -69,7 +69,12 @@ def test_default_voice_omits_reference_id(tmp_path):
 
 
 def test_both_narration_paths_use_fish_settings_and_selected_voice():
-    settings = Settings(tts_provider="fish_audio", fish_api_key="test-key", fish_audio_voice="default-voice")
+    settings = Settings(
+        tts_provider="fish_audio",
+        fish_api_key="test-key",
+        fish_audio_voice="default-voice",
+        fish_audio_public_voices={"chosen-voice": "Chosen"},
+    )
     main_tts = build_providers(settings, voice="chosen-voice", speed=1.2).tts
     director_tts = _tts_factory(settings)("chosen-voice", 1.2)
     for tts in (main_tts, director_tts):
