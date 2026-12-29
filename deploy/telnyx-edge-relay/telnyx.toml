@@ -1,0 +1,17 @@
+name = "vs-webhook-relay"
+main = "src/index.ts"
+compatibility_date = "2026-05-01"
+
+# Function identity. Created once with:
+#   telnyx-edge new-func -l ts -n vs-webhook-relay
+# That command needs a Telnyx login. Paste the id it prints here before `telnyx-edge ship`.
+# [edge_compute]
+# func_id = "<id from new-func>"
+# func_name = "vs-webhook-relay"
+
+[env_vars]
+# Base URL of the Video Studio API. https only. Set it before the first ship.
+UPSTREAM_URL = ""
+# Optional. Comma-separated exact paths. Empty = the three voice-agent webhook paths in src/relay.ts.
+ALLOWED_PATHS = ""
+UPSTREAM_TIMEOUT_MS = "25000"

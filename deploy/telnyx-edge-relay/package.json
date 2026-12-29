@@ -1,0 +1,20 @@
+{
+  "name": "vs-webhook-relay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fixed public URL for Video Studio webhooks on Telnyx Edge Compute.",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "node --test test/relay.test.ts",
+    "typecheck": "tsc --noEmit",
+    "deploy": "telnyx-edge ship"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.6.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
