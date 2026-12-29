@@ -63,11 +63,28 @@ After editing `.env` alert settings, run `monitoring/render-alertmanager.sh` and
 
 ## Backups
 
-- `vs-backup.timer` (03:30 UTC): `pg_dump -Fc` to `/var/backups/video-studio/`, then restores it into a throwaway
-  Postgres and checks row counts before marking success (`vs_backup_last_success_timestamp_seconds`; `BackupStale`
-  alerts after 30 h). Nothing is pruned automatically.
-- Hetzner daily server backups (7 kept) cover the whole disk, including rendered media.
-- Restore: `docker compose -f compose.prod.yaml exec -T postgres pg_restore -U video -d video_studio --clean --no-owner < <dump>`.
+- `vs-backup.timer` (03:30 UTC; `vs-backup.service` loads optional `EnvironmentFile=-/opt/video-studio/backup.env`):
+  runs `pg_dump -Fc --no-owner` to `/var/backups/video-studio/` (`0700`, files `0600`), restores into a disposable
+  `postgres:17-alpine` container, checks `tenants`/`jobs`/`api_keys` row counts against production, optionally archives
+  media, optionally encrypts payloads at rest, writes `.sha256` sidecars plus `video_studio-manifest-<STAMP>.json`,
+  replicates off-site, prunes expired local `video_studio-*` files older than `VS_BACKUP_RETENTION_DAYS` (default `14`;
+  `0` disables), and only then advances `vs_backup_last_success_timestamp_seconds` (`BackupStale` alerts after 30 h).
+- Optional `/opt/video-studio/backup.env` (`chmod 600`) settings:
+  - `VS_BACKUP_RETENTION_DAYS=14` — local retention window in days (`0` disables pruning; current run's `$STAMP` is never pruned).
+  - `VS_BACKUP_INCLUDE_MEDIA=true` (or `VS_BACKUP_MEDIA_DIR=/path/to/media`) — writes `video_studio-media-<STAMP>.tar.gz`,
+    excluding ephemeral `.attempts` and `*/work` staging directories.
+  - `VS_BACKUP_PASSPHRASE_FILE=/opt/video-studio/backup.pass` — encrypts `.dump` and `.tar.gz` to `.enc` via
+    `openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt` and deletes plaintext payloads (`VS_BACKUP_AGE_RECIPIENT=<age1...>`
+    alternatively encrypts to `.age` via `age`; setting both is rejected).
+  - `VS_BACKUP_OFFSITE_URI=s3://bucket/prefix` (alias `VS_BACKUP_S3_URI`) + optional `VS_BACKUP_S3_ENDPOINT_URL=https://...`
+    (for Cloudflare R2, Backblaze B2, or Hetzner Object Storage via `aws s3 cp`) or an `rclone` remote (`remote:bucket/prefix`,
+    selectable via `VS_BACKUP_OFFSITE_TOOL=auto|aws|rclone`) — uploads every `$STAMP` payload, `.sha256`, and manifest to
+    `<URI>/<STAMP>/` before pruning or advancing the backup metric.
+- Hetzner daily server backups (7 kept) additionally cover the whole disk.
+- Restore (unencrypted):
+  `docker compose -f compose.prod.yaml exec -T postgres pg_restore -U video -d video_studio --clean --no-owner < <dump>`
+- Restore (OpenSSL `.enc`):
+  `openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass file:/opt/video-studio/backup.pass -in <dump.enc> | docker compose -f compose.prod.yaml exec -T postgres pg_restore -U video -d video_studio --clean --no-owner`
 
 ## Hardening
 

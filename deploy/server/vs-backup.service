@@ -5,4 +5,5 @@ After=docker.service
 
 [Service]
 Type=oneshot
+EnvironmentFile=-/opt/video-studio/backup.env
 ExecStart=/opt/video-studio/vs-backup.sh
