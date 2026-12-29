@@ -20,10 +20,11 @@ test("the signed-out recipient retains the link through login and can confirm it
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url().split("#")[0]));
   await page.goto(url);
-  await expect(page.getByRole("heading", { name: "Log in with an API key" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to AIVIDIO" })).toBeVisible();
   expect(new URL(page.url()).hash === issued.hash).toBe(true);
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(recipientKey!);
-  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  await page.getByRole("button", { name: "Log in with API key", exact: true }).click();
   await expect(page.getByText(name, { exact: true })).toBeVisible();
   expect(new URL(page.url()).hash === issued.hash).toBe(true);
   expect((await page.content()).includes(source!)).toBe(false);
@@ -44,7 +45,7 @@ test("the signed-out recipient retains the link through login and can confirm it
   expect(requests.some((u) => u.includes(token) || u.includes(source!))).toBe(false);
 });
 
-test("switching links clears the old form and ignores late preview responses", async ({ page, request }) => {
+test("switching links clears the old form and ignores late preview responses", async ({ page, request, baseURL }) => {
   const headers = { Authorization: `Bearer ${issuerKey}` };
   async function issue(name: string): Promise<string> {
     const issued = await request.post(`${api}/v1/descript/edit_in_descript/schema`, {
@@ -57,7 +58,7 @@ test("switching links clears the old form and ignores late preview responses", a
   const suffix = crypto.randomUUID().slice(0, 8);
   const [firstName, secondName] = [`First interview ${suffix}`, `Second interview ${suffix}`];
   const first = new URL(await issue(firstName)), second = new URL(await issue(secondName));
-  expect((await page.request.post("/api/auth", { data: { api_key: recipientKey } })).status()).toBe(200);
+  expect((await page.request.post("/api/auth", { headers: { Origin: new URL(baseURL!).origin }, data: { api_key: recipientKey } })).status()).toBe(200);
   await page.goto(first.href);
   await expect(page.getByText(firstName, { exact: true })).toBeVisible();
   await page.getByLabel("Project folder").fill("/First folder");

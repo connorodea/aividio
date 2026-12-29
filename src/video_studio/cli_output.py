@@ -74,6 +74,7 @@ class CliContext:
     api_key: str | None = None
     idempotency_key: str | None = None
     timeout: float | None = None
+    prog: str = "video-studio"
 
 
 _CTX = CliContext()
@@ -113,6 +114,7 @@ def set_context(
     api_key: str | None = None,
     idempotency_key: str | None = None,
     timeout: float | None = None,
+    prog: str = "video-studio",
 ) -> CliContext:
     global _CTX
     effective_json, effective_fmt = _resolve_output_format(bool(json_mode), output_format)
@@ -126,6 +128,7 @@ def set_context(
         api_key=api_key,
         idempotency_key=idempotency_key,
         timeout=timeout,
+        prog=prog,
     )
     return _CTX
 
@@ -536,7 +539,7 @@ def emit_usage_error(message: str, *, json_mode: bool = False) -> None:
         sys.stderr.write(json.dumps(payload, ensure_ascii=False) + "\n")
         sys.stderr.flush()
     else:
-        emit_failure(f"video-studio: error: {message}")
+        emit_failure(f"{current_context().prog}: error: {message}")
 
 
 # ---------- `video-studio version` & `video-studio completion` ----------
@@ -544,7 +547,7 @@ def emit_usage_error(message: str, *, json_mode: bool = False) -> None:
 
 def _version_cmd(args: argparse.Namespace) -> int:
     payload = {
-        "name": "video-studio",
+        "name": current_context().prog,
         "version": __version__,
         "python": platform.python_version(),
     }
@@ -558,7 +561,7 @@ def _version_cmd(args: argparse.Namespace) -> int:
         sys.stdout.write(f"{__version__}\n")
         sys.stdout.flush()
         return EXIT_OK
-    sys.stdout.write(f"video-studio {__version__}\n")
+    sys.stdout.write(f"{current_context().prog} {__version__}\n")
     sys.stdout.flush()
     return EXIT_OK
 
@@ -733,17 +736,17 @@ def generate_completion(shell: str, parser: argparse.ArgumentParser | None = Non
 
         parser = cli.build_parser()
     root_flags, commands = _collect_parser_spec(parser)
-    if shell == "bash":
-        return _bash_completion(root_flags, commands)
-    if shell == "zsh":
-        return _zsh_completion(root_flags, commands)
-    if shell == "fish":
-        return _fish_completion(root_flags, commands)
-    raise ValueError(f"unsupported shell: {shell}")
+    generators = {"bash": _bash_completion, "zsh": _zsh_completion, "fish": _fish_completion}
+    if shell not in generators:
+        raise ValueError(f"unsupported shell: {shell}")
+    script = generators[shell](root_flags, commands)
+    return script.replace("video-studio", "aividio") if parser.prog == "aividio" else script
 
 
 def _completion_cmd(args: argparse.Namespace) -> int:
-    script = generate_completion(args.shell)
+    from video_studio import cli
+
+    script = generate_completion(args.shell, parser=cli.build_parser(prog=current_context().prog))
     if is_json(args):
         emit_json({"shell": args.shell, "script": script})
         return EXIT_OK

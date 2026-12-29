@@ -1,0 +1,7 @@
+Give each job a unique ID and store its status before you perform an external action. After an uncertain response, reconcile what happened before retrying.
+
+This matters for publishing, sending emails, creating invoices, and updating customer records.
+
+Build the recovery path alongside the happy path.
+
+Original editorial advice; no performance claim or affiliate offer.

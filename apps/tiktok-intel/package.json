@@ -1,0 +1,21 @@
+{
+  "name": "tiktok-intel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TikTok Creative Intelligence Platform — reverse-engineer winning content, generate AI-powered creative briefs",
+  "scripts": {
+    "build": "turbo build",
+    "dev": "turbo dev",
+    "lint": "turbo lint",
+    "clean": "turbo clean",
+    "typecheck": "turbo typecheck"
+  },
+  "devDependencies": {
+    "turbo": "^2.4.0",
+    "typescript": "^5.7.0"
+  },
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20"
+  }
+}

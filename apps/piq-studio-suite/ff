@@ -1,0 +1,11 @@
+#!/Users/nate/.gemini/venv/bin/python
+"""
+Inline Shebang CLI (`ff`) for the Autonomous MS Paint Multi-Series Animation Engine (`bls_engine`).
+"""
+import sys
+
+sys.path.insert(0, "/Users/nate")
+from bls_engine.cli import main
+
+if __name__ == "__main__":
+    main()

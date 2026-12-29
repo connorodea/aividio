@@ -1677,7 +1677,10 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
         "Generate a lip-synced video from a consented portrait photo plus speech audio or text, "
         "with embedded AI disclosure metadata."
     )
-    inputs: ClassVar[dict[str, str]] = {"image": "image/*", "audio": "audio/* (optional)"}
+    inputs: ClassVar[dict[str, str]] = {
+        "image": "image/* (or omit when presenter_id is set)",
+        "audio": "audio/* (optional)",
+    }
     license: ClassVar[str] = "Apache-2.0"
     needs_consent: ClassVar[bool] = True
     needs_rights: ClassVar[bool] = False
@@ -1687,6 +1690,12 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
         "required": ["consent_attestation"],
         "properties": {
             "consent_attestation": CONSENT_ATTESTATION_SCHEMA,
+            "presenter_id": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 64,
+                "description": "Optional saved authorized presenter portrait ID (resolves portrait without re-upload).",
+            },
             "text": {
                 "type": "string",
                 "minLength": 1,
@@ -1717,6 +1726,8 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
         settings: Settings | None = None,
         budget: CostBudget | None = None,
         pricing_overrides: Mapping[str, dict[str, Any] | None] | None = None,
+        portrait_store: Any = None,
+        tenant_id: str | None = None,
     ) -> None:
         super().__init__(
             fal_client=fal_client,
@@ -1726,6 +1737,140 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
             pricing_overrides=pricing_overrides,
         )
         self._tts_provider = tts_provider
+        self._portrait_store = portrait_store
+        self._tenant_id = str(tenant_id) if tenant_id is not None else None
+
+    def bind_tenant(self, tenant_id: str | Any, *, settings: Settings | None = None) -> None:
+        """Bind authenticated tenant ownership and default portrait store for a registered tool invocation."""
+        self._tenant_id = str(tenant_id)
+        if settings is not None:
+            self._settings = settings
+        if self._portrait_store is None:
+            from video_studio.presenter_portraits import PresenterPortraitStore
+
+            self._portrait_store = PresenterPortraitStore(self._cfg().data_dir)
+
+    def _lookup_character_portrait(self, presenter_id: str, errors: list[dict[str, str]]) -> tuple[Path | None, bool]:
+        """Resolve a tenant's active character reference photo through the Character store.
+
+        Returns `(path, matched_character)`: when a character exists but fails consent or digest checks,
+        an explicit error is appended to `errors` and `(None, True)` is returned.
+        """
+        import hashlib as _hashlib
+        import uuid as _uuid
+
+        if not self._tenant_id:
+            return None, False
+        try:
+            tid = _uuid.UUID(str(self._tenant_id))
+            cid = _uuid.UUID(presenter_id)
+        except ValueError:
+            return None, False
+        from video_studio.characters import CharacterNotFoundError, _char_dir, get_character
+        from video_studio.path_guard import PathGuardError, require_regular_file
+
+        root = self._cfg().data_dir
+        try:
+            char = get_character(root, tid, cid)
+            cdir = _char_dir(root, tid, cid)
+        except CharacterNotFoundError:
+            return None, False
+
+        if char.depicts_real_person:
+            att = char.consent_attestation
+            if att is None or getattr(att, "confirmed", False) is not True:
+                errors.append(
+                    {
+                        "path": "params.presenter_id",
+                        "message": "character depicts a real person and lacks verified consent attestation",
+                    }
+                )
+                return None, True
+
+        if not char.references:
+            errors.append(
+                {
+                    "path": "params.presenter_id",
+                    "message": f"character {presenter_id!r} has no stored reference portrait",
+                }
+            )
+            return None, True
+
+        for ref in char.references:
+            cand = cdir / "references" / f"{ref.reference_id}{ref.canonical_ext}"
+            try:
+                checked = require_regular_file(
+                    cand, allowed_root=cdir, max_bytes=MAX_IMAGE_BYTES, label="character portrait"
+                )
+            except PathGuardError:
+                continue
+            actual_sha = _hashlib.sha256(checked.read_bytes()).hexdigest()
+            if actual_sha != ref.sha256:
+                errors.append(
+                    {
+                        "path": "params.presenter_id",
+                        "message": f"character {presenter_id!r} reference image failed SHA-256 integrity check",
+                    }
+                )
+                return None, True
+            return checked, True
+
+        errors.append(
+            {
+                "path": "params.presenter_id",
+                "message": f"character {presenter_id!r} reference file is missing or invalid",
+            }
+        )
+        return None, True
+
+    def _resolve_portrait_image(
+        self, inputs: dict[str, Path], params: dict[str, Any], errors: list[dict[str, str]]
+    ) -> Path | None:
+        raw_image = inputs.get("image")
+        presenter_id = params.get("presenter_id")
+        if raw_image is not None and presenter_id is not None:
+            errors.append(
+                {
+                    "path": "params.presenter_id",
+                    "message": "provide either inputs.image or params.presenter_id, not both",
+                }
+            )
+            return None
+        if raw_image is not None:
+            _probe_image(raw_image, "image", errors)
+            return raw_image
+        if presenter_id is None:
+            _probe_image(None, "image", errors)
+            return None
+        if not isinstance(presenter_id, str) or not presenter_id.strip():
+            errors.append({"path": "params.presenter_id", "message": "presenter_id must be a non-empty string"})
+            return None
+        if not self._tenant_id:
+            errors.append(
+                {
+                    "path": "params.presenter_id",
+                    "message": "presenter_id requires an authenticated tenant_id bound to the tool",
+                }
+            )
+            return None
+        from video_studio.presenter_portraits import PresenterPortraitNotFoundError, PresenterPortraitStore
+
+        store = self._portrait_store or PresenterPortraitStore(self._cfg().data_dir)
+        pid = presenter_id.strip()
+        try:
+            portrait = store.get_portrait(self._tenant_id, pid)
+            _probe_image(portrait.image_path, "image", errors)
+            return portrait.image_path
+        except PresenterPortraitNotFoundError:
+            char_img, matched_char = self._lookup_character_portrait(pid, errors)
+            if char_img is not None:
+                _probe_image(char_img, "image", errors)
+                return char_img
+            if not matched_char:
+                errors.append(
+                    {"path": "params.presenter_id", "message": f"presenter portrait {presenter_id!r} not found"}
+                )
+            return None
 
     def available(self) -> tuple[bool, str]:
         prov, _model, reason = _resolve_hosted_provider(
@@ -1741,7 +1886,7 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
 
     def validate(self, inputs: dict[str, Path], params: dict[str, Any]) -> None:
         errors: list[dict[str, str]] = []
-        _probe_image(inputs.get("image"), "image", errors)
+        self._resolve_portrait_image(inputs, params, errors)
         _validate_consent_attestation(params, errors)
 
         audio_path = inputs.get("audio")
@@ -1841,7 +1986,10 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
             resolution=resolution,
         )
 
-        image_uri = _file_to_data_uri(inputs["image"], _mime_for_path(inputs["image"], "image/png"), MAX_IMAGE_BYTES)
+        portrait_errors: list[dict[str, str]] = []
+        portrait_image = self._resolve_portrait_image(inputs, params, portrait_errors)
+        assert portrait_image is not None
+        image_uri = _file_to_data_uri(portrait_image, _mime_for_path(portrait_image, "image/png"), MAX_IMAGE_BYTES)
         audio_uri = _file_to_data_uri(audio_path, _mime_for_path(audio_path, "audio/wav"), MAX_AUDIO_UPLOAD_BYTES)
         prompt = str(
             params.get("prompt")
@@ -1918,6 +2066,7 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
             files=[final_mp4],
             data={
                 "audio_source": audio_source,
+                **({"presenter_id": params["presenter_id"]} if params.get("presenter_id") else {}),
                 "duration_s": round(duration_s, 3) if duration_s is not None else None,
                 "resolution": resolution,
                 "provider": prov,

@@ -25,6 +25,7 @@ ENV/
 env/
 
 .env
+.env.setup-*
 .env.local
 .env.*.local
 

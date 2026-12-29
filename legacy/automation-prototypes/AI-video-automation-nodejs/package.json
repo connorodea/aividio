@@ -1,0 +1,25 @@
+{
+    "name": "yt-video-automation",
+    "version": "1.0.0",
+    "description": "Automate YouTube video creation and upload process.",
+    "main": "yt_video_automation.js",
+    "type": "module",
+    "scripts": {
+      "start": "node yt_video_automation.js"
+    },
+    "dependencies": {
+      "child_process": "^1.0.2",
+      "csv-writer": "^1.6.0",
+      "dotenv": "^16.0.3",
+      "fb-api-promises": "^1.0.0",
+      "form-data": "^4.0.0",
+      "googleapis": "^118.0.0",
+      "node-cron": "^3.0.0",
+      "node-fetch": "^3.3.1",
+      "twitter-api-v2": "^1.12.0",
+      "util": "^0.12.5"
+    },
+    "devDependencies": {},
+    "author": "Your Name",
+    "license": "MIT"
+  }

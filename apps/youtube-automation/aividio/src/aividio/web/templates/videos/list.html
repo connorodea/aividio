@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Videos - AIVIDIO{% endblock %}
+{% block nav_videos %}bg-white/[0.06] text-white{% endblock %}
+
+{% block breadcrumb %}
+<svg class="w-4 h-4 text-[#444]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+<span class="text-[var(--text-primary)] font-medium">Videos</span>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <div class="flex items-center justify-between">
+        <h1 class="text-[32px] font-bold tracking-[-0.01em] text-white">Videos</h1>
+        <a href="/videos/new" class="inline-flex items-center gap-2 btn-primary">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            New Video
+        </a>
+    </div>
+
+    {% if current_status %}
+    <div class="text-xs text-[var(--text-muted)]">
+        Filtered by <span class="text-[var(--text-secondary)] font-medium">{{ current_status }}</span> —
+        <a href="/videos" class="text-[#10a37f] hover:text-[#34d399]">clear filter</a>
+    </div>
+    {% endif %}
+
+    {% if videos %}
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {% for video in videos %}
+        <a href="/videos/{{ video.id }}" class="card p-6 hover:border-white/[0.15] transition-colors duration-150">
+            <div class="flex items-center justify-between mb-4">
+                {% if video.status.value == 'ready' %}
+                <span class="text-[11px] text-[#10a37f] font-medium">● Ready</span>
+                {% elif video.status.value == 'generating' %}
+                <span class="chip chip-info">● Generating</span>
+                {% elif video.status.value == 'uploaded' %}
+                <span class="chip chip-accent">● Uploaded</span>
+                {% elif video.status.value == 'failed' %}
+                <span class="chip chip-error">● Failed</span>
+                {% else %}
+                <span class="chip chip-muted">● Draft</span>
+                {% endif %}
+                <span class="text-[11px] text-[var(--text-muted)] uppercase">{{ video.format.value }}</span>
+            </div>
+            <h3 class="text-sm font-medium text-[var(--text-primary)] leading-snug">{{ video.title or video.topic_prompt }}</h3>
+            <p class="mt-2 text-xs text-[var(--text-muted)] line-clamp-2">{{ video.topic_prompt }}</p>
+            {% if video.duration_seconds %}
+            <p class="mt-3 text-[11px] text-[var(--text-secondary)]">{{ (video.duration_seconds / 60)|round(1) }} min</p>
+            {% endif %}
+        </a>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="rounded-2xl bg-[var(--surface)] border border-white/[0.08] px-6 py-16 text-center">
+        <p class="text-sm text-[var(--text-secondary)]">No videos yet</p>
+        <p class="mt-1 text-xs text-[var(--text-muted)]">Generate your first faceless video from a topic</p>
+        <a href="/videos/new" class="mt-4 inline-flex items-center gap-2 btn-primary">New Video</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

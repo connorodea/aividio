@@ -1,0 +1,89 @@
+{
+  "work_package": "S13",
+  "cycle_id": "2026-10-27T14-S13",
+  "checked_at": "2026-10-27T15:02:36.438690+00:00",
+  "release": "v0.3.1 plus S05–S13 unreleased engineering checkpoints",
+  "scope": "Repeatable credential-free offline integration audit and final release-readiness guidance; sprint remains open until deadline.",
+  "verification": {
+    "full_command": "TMPDIR=/private/tmp .venv/bin/python -m unittest discover -s tests -q",
+    "tests_passed": 275,
+    "tests_failed": 0,
+    "suite_duration_seconds": 4.811,
+    "suite_wall_seconds": 4.998,
+    "smoke_command": "TMPDIR=/private/tmp .venv/bin/python scripts/verify_offline_release.py",
+    "smoke_duration_seconds": 1.214,
+    "cli_checks_passed": 8,
+    "cli_checks": [
+      {
+        "exit_code": 0,
+        "name": "demo-all-templates"
+      },
+      {
+        "exit_code": 0,
+        "name": "doctor-offline"
+      },
+      {
+        "exit_code": 0,
+        "name": "disabled-worker-tick"
+      },
+      {
+        "exit_code": 0,
+        "name": "worker-status"
+      },
+      {
+        "exit_code": 0,
+        "name": "validated-backup"
+      },
+      {
+        "exit_code": 0,
+        "name": "inspect-backup"
+      },
+      {
+        "exit_code": 0,
+        "name": "restore-backup"
+      },
+      {
+        "exit_code": 0,
+        "name": "empty-account-report"
+      }
+    ],
+    "jpeg_previews": 9,
+    "layout_counts": {
+      "framed": 3,
+      "photo-headline": 3,
+      "split": 3
+    },
+    "jpeg_dimensions": [
+      1080,
+      1350
+    ],
+    "jpeg_mode": "RGB",
+    "network_guard_verified": true,
+    "syntax_command": ".venv/bin/python -m compileall -q faceless_ig tests scripts",
+    "syntax_passed": true,
+    "git_diff_check_passed": true
+  },
+  "source_sha256": {
+    "scripts/verify_offline_release.py": "1c1d97cdb3a36cb459acc555eb1af2e6b94de047b023bddf958d050f16e4ab66",
+    "docs/release-readiness.md": "ab07ad28e05b616d5ae04d2ca3665a25cfa57b8c5ec84b9d2e62de53326a6bad",
+    "README.md": "4ae8502146dbdb5b5b5463d043e8975707ee0cda126af1e390255edb616e725f",
+    "CHANGELOG.md": "13eff2094c2b007b200fceb789fdcb058ae714fd24eaa1f850eedefaddbf86a3"
+  },
+  "environment": {
+    "device": "Authorized macOS device",
+    "python": "3.13.13",
+    "test_tmpdir": "/private/tmp"
+  },
+  "baseline_reference": "docs/verification.json retains original v0.3.1 221-test / six-CLI record; prior S05–S12 evidence remains in docs/verification-sNN.json.",
+  "limitations": [
+    "275 tests use mocked network/providers and temporary SQLite; no live Meta, LLM, Pexels, or source-feed commissioning.",
+    "Smoke exercises a disabled page only, and does not authorize or simulate a real Instagram publication.",
+    "Python socket guard is verified for CLI children but cannot attest to every third-party service or host network configuration.",
+    "No public HTTPS image host or Docker/VPS deployment was commissioned; no live account, affiliate offer, audience, conversions, sales, or commissions verified.",
+    "Legacy SQLite fixture ResourceWarnings appear; suite has zero failed tests.",
+    "Current release remains NO-GO for production publication pending live commissioning."
+  ],
+  "external_api_calls": false,
+  "public_publication": false,
+  "deployment": false
+}

@@ -307,7 +307,7 @@ def run_tool_context(ctx: Context) -> dict[str, Any]:
     try:
         if tool_name not in TOOLS:
             raise ToolInputError([{"path": "tool", "message": f"unknown tool: {tool_name}"}])
-        tool = get_tool(tool_name)
+        tool = get_tool(tool_name, tenant_id=ctx.job.tenant_id, settings=ctx.settings)
         ok, reason = tool.available()
         if not ok:
             raise RenderError(f"tool {tool_name} unavailable: {reason}")
@@ -392,13 +392,14 @@ def run_tool(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"tool '{name}' requires rights_attestation",
         )
-    if tool.inputs and not body.inputs:
+    if tool.inputs and not body.inputs and not (name == "talking-photo" and body.params.get("presenter_id")):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"tool '{name}' requires inputs: {', '.join(sorted(tool.inputs))}",
         )
     try:
         _validate_params(body.params, tool.params_schema)
+        tool.validate_params(body.params)
     except ToolInputError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
 

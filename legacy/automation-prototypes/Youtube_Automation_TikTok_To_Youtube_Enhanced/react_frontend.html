@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YouTube Automation Dashboard - React</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useCallback } = React;
+
+        // API Service
+        const API_BASE_URL = 'http://localhost:8001';
+
+        class ApiService {
+            async createJob(jobRequest) {
+                const response = await fetch(`${API_BASE_URL}/api/jobs`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(jobRequest),
+                });
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                return response.json();
+            }
+
+            async listJobs() {
+                const response = await fetch(`${API_BASE_URL}/api/jobs`);
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                return response.json();
+            }
+
+            async cancelJob(jobId) {
+                const response = await fetch(`${API_BASE_URL}/api/jobs/${jobId}`, { method: 'DELETE' });
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                return response.json();
+            }
+
+            async getAvailableSongs() {
+                const response = await fetch(`${API_BASE_URL}/api/songs/available`);
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                return response.json();
+            }
+
+            async getUsedSongs() {
+                const response = await fetch(`${API_BASE_URL}/api/songs/used`);
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                return response.json();
+            }
+
+            async getVideos(songName) {
+                const response = await fetch(`${API_BASE_URL}/api/videos/${encodeURIComponent(songName)}`);
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                return response.json();
+            }
+
+            createWebSocket() {
+                return new WebSocket(`ws://localhost:8001/ws`);
+            }
+        }
+
+        const apiService = new ApiService();
+
+        // WebSocket Hook
+        function useWebSocket() {
+            const [isConnected, setIsConnected] = useState(false);
+            const [lastMessage, setLastMessage] = useState(null);
+            const wsRef = React.useRef(null);
+
+            const connect = useCallback(() => {
+                try {
+                    wsRef.current = apiService.createWebSocket();
+                    
+                    wsRef.current.onopen = () => {
+                        setIsConnected(true);
+                        console.log('WebSocket connected');
+                    };
+                    
+                    wsRef.current.onmessage = (event) => {
+                        try {
+                            const message = JSON.parse(event.data);
+                            setLastMessage(message);
+                        } catch (error) {
+                            console.error('Failed to parse WebSocket message:', error);
+                        }
+                    };
+                    
+                    wsRef.current.onclose = () => {
+                        setIsConnected(false);
+                        console.log('WebSocket disconnected');
+                        setTimeout(connect, 3000);
+                    };
+                    
+                    wsRef.current.onerror = (error) => {
+                        console.error('WebSocket error:', error);
+                    };
+                } catch (error) {
+                    console.error('Failed to create WebSocket connection:', error);
+                }
+            }, []);
+
+            useEffect(() => {
+                connect();
+                return () => {
+                    if (wsRef.current) {
+                        wsRef.current.close();
+                    }
+                };
+            }, [connect]);
+
+            return { isConnected, lastMessage };
+        }
+
+        // Components
+        function JobCard({ job, onCancel, onViewVideos }) {
+            const getStatusColor = (status) => {
+                switch (status) {
+                    case 'queued': return 'bg-yellow-100 text-yellow-800';
+                    case 'running': return 'bg-blue-100 text-blue-800';
+                    case 'completed': return 'bg-green-100 text-green-800';
+                    case 'failed': return 'bg-red-100 text-red-800';
+                    case 'cancelled': return 'bg-gray-100 text-gray-800';
+                    default: return 'bg-gray-100 text-gray-800';
+                }
+            };
+
+            return (
+                <div className="bg-white rounded-lg shadow-md p-6 border border-gray-200 mb-4">
+                    <div className="flex justify-between items-start mb-4">
+                        <div>
+                            <h3 className="text-lg font-semibold text-gray-900">{job.song_name}</h3>
+                            <p className="text-sm text-gray-500">Created: {new Date(job.created_at).toLocaleString()}</p>
+                        </div>
+                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(job.status)}`}>
+                            {job.status.charAt(0).toUpperCase() + job.status.slice(1)}
+                        </span>
+                    </div>
+
+                    <div className="mb-4">
+                        <div className="flex justify-between text-sm text-gray-600 mb-1">
+                            <span>{job.stage}</span>
+                            <span>{job.progress}%</span>
+                        </div>
+                        <div className="w-full bg-gray-200 rounded-full h-2">
+                            <div
+                                className={`h-2 rounded-full transition-all duration-300 ${
+                                    job.status === 'failed' ? 'bg-red-500' : 
+                                    job.status === 'completed' ? 'bg-green-500' : 'bg-blue-500'
+                                }`}
+                                style={{ width: `${job.progress}%` }}
+                            ></div>
+                        </div>
+                        {job.message && (
+                            <p className="text-sm text-gray-600 mt-2">{job.message}</p>
+                        )}
+                        {job.error && (
+                            <p className="text-sm text-red-600 mt-2">Error: {job.error}</p>
+                        )}
+                    </div>
+
+                    <div className="flex gap-2">
+                        {job.status === 'completed' && onViewVideos && (
+                            <button
+                                onClick={() => onViewVideos(job.song_name)}
+                                className="px-4 py-2 text-sm bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors"
+                            >
+                                View Videos
+                            </button>
+                        )}
+                        {(job.status === 'queued' || job.status === 'running') && onCancel && (
+                            <button
+                                onClick={() => onCancel(job.job_id)}
+                                className="px-4 py-2 text-sm bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors"
+                            >
+                                Cancel
+                            </button>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        function CreateJobForm({ onJobCreated }) {
+            const [songName, setSongName] = useState('');
+            const [isLoading, setIsLoading] = useState(false);
+            const [availableSongs, setAvailableSongs] = useState([]);
+            const [usedSongs, setUsedSongs] = useState([]);
+
+            useEffect(() => {
+                const loadSongs = async () => {
+                    try {
+                        const [available, used] = await Promise.all([
+                            apiService.getAvailableSongs(),
+                            apiService.getUsedSongs(),
+                        ]);
+                        setAvailableSongs(available.available_songs);
+                        setUsedSongs(used.used_songs);
+                    } catch (error) {
+                        console.error('Failed to load songs:', error);
+                    }
+                };
+                loadSongs();
+            }, []);
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                if (!songName.trim()) return;
+
+                setIsLoading(true);
+                try {
+                    const response = await apiService.createJob({
+                        song_name: songName.trim(),
+                        settings: {},
+                    });
+                    onJobCreated(response.job_id);
+                    setSongName('');
+                } catch (error) {
+                    console.error('Failed to create job:', error);
+                    alert('Failed to create job. Please try again.');
+                } finally {
+                    setIsLoading(false);
+                }
+            };
+
+            return (
+                <div className="bg-white rounded-lg shadow-md p-6 border border-gray-200">
+                    <h2 className="text-xl font-semibold text-gray-900 mb-4">Create New Compilation</h2>
+                    
+                    <form onSubmit={handleSubmit} className="space-y-4">
+                        <div>
+                            <label htmlFor="songName" className="block text-sm font-medium text-gray-700 mb-2">
+                                Song Name
+                            </label>
+                            <input
+                                type="text"
+                                id="songName"
+                                value={songName}
+                                onChange={(e) => setSongName(e.target.value)}
+                                placeholder="Enter song name..."
+                                className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                required
+                            />
+                        </div>
+
+                        <div className="flex gap-4 text-sm text-gray-600">
+                            <div>
+                                <span className="font-medium">Available songs:</span> {availableSongs.length}
+                            </div>
+                            <div>
+                                <span className="font-medium">Used songs:</span> {usedSongs.length}
+                            </div>
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={isLoading || !songName.trim()}
+                            className={`w-full py-2 px-4 rounded-md font-medium transition-colors ${
+                                isLoading || !songName.trim()
+                                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                                    : 'bg-blue-600 text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500'
+                            }`}
+                        >
+                            {isLoading ? 'Creating...' : 'Create Compilation'}
+                        </button>
+                    </form>
+
+                    {usedSongs.includes(songName.trim()) && songName.trim() && (
+                        <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-md">
+                            <p className="text-sm text-yellow-700">
+                                ⚠️ This song has already been used. You can still create a compilation, but it may generate similar content.
+                            </p>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        function Dashboard() {
+            const [jobs, setJobs] = useState([]);
+            const [isLoading, setIsLoading] = useState(true);
+            const [error, setError] = useState(null);
+            const { isConnected, lastMessage } = useWebSocket();
+
+            const loadJobs = async () => {
+                try {
+                    setIsLoading(true);
+                    const response = await apiService.listJobs();
+                    setJobs(response.jobs.sort((a, b) => 
+                        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+                    ));
+                    setError(null);
+                } catch (err) {
+                    setError('Failed to load jobs');
+                    console.error('Failed to load jobs:', err);
+                } finally {
+                    setIsLoading(false);
+                }
+            };
+
+            useEffect(() => {
+                loadJobs();
+            }, []);
+
+            useEffect(() => {
+                if (lastMessage && lastMessage.job_id) {
+                    setJobs(prevJobs => 
+                        prevJobs.map(job => 
+                            job.job_id === lastMessage.job_id 
+                                ? {
+                                    ...job,
+                                    stage: lastMessage.stage || job.stage,
+                                    progress: lastMessage.progress !== undefined ? lastMessage.progress : job.progress,
+                                    message: lastMessage.message || job.message,
+                                    status: lastMessage.type === 'job_complete' ? 'completed' : 
+                                            lastMessage.type === 'job_error' ? 'failed' : job.status,
+                                    error: lastMessage.error || job.error,
+                                    completed_at: (lastMessage.type === 'job_complete' || lastMessage.type === 'job_error') 
+                                        ? new Date().toISOString() : job.completed_at,
+                                }
+                                : job
+                        )
+                    );
+                }
+            }, [lastMessage]);
+
+            const handleJobCreated = () => {
+                loadJobs();
+            };
+
+            const handleCancelJob = async (jobId) => {
+                try {
+                    await apiService.cancelJob(jobId);
+                    loadJobs();
+                } catch (err) {
+                    console.error('Failed to cancel job:', err);
+                    alert('Failed to cancel job');
+                }
+            };
+
+            const handleViewVideos = async (songName) => {
+                try {
+                    const response = await apiService.getVideos(songName);
+                    if (response.videos.length === 0) {
+                        alert('No videos found for this song');
+                        return;
+                    }
+                    
+                    const videoList = response.videos.map(video => 
+                        `<a href="http://localhost:8001${video.path}" target="_blank" style="display: block; margin: 10px 0; color: blue; text-decoration: underline;">${video.filename}</a>`
+                    ).join('');
+                    
+                    const popup = window.open('', '_blank', 'width=600,height=400');
+                    popup.document.write(`
+                        <html>
+                            <head><title>Videos for ${songName}</title></head>
+                            <body style="font-family: Arial, sans-serif; padding: 20px;">
+                                <h1>Videos for "${songName}"</h1>
+                                ${videoList}
+                            </body>
+                        </html>
+                    `);
+                } catch (err) {
+                    console.error('Failed to load videos:', err);
+                    alert('Failed to load videos');
+                }
+            };
+
+            const runningJobs = jobs.filter(job => job.status === 'running' || job.status === 'queued');
+            const completedJobs = jobs.filter(job => job.status === 'completed');
+            const failedJobs = jobs.filter(job => job.status === 'failed');
+
+            return (
+                <div className="min-h-screen bg-gray-50 p-6">
+                    <div className="max-w-6xl mx-auto">
+                        <header className="mb-8">
+                            <h1 className="text-3xl font-bold text-gray-900 mb-2">🎬 YouTube Automation Dashboard</h1>
+                            <div className="flex items-center gap-4 text-sm">
+                                <div className={`flex items-center gap-2 ${isConnected ? 'text-green-600' : 'text-red-600'}`}>
+                                    <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`}></div>
+                                    {isConnected ? 'Connected' : 'Disconnected'}
+                                </div>
+                                <div className="text-gray-600">
+                                    {jobs.length} total jobs | {runningJobs.length} running | {completedJobs.length} completed
+                                </div>
+                            </div>
+                        </header>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                            <div className="lg:col-span-1">
+                                <CreateJobForm onJobCreated={handleJobCreated} />
+                            </div>
+
+                            <div className="lg:col-span-2">
+                                {error && (
+                                    <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-md">
+                                        <p className="text-red-700">{error}</p>
+                                        <button 
+                                            onClick={loadJobs}
+                                            className="mt-2 text-sm text-red-600 hover:text-red-800 underline"
+                                        >
+                                            Retry
+                                        </button>
+                                    </div>
+                                )}
+
+                                {isLoading ? (
+                                    <div className="text-center py-8">
+                                        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
+                                        <p className="mt-2 text-gray-600">Loading jobs...</p>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-6">
+                                        {runningJobs.length > 0 && (
+                                            <section>
+                                                <h2 className="text-lg font-semibold text-gray-900 mb-3">Active Jobs</h2>
+                                                {runningJobs.map(job => (
+                                                    <JobCard 
+                                                        key={job.job_id} 
+                                                        job={job} 
+                                                        onCancel={handleCancelJob}
+                                                    />
+                                                ))}
+                                            </section>
+                                        )}
+
+                                        {completedJobs.length > 0 && (
+                                            <section>
+                                                <h2 className="text-lg font-semibold text-gray-900 mb-3">Completed Jobs</h2>
+                                                {completedJobs.slice(0, 5).map(job => (
+                                                    <JobCard 
+                                                        key={job.job_id} 
+                                                        job={job} 
+                                                        onViewVideos={handleViewVideos}
+                                                    />
+                                                ))}
+                                                {completedJobs.length > 5 && (
+                                                    <p className="text-sm text-gray-500 mt-2">
+                                                        Showing 5 of {completedJobs.length} completed jobs
+                                                    </p>
+                                                )}
+                                            </section>
+                                        )}
+
+                                        {failedJobs.length > 0 && (
+                                            <section>
+                                                <h2 className="text-lg font-semibold text-gray-900 mb-3">Failed Jobs</h2>
+                                                {failedJobs.slice(0, 3).map(job => (
+                                                    <JobCard key={job.job_id} job={job} />
+                                                ))}
+                                            </section>
+                                        )}
+
+                                        {jobs.length === 0 && (
+                                            <div className="text-center py-8">
+                                                <p className="text-gray-600">No jobs yet. Create your first compilation!</p>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // Render the app
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<Dashboard />);
+    </script>
+</body>
+</html>

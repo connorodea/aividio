@@ -8,6 +8,7 @@ const RENDER_TIMEOUT_MS = Number(process.env.E2E_RENDER_TIMEOUT_MS ?? 300_000);
 
 async function login(page: Page) {
   await page.goto("/login");
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key").fill(apiKey);
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL((url) => url.pathname === "/");

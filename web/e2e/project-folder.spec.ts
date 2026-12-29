@@ -14,10 +14,11 @@ test("signing in returns to a project folder and opens its child folders and pro
   const path = `/project-folders/${folder}`;
   await page.goto(path);
   await expect(page).toHaveURL(url => url.pathname === "/login" && url.searchParams.get("projectFolder") === folder);
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(owner!);
   await Promise.all([
     page.waitForURL(url => url.pathname === path),
-    page.getByRole("button", { name: "Log in", exact: true }).click(),
+    page.getByRole("button", { name: "Log in with API key", exact: true }).click(),
   ]);
   expect(await page.content()).not.toContain(owner!);
 
@@ -51,10 +52,11 @@ test("a URL in the project-folder sign-in field stays on the local dashboard", a
   test.skip(!owner || !baseURL, "Provide a workspace key.");
   await page.route("https://elsewhere.invalid/**", route => route.abort());
   await page.goto("/login?projectFolder=https%3A%2F%2Felsewhere.invalid%2F");
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(owner!);
   await Promise.all([
     page.waitForURL(url => url.origin === new URL(baseURL!).origin && url.pathname === "/"),
-    page.getByRole("button", { name: "Log in", exact: true }).click(),
+    page.getByRole("button", { name: "Log in with API key", exact: true }).click(),
   ]);
 });
 
@@ -73,15 +75,16 @@ test("a saved second page restores the same entries after sign-out and sign-in",
   const secondPage = await links.evaluateAll(entries => entries.map(entry => entry.getAttribute("href")));
   expect(secondPage.every(link => !firstPage.includes(link))).toBe(true);
   const saved = new URL(page.url());
-  expect((await page.request.post("/logout", { maxRedirects: 0 })).status()).toBe(303);
+  expect((await page.request.post("/logout", { headers: { Origin: new URL(baseURL!).origin }, maxRedirects: 0 })).status()).toBe(303);
   await page.goto(saved.href);
   await expect(page).toHaveURL(url => url.pathname === "/login" &&
     url.searchParams.get("projectFolder") === paged &&
     url.searchParams.get("cursor") === saved.searchParams.get("cursor"));
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(owner!);
   await Promise.all([
     page.waitForURL(saved.href),
-    page.getByRole("button", { name: "Log in", exact: true }).click(),
+    page.getByRole("button", { name: "Log in with API key", exact: true }).click(),
   ]);
   await expect(links).toHaveCount(secondPage.length);
   expect(await links.evaluateAll(entries => entries.map(entry => entry.getAttribute("href")))).toEqual(secondPage);
@@ -108,9 +111,10 @@ test("sign-in discards malformed, oversized and duplicate folder cursors", async
       url.searchParams.get("projectFolder") === folder && !url.searchParams.has("cursor"));
   }
   await page.goto(`/login?projectFolder=${folder}&cursor=%2F%2Felsewhere.invalid`);
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key", { exact: true }).fill(owner!);
   await Promise.all([
     page.waitForURL(url => url.pathname === path && !url.search),
-    page.getByRole("button", { name: "Log in", exact: true }).click(),
+    page.getByRole("button", { name: "Log in with API key", exact: true }).click(),
   ]);
 });

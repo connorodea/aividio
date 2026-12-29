@@ -9,6 +9,7 @@ for (const width of [390, 1440]) {
     test.skip(!apiKey || !conversation, "Requires a seeded preview conversation");
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/login");
+    await page.getByRole("tab", { name: "API key", exact: true }).click();
     await page.getByLabel("API key").fill(apiKey!);
     await page.getByRole("button", { name: "Log in" }).click();
     await page.waitForURL((url) => url.pathname === "/");

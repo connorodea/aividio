@@ -538,3 +538,43 @@ def test_end_to_end_api_job_renders_playable_mp4_with_library_scene_logo_and_mus
         shutil.copy2(tmp_path / "frame1.png", evidence_dir / "scene1_sapphire_logo.png")
         shutil.copy2(tmp_path / "frame2.png", evidence_dir / "scene2_emerald_logo.png")
         (evidence_dir / "timeline.json").write_text(json.dumps(tl_json, indent=2) + "\n")
+
+
+@pytest.mark.db
+def test_watermark_upload_resolve_delete_and_signed_download_route(client, make_tenant, media_env):
+    _, headers = make_tenant("wm-resolve")
+    resp = _upload(
+        client,
+        headers,
+        category="watermark",
+        filename="brandmark.png",
+        content=_rgba_logo_bytes(160),
+        tags="brand,corner",
+    )
+    assert resp.status_code == 201, resp.text
+    item = resp.json()
+    media_id = item["media_id"]
+
+    # Static /v1/media/resolve must route to media library lookup, not /v1/media/{token} (403)
+    resolved = client.get(
+        "/v1/media/resolve",
+        headers=headers,
+        params={"category": "watermark", "name": "brandmark", "tag": "corner"},
+    )
+    assert resolved.status_code == 200, resolved.text
+    assert resolved.json()["media_id"] == media_id
+
+    # Signed media download route still handles invalid tokens with 403
+    bad_signed = client.get("/v1/media/not-a-valid-token")
+    assert bad_signed.status_code == 403
+
+    # Delete via HTTP and verify subsequent lookup returns 404
+    deleted = client.delete(f"/v1/media/items/{media_id}", headers=headers)
+    assert deleted.status_code in (200, 204), deleted.text
+
+    gone = client.get(
+        "/v1/media/resolve",
+        headers=headers,
+        params={"category": "watermark", "name": "brandmark", "tag": "corner"},
+    )
+    assert gone.status_code == 404

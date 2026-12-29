@@ -1,0 +1,169 @@
+{
+  "post": {
+    "brand": "OPERATOR DAILY",
+    "headline": "Before you buy another AI tool, map the task you repeat every week.",
+    "highlight": "AUTOMATE THAT FIRST.",
+    "category": "WORKFLOW IDEA",
+    "caption": "Start with one recurring task. Write down its inputs, steps, decisions, and definition of done. Then test a small automation against real examples before putting it on a schedule.\n\nA useful first target: collecting files, renaming them consistently, and preparing a draft for review.\n\nWhat task would you remove from your week?\n\nOriginal editorial advice; no performance claim or affiliate offer.",
+    "tags": [
+      "AIWorkflows",
+      "Automation",
+      "SmallBusiness"
+    ],
+    "image_query": "laptop desk workflow",
+    "source_label": "ORIGINAL EDITORIAL • WORKFLOW DESIGN",
+    "affiliate_offer_id": null
+  },
+  "layout": {
+    "width": 1080,
+    "height": 1350,
+    "format": "JPEG",
+    "mode": "RGB",
+    "bytes": 210906,
+    "background_kind": "editorial_graphic",
+    "template_id": "split",
+    "headline_font_size": 90,
+    "headline_horizontal_scale": 0.76,
+    "headline_lines": [
+      "BEFORE YOU BUY",
+      "ANOTHER AI TOOL, MAP",
+      "THE TASK YOU REPEAT",
+      "EVERY WEEK."
+    ],
+    "highlight_lines": [
+      "AUTOMATE THAT FIRST."
+    ],
+    "disclosure": null,
+    "disclosure_box": null,
+    "elements": [
+      {
+        "role": "brand",
+        "text": "OPERATOR DAILY",
+        "font_size": 27,
+        "box": [
+          90,
+          60,
+          349,
+          80
+        ]
+      },
+      {
+        "role": "image_label",
+        "text": "EDITORIAL GRAPHIC",
+        "font_size": 18,
+        "box": [
+          832,
+          105,
+          1014,
+          118
+        ]
+      },
+      {
+        "role": "category",
+        "text": "WORKFLOW IDEA",
+        "font_size": 24,
+        "box": [
+          90,
+          585,
+          324,
+          603
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "BEFORE YOU BUY",
+        "font_size": 90,
+        "box": [
+          66,
+          636,
+          737,
+          704
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "ANOTHER AI TOOL, MAP",
+        "font_size": 90,
+        "box": [
+          66,
+          726,
+          991,
+          806
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "THE TASK YOU REPEAT",
+        "font_size": 90,
+        "box": [
+          66,
+          816,
+          937,
+          884
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "EVERY WEEK.",
+        "font_size": 90,
+        "box": [
+          66,
+          906,
+          583,
+          972
+        ]
+      },
+      {
+        "role": "highlight",
+        "text": "AUTOMATE THAT FIRST.",
+        "font_size": 90,
+        "box": [
+          82,
+          1030,
+          985,
+          1098
+        ]
+      },
+      {
+        "role": "source",
+        "text": "ORIGINAL EDITORIAL • WORKFLOW DESIGN",
+        "font_size": 20,
+        "box": [
+          66,
+          1270,
+          504,
+          1285
+        ]
+      }
+    ],
+    "regions": [
+      {
+        "role": "image_panel",
+        "box": [
+          66,
+          150,
+          1014,
+          550
+        ]
+      },
+      {
+        "role": "highlight_panel",
+        "box": [
+          66,
+          1014,
+          1014,
+          1136
+        ]
+      },
+      {
+        "role": "title_area",
+        "box": [
+          66,
+          636,
+          1014,
+          1136
+        ]
+      }
+    ]
+  }
+}

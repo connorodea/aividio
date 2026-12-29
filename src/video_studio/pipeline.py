@@ -312,15 +312,17 @@ def uses_director(settings: Settings) -> bool:
 
 def _tts_factory(settings: Settings):
     def make(voice: str | None, speed: float) -> TTSProvider:
-        from video_studio.providers.offline import EspeakTTS
-
         if settings.tts_provider == "kokoro":
-            return _kokoro(settings, voice, speed)
+            return _kokoro(settings, voice or settings.kokoro_voice, speed)
         if settings.tts_provider == "fish_audio":
-            return _fish_audio(settings, voice or settings.fish_audio_voice or None, speed)
+            from video_studio.providers.fish_audio_tts import resolve_fish_voice
+
+            return _fish_audio(settings, resolve_fish_voice(voice, settings.fish_audio_voice), speed)
         if settings.tts_provider == "deepgram":
             return _deepgram(settings, speed)
-        return EspeakTTS(words_per_minute=round(ESPEAK_BASE_WPM * speed))
+        from video_studio.providers.offline import EspeakTTS
+
+        return EspeakTTS(words_per_minute=max(80, min(450, round(ESPEAK_BASE_WPM * speed))))
 
     return make
 
@@ -339,7 +341,11 @@ def _fish_audio(settings: Settings, voice: str | None, speed: float) -> TTSProvi
     # Deepgram is the backup voice when its key is set. Without the key, a Fish failure ends the job plainly.
     backup = _deepgram(settings, speed) if settings.deepgram_api_key else None
     return FishAudioTTS(
-        settings.fish_api_key, voice=voice, model=settings.fish_audio_tts_model, speed=speed, backup=backup
+        settings.fish_api_key,
+        voice=voice,
+        model=settings.fish_audio_tts_model,
+        speed=speed,
+        backup=backup,
     )
 
 
@@ -566,9 +572,11 @@ def build_providers(
             resolved_speed,
         )
     elif settings.tts_provider == "fish_audio":
+        from video_studio.providers.fish_audio_tts import resolve_fish_voice
+
         tts = _fish_audio(
             settings,
-            voice or settings.fish_audio_voice or None,
+            resolve_fish_voice(voice, settings.fish_audio_voice),
             resolved_speed,
         )
     elif settings.tts_provider == "deepgram":
@@ -982,7 +990,10 @@ def with_caption_choice(tl: Timeline, job_dir: Path, choice: CaptionChoice) -> T
 
     update: dict = {}
     if choice.style is not None:
-        update["caption_preset"] = CaptionPreset(style=choice.style, emoji=choice.emoji)
+        from video_studio import caption_styles as cs
+
+        resolved_style_id = cs.get_style(choice.style).id
+        update["caption_preset"] = CaptionPreset(style=resolved_style_id, emoji=choice.emoji)
     if choice.font_file is not None and choice.font_id and choice.font_sha256:
         if choice.font_file.is_file():
             rel = Path("fonts") / f"{choice.font_id}{choice.font_file.suffix.lower()}"
@@ -1488,6 +1499,7 @@ def run_pipeline(
     job_id: object | None = None,
     library_media: dict | None = None,
     brand_kit_id: object | None = None,
+    lower_thirds: tuple[dict, ...] = (),
     speaker_tts_factory: Callable[[str, float], TTSProvider] | None = None,
     character_id: object | None = None,
     character_identity_hash: str | None = None,
@@ -1809,9 +1821,26 @@ def run_pipeline(
             tl = add_news_sources_card(tl, parsed_sources)
         if captions is not None:
             tl = with_caption_choice(tl, job_dir, captions)
+        if lower_thirds and (brand_kit_id is None or tenant_id is None):
+            raise RenderError("lower_thirds requires a resolved tenant brand kit")
         if brand_kit_id is not None and tenant_id is not None:
-            from video_studio.brand_kit import BrandKitError, apply_brand_kit_to_timeline, brand_kit_root
+            from video_studio.brand_kit import (
+                BrandKitError,
+                LowerThirdOverlay,
+                apply_brand_kit_to_timeline,
+                brand_kit_root,
+            )
 
+            lt_overlays = [
+                LowerThirdOverlay(
+                    text=str(item["text"]),
+                    subtitle=str(item.get("subtitle") or ""),
+                    start_ms=int(item.get("start_ms", 0)),
+                    duration_ms=int(item.get("duration_ms", 3000)),
+                )
+                for item in lower_thirds
+                if isinstance(item, dict) and item.get("text")
+            ]
             try:
                 tl = apply_brand_kit_to_timeline(
                     brand_kit_root(settings.data_dir),
@@ -1819,6 +1848,7 @@ def run_pipeline(
                     timeline=tl,
                     job_dir=job_dir,
                     kit_id=str(brand_kit_id),
+                    lower_third_overlays=lt_overlays,
                 )
             except BrandKitError as exc:
                 raise RenderError(str(exc)) from exc

@@ -1,0 +1,35 @@
+[
+  {
+    "brand": "OPERATOR DAILY",
+    "headline": "Before you buy another AI tool, map the task you repeat every week.",
+    "highlight": "AUTOMATE THAT FIRST.",
+    "category": "WORKFLOW IDEA",
+    "caption": "Start with one recurring task. Write down its inputs, steps, decisions, and definition of done. Then test a small automation against real examples before putting it on a schedule.\n\nA useful first target: collecting files, renaming them consistently, and preparing a draft for review.\n\nWhat task would you remove from your week?\n\nOriginal editorial advice; no performance claim or affiliate offer.",
+    "tags": ["AIWorkflows", "Automation", "SmallBusiness"],
+    "image_query": "laptop desk workflow",
+    "source_label": "ORIGINAL EDITORIAL • WORKFLOW DESIGN",
+    "affiliate_offer_id": null
+  },
+  {
+    "brand": "OPERATOR DAILY",
+    "headline": "Your AI workflow needs a clear definition of done before it needs another agent.",
+    "highlight": "DEFINE THE FINISH LINE.",
+    "category": "BUILD SMARTER",
+    "caption": "Give each workflow a concrete outcome: a reconciled invoice, a reviewed draft, or a complete CRM record. Define the checks that decide whether the result is usable.\n\nFor a content workflow, that could mean a supported claim, an original image, readable text, and a working destination link.\n\nSave this for your next automation build.\n\nOriginal editorial advice; no performance claim or affiliate offer.",
+    "tags": ["AIEngineering", "WorkflowDesign", "BusinessSystems"],
+    "image_query": "project planning notebook laptop",
+    "source_label": "ORIGINAL EDITORIAL • ACCEPTANCE CRITERIA",
+    "affiliate_offer_id": null
+  },
+  {
+    "brand": "OPERATOR DAILY",
+    "headline": "A workflow that sends the same message twice needs a better memory, not a better prompt.",
+    "highlight": "TRACK EVERY ACTION.",
+    "category": "AUTOMATION TIP",
+    "caption": "Give each job a unique ID and store its status before you perform an external action. After an uncertain response, reconcile what happened before retrying.\n\nThis matters for publishing, sending emails, creating invoices, and updating customer records.\n\nBuild the recovery path alongside the happy path.\n\nOriginal editorial advice; no performance claim or affiliate offer.",
+    "tags": ["Automation", "SoftwareEngineering", "AIWorkflows"],
+    "image_query": "computer dashboard desk",
+    "source_label": "ORIGINAL EDITORIAL • RELIABLE OPERATIONS",
+    "affiliate_offer_id": null
+  }
+]

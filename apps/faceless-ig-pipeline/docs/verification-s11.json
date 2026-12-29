@@ -1,0 +1,65 @@
+{
+  "work_package": "S11",
+  "cycle_id": "2026-10-27T12-S11",
+  "checked_at": "2026-10-27T13:11:00.569652+00:00",
+  "release": "0.3.1",
+  "scope": "Bound scheduled uncertain-publication recovery, in-window publishing and expiry cleanup without schema change",
+  "pre_fix_reproduction": {
+    "result": "Three deterministic regressions failed before the fix. A 250-row unknown-outcome backlog invoked 250 remote reconciliation reads; a 250-row due backlog was visited 500 times across two publish passes; 240 expired posts were all marked missed in one tick. The capped variants initially failed with counts 250>6, 500>6 and 240>100 respectively.",
+    "live_latency_measured": false
+  },
+  "verification": {
+    "full_command": "TMPDIR=/private/tmp /private/tmp/faceless-ig-sprint-20261027T11-s10/repo/.venv/bin/python -m unittest discover -s tests -q",
+    "full_passed": 261,
+    "full_failed": 0,
+    "full_duration_seconds": 4.475,
+    "focused_command": "TMPDIR=/private/tmp /private/tmp/faceless-ig-sprint-20261027T11-s10/repo/.venv/bin/python -m unittest tests.test_bounded_worker -q",
+    "focused_passed": 7,
+    "focused_failed": 0,
+    "focused_duration_seconds": 0.381,
+    "syntax_command": "python -m py_compile faceless_ig/store.py faceless_ig/engine.py faceless_ig/config.py tests/test_bounded_worker.py",
+    "syntax_passed": true,
+    "git_diff_check_passed": true,
+    "prior_suite_passed": 254,
+    "new_regression_tests": 7
+  },
+  "behavior": [
+    "SQL-filtered due-only batches hydrate at most 6 recovery and 6 publish work items per tick, and 100 expired rows",
+    "Recovery and publishing cursors persist to runtime_state; cooldowns and disabled pages are excluded before limit",
+    "Pre- and post-generation due passes share the publish and expire budgets and exclude earlier visited posts",
+    "Uncertain publication outcome prevents same-page public writes while reconciliation proceeds",
+    "Expired backlog is cleaned incrementally without hiding in-window due work",
+    "Explicit integer bounds validated by configuration loader"
+  ],
+  "source_sha256": {
+    "faceless_ig/store.py": "c9e268d65321133e1c2c17ceab652b85c159f99b8b16fbb79d9a207a1ba31bb7",
+    "faceless_ig/engine.py": "267b20e51eb6c84bc05c2443d7c6dd4aec47f2f04ea7899eb359fdd13e8505cd",
+    "faceless_ig/config.py": "17622b5ec0ebfb020eb913f78e76ca03e17745a942cfc7e1d324d964f8b52060",
+    "config.example.json": "a131d0e8b4adfce4c2a93d4703073d8dabe13fed51494a5cb890e8dfe8e0027f",
+    "tests/test_bounded_worker.py": "82b5295fc9460c6a73d42e209d18069853802de96d12675c06c8e63edad9d88b"
+  },
+  "environment": {
+    "execution": "Isolated checkout on authorized macOS device with verified remote GitHub head",
+    "python": "3.13.13",
+    "dependencies": "Read-only reuse of prior sprint isolated temporary Python virtual environment",
+    "test_tmpdir": "/private/tmp"
+  },
+  "limitations": [
+    "All tests use temporary SQLite and mocks, not production provider requests or timing measurements",
+    "Existing legacy SQLite fixture ResourceWarnings are visible; no test failures",
+    "No live Meta/LLM/Pexels calls, Instagram publication, external HTTPS commissioning, VPS deployment, affiliate enrollment, audience or revenue verification"
+  ],
+  "change_files": [
+    "faceless_ig/store.py",
+    "faceless_ig/engine.py",
+    "faceless_ig/config.py",
+    "config.example.json",
+    "tests/test_bounded_worker.py",
+    "README.md",
+    "CHANGELOG.md",
+    "docs/verification-s11.json",
+    "docs/verification.json",
+    "docs/sprint-state.json",
+    "docs/sprint-log.jsonl"
+  ]
+}

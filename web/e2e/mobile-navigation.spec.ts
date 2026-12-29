@@ -1,8 +1,11 @@
 import { expect, test } from "@playwright/test";
 
+const apiKey = process.env.E2E_API_KEY ?? "";
+test.skip(!apiKey, "Set E2E_API_KEY to a disposable local workspace key.");
+
 test("mobile navigation keeps focus inside and restores it on close", async ({ page, context, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await context.addCookies([{ name: "vs_key", value: "synthetic-test-key", url: baseURL! }]);
+  await context.addCookies([{ name: "vs_key", value: apiKey, url: baseURL! }]);
   await page.route("**/api/**", (route) => route.fulfill({ status: 200, json: {} }));
   await page.goto("/", { waitUntil: "networkidle" });
 
@@ -57,7 +60,7 @@ test("mobile navigation keeps focus inside and restores it on close", async ({ p
 
 test("mobile navigation can scroll on a short screen", async ({ page, context, baseURL }) => {
   await page.setViewportSize({ width: 320, height: 240 });
-  await context.addCookies([{ name: "vs_key", value: "synthetic-test-key", url: baseURL! }]);
+  await context.addCookies([{ name: "vs_key", value: apiKey, url: baseURL! }]);
   await page.route("**/api/**", (route) => route.fulfill({ status: 200, json: {} }));
   await page.goto("/", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Open menu" }).click();

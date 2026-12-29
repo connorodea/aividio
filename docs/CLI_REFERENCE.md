@@ -2,7 +2,7 @@
 
 # Video Studio CLI Reference
 
-Auto-generated reference for all **765** `video-studio` commands.
+Auto-generated reference for all **768** `video-studio` commands.
 For live machine-readable discovery, run `video-studio commands --json`.
 To regenerate this file after changing any CLI parser, run `video-studio commands --markdown --write`.
 
@@ -52,7 +52,7 @@ Global flags work both before and after any subcommand.
 | [`anim`](#anim) | 9 | Character explainer cartoon: plan, voice, timing, bind and validate stages |
 | [`ask`](#ask) | 1 | Talk to the agent: it writes scripts and makes videos for you |
 | [`assets`](#assets) | 3 | The B-roll clip library that videos match against the narration |
-| [`audio`](#audio) | 7 | Audio polish: -14 LUFS loudness normalization, process-isolated denoise, and waveform overlay |
+| [`audio`](#audio) | 8 | Audio polish: -14 LUFS loudness normalization, process-isolated denoise, and waveform overlay |
 | [`auth`](#auth) | 4 | Account authentication helpers (me, verify-email, password reset) |
 | [`avatars`](#avatars) | 17 | Talking AI avatar presenters: stock, providers, custom, scenes, render, disclosure, download |
 | [`batch`](#batch) | 1 | Render one video per line of a text file, with a live table |
@@ -89,6 +89,7 @@ Global flags work both before and after any subcommand.
 | [`doctor`](#doctor) | 1 | Check the API, its dependencies and local tools; exit 1 if any fails |
 | [`drafts`](#drafts) | 6 | Script drafts: write or store a script, edit it, then render it |
 | [`dub`](#dub) | 3 | Dub finished videos into target languages |
+| [`enhance`](#enhance) | 1 | Run local silence/filler trim, zoom, captions, and paired emoji/SFX in one command |
 | [`estimate`](#estimate) | 1 | Validate a job request and estimate quota, duration and provider cost without creating a job |
 | [`experiment`](#experiment) | 3 | A/B test templates on one topic |
 | [`export`](#export) | 1 | Re-render a finished video as vertical, square or landscape |
@@ -123,7 +124,7 @@ Global flags work both before and after any subcommand.
 | [`pilot-register`](#pilot-register) | 1 | [server] Register a verified pilot package as a job and a publication awaiting review |
 | [`post-analytics`](#post-analytics) | 6 | Pull YouTube, TikTok, and Instagram post metrics into A/B experiments and stats |
 | [`presets`](#presets) | 6 | Saved presets and brand kits: list, create, show, update, delete |
-| [`production`](#production) | 6 | Plan a video sequence with AI production agents |
+| [`production`](#production) | 7 | Plan a video sequence with AI production agents |
 | [`public-tools`](#public-tools) | 10 | Free public tools: script generator, hook generator, 9:16 safe-zone checker, SRT/VTT converter |
 | [`publications`](#publications) | 9 | YouTube publications (docs/PUBLICATIONS.md): list, show, create, edit, submit, approve, cancel, ... |
 | [`publish`](#publish) | 1 | Upload a finished video to YouTube (Short or regular video) |
@@ -974,6 +975,24 @@ video-studio audio normalize --json
 | `--wait-timeout` | `number` | no | `300.0` | — | max seconds to wait with --wait |
 | `--download`, `-o` | `string` | no | — | — | wait and download the output artifact to PATH |
 | `--yes` | `boolean` | no | `false` | — | overwrite existing --download target without prompting |
+
+### `video-studio audio spectrogram`
+
+Export a frequency-over-time spectrogram PNG from a local audio/video file
+
+```bash
+video-studio audio spectrogram <input> --out output --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `input` | `string` | yes | — | — | local audio or video file path |
+| `-o`, `--out` | `string` | yes | — | — | destination PNG file path |
+| `--width` | `integer` | no | `1200` | — | spectrogram width in pixels (default: 1200) |
+| `--height` | `integer` | no | `400` | — | spectrogram height in pixels (default: 400) |
+| `--color` | `string` | no | `intensity` | — | FFmpeg showspectrumpic color map (default: intensity) |
+| `--scale` | `string` | no | `log` | — | amplitude scale (lin, sqrt, cbrt, log, 4thrt, 5thrt; default: log) |
+| `--no-legend` | `boolean` | no | `false` | — | omit axis/frequency legend |
 
 ### `video-studio audio verify`
 
@@ -3792,7 +3811,10 @@ Check the API, its dependencies and local tools; exit 1 if any fails
 video-studio doctor --json
 ```
 
-No command-specific arguments.
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--local` | `boolean` | no | `false` | — | check local media dependencies without API login or network access |
+| `--media` | `boolean` | no | `false` | — | include local media tool versions, FFmpeg codecs/filters, ImageMagick formats, and missing capabilities |
 
 
 ## drafts
@@ -3948,6 +3970,40 @@ video-studio dub status <job-id> --json
 |---|---|---|---|---|---|
 | `job_id` | `string` | yes | — | — | Dub job UUID |
 | `--wait` | `boolean` | no | `false` | — | Wait until terminal status |
+
+
+## enhance
+
+Run local silence/filler trim, zoom, captions, and paired emoji/SFX in one command
+
+### `video-studio enhance`
+
+Run local silence/filler trim, zoom, captions, and paired emoji/SFX in one command
+
+```bash
+video-studio enhance <input> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `input` | `string` | yes | — | — | Local input video file path |
+| `-o`, `--output` | `string` | no | — | — | Output MP4 path (default: <input>_enhanced.mp4) |
+| `-t`, `--timestamps` | `string` | no | — | — | Optional JSON file of word timestamps |
+| `--silence-mode` | `string` | no | `natural` | `natural`, `normal`, `fast`, `extra_fast` | Silence removal pace (default: natural) |
+| `--no-silences` | `boolean` | no | `false` | — | Keep silent pauses |
+| `--no-fillers` | `boolean` | no | `false` | — | Keep filler words |
+| `--no-zoom` | `boolean` | no | `false` | — | Disable emphasis zoom |
+| `--zoom-style` | `string` | no | `smooth` | `smooth`, `linear`, `expo`, `crash`, `pulse`, `drift` | Emphasis zoom curve (default: smooth) |
+| `--style` | `string` | no | `pop` | — | Caption style or legacy preset/alias (default: pop) |
+| `--aspect` | `string` | no | `original` | `original`, `9:16`, `4:5`, `1:1`, `16:9` | Output aspect ratio (default: original) |
+| `--hook-title` | `boolean` | no | `false` | — | Burn an opening hook card |
+| `--hook-text` | `string` | no | — | — | Explicit opening hook card text |
+| `--language` | `string` | no | — | — | ISO 639-1 language hint |
+| `--no-emojis` | `boolean` | no | `false` | — | Disable keyword emoji overlays |
+| `--no-sfx` | `boolean` | no | `false` | — | Disable keyword procedural sound effects |
+| `--max-emojis` | `integer` | no | `20` | — | Maximum emoji overlays (default: 20) |
+| `--max-sfx` | `integer` | no | `15` | — | Maximum sound effect cues (default: 15) |
+| `--sfx-volume` | `number` | no | `0.6` | — | Relative SFX gain 0.05..1.0 (default: 0.6) |
 
 
 ## estimate
@@ -7281,6 +7337,21 @@ video-studio presets update <preset-id> --json
 ## production
 
 Plan a video sequence with AI production agents
+
+### `video-studio production analyze-audio`
+
+Transcribe and analyze an audio file into reviewable JSON plans
+
+```bash
+video-studio production analyze-audio <audio-path> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `audio_path` | `path` | yes | — | — | Path to the input narration audio file |
+| `--output-dir` | `path` | no | — | — | Directory to write transcript.json, visual_plan.json, and analysis_summary.json |
+| `--silence-threshold-db` | `number` | no | `-40.0` | — | Silence threshold in dBFS |
+| `--min-silence-s` | `number` | no | `0.5` | — | Minimum silence gap duration in seconds |
 
 ### `video-studio production capture`
 

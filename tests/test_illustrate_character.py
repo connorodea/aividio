@@ -16,7 +16,7 @@ from video_studio.illustrate.character import (
 from video_studio.illustrate.sanitize import UnsafeSvgError
 
 FIXTURES = Path(__file__).parent / "fixtures" / "illustrate"
-PROTOTYPE_SCENES = Path("/Users/connorodea/faceless-factory/projects/animals-mirror-test/scenes")
+PROTOTYPE_SCENES = Path(__file__).resolve().parents[1] / "apps/faceless-factory/projects/animals-mirror-test/scenes"
 BUST = (
     '<g transform="translate(960 440) scale(2.6)">'
     '<path d="M-125 270 Q-120 75 0 55 Q120 75 125 270 Z" fill="#e0857a" stroke="#1d1d1d" stroke-width="3"/>'
@@ -34,7 +34,6 @@ def test_committed_scene_passes_default_sheet(filename):
     assert report.passed, report.violations
 
 
-@pytest.mark.skipif(not PROTOTYPE_SCENES.is_dir(), reason="local prototype scenes are unavailable")
 def test_all_local_prototype_scenes_against_default_sheet():
     fragments = {path.name: path.read_text(encoding="utf-8") for path in sorted(PROTOTYPE_SCENES.glob("*.svgfrag"))}
     assert fragments

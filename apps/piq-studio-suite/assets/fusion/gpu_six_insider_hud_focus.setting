@@ -1,0 +1,87 @@
+{
+	Tools = ordered() {
+		MediaIn1 = MediaIn {
+			ExtentSet = true,
+			Inputs = {
+				GlobalIn = Input { Value = 0, },
+				GlobalOut = Input { Value = 599, },
+				Layer = Input { Value = "0", },
+			},
+			ViewInfo = OperatorInfo { Pos = { 110, 120 } },
+		},
+		GPUSixInsiderHudFocus = Transform {
+			CtrlWZoom = false,
+			NameSet = true,
+			Inputs = {
+				Center = Input {
+					SourceOp = "GPUSixInsiderHudFocusCenter",
+					Source = "Value",
+				},
+				Size = Input {
+					SourceOp = "GPUSixInsiderHudFocusSize",
+					Source = "Value",
+				},
+				FlattenTransform = Input { Value = 1, },
+				FilterMethod = Input { Value = 6, },
+				Input = Input {
+					SourceOp = "MediaIn1",
+					Source = "Output",
+				},
+			},
+			ViewInfo = OperatorInfo { Pos = { 260, 120 } },
+		},
+		GPUSixInsiderHudFocusCenter = XYPath {
+			ShowKeyPoints = false,
+			DrawMode = "ModifyOnly",
+			CtrlWZoom = false,
+			NameSet = true,
+			Inputs = {
+				X = Input {
+					SourceOp = "GPUSixInsiderHudFocusCenterX",
+					Source = "Value",
+				},
+				Y = Input {
+					SourceOp = "GPUSixInsiderHudFocusCenterY",
+					Source = "Value",
+				},
+			},
+		},
+		GPUSixInsiderHudFocusCenterX = BezierSpline {
+			SplineColor = { Red = 0, Green = 240, Blue = 255 },
+			NameSet = true,
+			KeyFrames = {
+				[0] = { 0.5, RH = { 10, 0.5 }, Flags = { Linear = false, Smooth = true } },
+				[36] = { 0.5, LH = { 22, 0.5 }, RH = { 104, 0.5 }, Flags = { Linear = false, Smooth = true } },
+				[240] = { 0.5, LH = { 172, 0.5 }, Flags = { Linear = false, Smooth = true } }
+			}
+		},
+		GPUSixInsiderHudFocusCenterY = BezierSpline {
+			SplineColor = { Red = 255, Green = 42, Blue = 133 },
+			NameSet = true,
+			KeyFrames = {
+				[0] = { 0.5, RH = { 10, 0.5 }, Flags = { Linear = false, Smooth = true } },
+				[36] = { 0.512, LH = { 22, 0.511 }, RH = { 104, 0.513 }, Flags = { Linear = false, Smooth = true } },
+				[240] = { 0.516, LH = { 172, 0.516 }, Flags = { Linear = false, Smooth = true } }
+			}
+		},
+		GPUSixInsiderHudFocusSize = BezierSpline {
+			SplineColor = { Red = 0, Green = 240, Blue = 255 },
+			NameSet = true,
+			KeyFrames = {
+				[0] = { 1.02, RH = { 10, 1.02 }, Flags = { Linear = false, Smooth = true } },
+				[36] = { 1.085, LH = { 22, 1.082 }, RH = { 104, 1.089 }, Flags = { Linear = false, Smooth = true } },
+				[240] = { 1.096, LH = { 172, 1.096 }, Flags = { Linear = false, Smooth = true } }
+			}
+		},
+		MediaOut1 = MediaOut {
+			Inputs = {
+				Index = Input { Value = "0", },
+				Input = Input {
+					SourceOp = "GPUSixInsiderHudFocus",
+					Source = "Output",
+				},
+			},
+			ViewInfo = OperatorInfo { Pos = { 420, 120 } },
+		}
+	}
+}

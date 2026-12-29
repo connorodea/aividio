@@ -272,10 +272,10 @@ def _local_caption_choice(args: argparse.Namespace):
         return None
     if emoji is not None and style is None:
         raise SystemExit("--caption-emoji needs --caption-style")
-    from video_studio.caption_styles import STYLES
+    from video_studio.caption_styles import STYLES, is_known_style
     from video_studio.pipeline import CaptionChoice
 
-    if style is not None and style not in STYLES:
+    if style is not None and not is_known_style(style):
         raise SystemExit(f"unknown caption style; choose one of {', '.join(STYLES)}")
     if font is None:
         return CaptionChoice(style=style, emoji=emoji)
@@ -517,7 +517,10 @@ def _console():
         record_to = os.environ.get("VS_CLI_RECORD")
         _CONSOLE = Console(record=bool(record_to), width=100 if record_to else None)
         if record_to:
-            atexit.register(lambda: _CONSOLE.save_svg(record_to, title="video-studio"))
+            from video_studio import cli_output
+
+            record_title = cli_output.current_context().prog
+            atexit.register(lambda: _CONSOLE.save_svg(record_to, title=record_title))
     return _CONSOLE
 
 
@@ -2380,6 +2383,7 @@ def _register_groups(sub: argparse._SubParsersAction) -> None:
     importlib.import_module("video_studio.cli_style_from_url").register(sub)
     importlib.import_module("video_studio.cli_job_events").register(sub)
     importlib.import_module("video_studio.cli_chunk_bench").register(sub)
+    importlib.import_module("video_studio.cli_enhance").register(sub)
     importlib.import_module("video_studio.cli_opportunities").register(sub)
 
 
@@ -2628,14 +2632,14 @@ def _menu(args: argparse.Namespace) -> int:
     return run(no_color=args.no_color)
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(prog: str = "video-studio") -> argparse.ArgumentParser:
     """The whole CLI parser: built-in commands and every group module. `main` runs it; tests parse with it."""
     from video_studio import cli_style
 
     parser = _StudioArgumentParser(
-        prog="video-studio",
+        prog=prog,
         description=cli_style.CLI_TAGLINE,
-        epilog=MAIN_EPILOG,
+        epilog=MAIN_EPILOG.replace("video-studio ", f"{prog} "),
         formatter_class=cli_style.WhopStyleHelpFormatter,
     )
     parser._is_root_parser = True
@@ -3153,7 +3157,7 @@ def _pre_extract_format(argv: list[str]) -> str | None:
     return None
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     import os
 
     from video_studio import cli_catalog, cli_output
@@ -3168,10 +3172,11 @@ def main(argv: list[str] | None = None) -> int:
         json_mode=pre_json,
         output_format=pre_format,
         explicit_no_input=pre_no_input,
+        prog=prog or "video-studio",
     )
 
     try:
-        parser = build_parser()
+        parser = build_parser() if prog is None else build_parser(prog=prog)
         sub = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
 
         # Handle `--llms` / `--llms-full` manifest flag at root or scoped to a top-level group.
@@ -3202,6 +3207,7 @@ def main(argv: list[str] | None = None) -> int:
             api_key=getattr(args, "api_key", None),
             idempotency_key=getattr(args, "idempotency_key", None),
             timeout=getattr(args, "client_timeout", None),
+            prog=parser.prog,
         )
         if args.no_color:
             os.environ["NO_COLOR"] = "1"
@@ -3228,6 +3234,11 @@ def main(argv: list[str] | None = None) -> int:
             raise
     finally:
         cli_output.reset_context()
+
+
+def aividio_main(argv: list[str] | None = None) -> int:
+    """Run the canonical command through the same parser, client, and execution paths."""
+    return main(argv, prog="aividio")
 
 
 if __name__ == "__main__":

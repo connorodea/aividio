@@ -12,8 +12,102 @@ from video_studio.providers.wav import save_wav_response
 log = logging.getLogger(__name__)
 
 SPEAK_URL = "https://api.fish.audio/v1/tts"
+MODELS_URL = "https://api.fish.audio/model"
 MAX_AUDIO_BYTES = 16 * 1024 * 1024
-MODELS = frozenset({"s1", "s2-pro", "s2.1-pro", "s2.1-pro-free", "drama-3"})
+MODELS = frozenset({"s1", "s2-pro", "s2.1-pro", "s2.1-pro-free", "s3-pro-free", "drama-3"})
+FISH_VOICE_PREFIX = "fish:"
+
+
+def fish_voice_id_of(voice: str | None) -> str | None:
+    """Strip an optional ``fish:`` namespace prefix from a voice reference ID."""
+    if voice is None:
+        return None
+    if not isinstance(voice, str):
+        return voice
+    if voice.startswith(FISH_VOICE_PREFIX):
+        return voice[len(FISH_VOICE_PREFIX) :]
+    return voice
+
+
+def resolve_fish_voice(channel_voice: str | None, fallback_voice: str | None) -> str | None:
+    """Resolve the effective Fish Audio reference ID: explicit override first, then server fallback.
+
+    Kokoro voice IDs (e.g. ``af_heart``) and non-``fish:`` prefixed voices are never forwarded as Fish
+    reference IDs; they fall back to ``fallback_voice``.
+    """
+    if isinstance(channel_voice, str) and channel_voice.strip():
+        raw = channel_voice.strip()
+        if raw.startswith(FISH_VOICE_PREFIX):
+            chosen = raw[len(FISH_VOICE_PREFIX) :].strip()
+            if chosen:
+                return chosen
+        else:
+            from video_studio.voices import parse_voice_id
+
+            if ":" in raw or parse_voice_id(raw) is not None:
+                log.warning("ignoring non-fish voice %r on fish_audio provider; using server default", raw)
+            else:
+                return raw
+    fallback = fish_voice_id_of(fallback_voice) if fallback_voice is not None else None
+    return fallback.strip() if isinstance(fallback, str) and fallback.strip() else None
+
+
+def list_licensed_voices(
+    api_key: str,
+    *,
+    page_size: int = 50,
+    licensed: bool = True,
+    client: httpx.Client | None = None,
+) -> list[dict[str, object]]:
+    """List public licensed Fish Audio models suitable for commercial narration."""
+    if not api_key or not api_key.strip():
+        raise ProviderError("fish audio: API key is not set", retryable=False)
+    if isinstance(page_size, bool) or not isinstance(page_size, int) or not 1 <= page_size <= 100:
+        raise ProviderError("fish audio: page_size must be between 1 and 100", retryable=False)
+    owns_client = client is None
+    http = client or httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0), follow_redirects=False)
+    try:
+        response = http.get(
+            MODELS_URL,
+            params={"licensed": "true" if licensed else "false", "page_size": page_size},
+            headers={"Authorization": f"Bearer {api_key.strip()}"},
+            follow_redirects=False,
+        )
+    except httpx.HTTPError as exc:
+        raise ProviderError("fish audio: voice listing request failed", retryable=True) from exc
+    finally:
+        if owns_client:
+            http.close()
+
+    if response.status_code != 200:
+        retryable = response.status_code == 429 or response.status_code >= 500
+        raise ProviderError(f"fish audio: HTTP {response.status_code}", retryable=retryable)
+    try:
+        payload = response.json()
+        items = payload["items"]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ProviderError("fish audio: returned an invalid voice list", retryable=False) from exc
+    if not isinstance(items, list):
+        raise ProviderError("fish audio: returned an invalid voice list", retryable=False)
+
+    voices: list[dict[str, object]] = []
+    for item in items:
+        if (
+            isinstance(item, dict)
+            and isinstance(item.get("_id"), str)
+            and isinstance(item.get("title"), str)
+            and item["_id"]
+            and item["title"]
+        ):
+            voices.append(
+                {
+                    "voice_id": item["_id"],
+                    "name": item["title"],
+                    "provider": "fish_audio",
+                    "licensed": bool(licensed),
+                }
+            )
+    return voices
 
 
 class FishBusyError(ProviderError):
@@ -48,12 +142,23 @@ class FishAudioTTS:
         backup: TTSProvider | None = None,
     ):
         self._api_key = api_key
-        self.voice = voice
+        self.voice = (
+            fish_voice_id_of(voice) if isinstance(voice, str) and voice.startswith(FISH_VOICE_PREFIX) else voice
+        )
         self.model = model
         self.speed = speed
         self._client = client
         self.backup = backup
         self._on_backup = False
+
+    def list_voices(self, *, page_size: int = 50, licensed: bool = True) -> list[dict[str, object]]:
+        """List licensed voice models from Fish Audio's public catalog."""
+        return list_licensed_voices(
+            self._api_key,
+            page_size=page_size,
+            licensed=licensed,
+            client=self._client,
+        )
 
     @property
     def active(self) -> TTSProvider:

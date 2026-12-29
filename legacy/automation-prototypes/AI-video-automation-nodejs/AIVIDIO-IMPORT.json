@@ -1,0 +1,154 @@
+{
+  "repository": "connorodea/AI-video-automation-nodejs",
+  "source_commit": "7c5e6a855ae1d7365390e750883394659a61e2b6",
+  "destination": "legacy/automation-prototypes/AI-video-automation-nodejs",
+  "excluded": [
+    {
+      "path": "music/Dark Ambient Hour Meditations .mp3",
+      "sha": "d59916f3d7b63e33e2b661cd91c3333a76d0acbc",
+      "reason": "large media retained in verified source-history archive"
+    },
+    {
+      "path": "overlays/burn_flicker.mp4",
+      "sha": "a0c7b3e26b156316207427df970f28e426608262",
+      "reason": "large media retained in verified source-history archive"
+    },
+    {
+      "path": "overlays/burn_transition.mp4",
+      "sha": "d8fcf32a89ae7d9ee5cf76ade174fd187aa958bd",
+      "reason": "large media retained in verified source-history archive"
+    },
+    {
+      "path": "overlays/grunge_film_look.mp4",
+      "sha": "4a36569676cb0391339a0fadea9942a589c08c61",
+      "reason": "large media retained in verified source-history archive"
+    },
+    {
+      "path": "overlays/lightleak_transition.mp4",
+      "sha": "abe4f241ef0cdbb98a6f304f00598e7303ec0969",
+      "reason": "large media retained in verified source-history archive"
+    },
+    {
+      "path": "overlays/lightleaks_lower_right.mp4",
+      "sha": "b990f4abfdaca823c50456cb5618302a17c16ba5",
+      "reason": "large media retained in verified source-history archive"
+    },
+    {
+      "path": "overlays/modern_film_look.mp4",
+      "sha": "5ea5087f920d2a4823dbad6511dfc117c8e4bf3c",
+      "reason": "large media retained in verified source-history archive"
+    },
+    {
+      "path": "overlays/strong_lightleak_transition.mp4",
+      "sha": "adf32f0ff93662311bea4c9a630ed97a46208110",
+      "reason": "large media retained in verified source-history archive"
+    },
+    {
+      "path": ".DS_Store",
+      "sha": "1d5ff7e4e23a1097105387b9445e81c64ce8a236",
+      "reason": "generated packaging or Mac metadata retained in archive only"
+    },
+    {
+      "path": "Transitions/FG_Transition_01_D.mp4",
+      "sha": "41c5d2eb6fd79c52e760ef68a4ef4b303cc714b5",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "Transitions/FG_Transition_01_M.mp4",
+      "sha": "de5505da00986a29a4e23a53eda65a4458bbb63f",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "Transitions/FG_Transition_02_M.mp4",
+      "sha": "85cccad96ce61443d94778d8a7281be79965eb44",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "Transitions/FG_Transition_03_M.mp4",
+      "sha": "b5e7a568de333cb8646d83183a24ad2e191b20d8",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "Transitions/FG_Transition_04_D.mp4",
+      "sha": "0ecc060d7ea3b5609894c9c7913748e30defefe3",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "Transitions/FG_Transition_04_M.mp4",
+      "sha": "369943937368f3438ce491f70481a79e046765ab",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "Transitions/FG_Transition_05_M.mp4",
+      "sha": "281e69f4a9ac4ea1461dc2d808051dabaff0e87f",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "Transitions/FG_Transition_06_M.mp4",
+      "sha": "3fe8fda14f968da639e4ffb62c5fecca1de4785c",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "Transitions/FG_Transition_07_M.mp4",
+      "sha": "927a07c8ce34984f169ba5ea155c645267e34090",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "Transitions/GE_Transition_01_S-Top.mp4",
+      "sha": "3e04926dc38c9e480aaf7811a88cee57810841cf",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "Transitions/GE_Transition_02_D.mp4",
+      "sha": "2fe8f8dda321affd1a5f1e5b47280844012fb430",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "Transitions/GE_Transition_03_S-Top.mp4",
+      "sha": "95789e092ea731f6fe2c2b29703a82fc06476304",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "Transitions/GE_Transition_04_M.mp4",
+      "sha": "80d7def70d4b87e0c933f99cbbd54ef2466997fe",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "Transitions/GE_Transition_05_N.mp4",
+      "sha": "ddad11d404162653e6883eb9194e4502158cb027",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "Transitions/GE_Transition_05_S-Top.mp4",
+      "sha": "7249b9a059f58ac3b7d360f10c14272bef112339",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "overlays/Film Burn Transition 2.mp4",
+      "sha": "708b992d0fe178a7440f3b4bbd943d7cf3f58eab",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "overlays/film_flicker_overlay.mp4",
+      "sha": "1b56d5381520e05abf8d13aa027010a54631ff69",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "overlays/film_grain.mp4",
+      "sha": "08a58dca3bc39179e3bae62ac2f8e4ca0c266b0e",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "overlays/film_shutter_transition.mp4",
+      "sha": "6fb70e97867b1f5623bd8db84a118b30b7323039",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "overlays/vhs overlay 8mm chromatic .mp4",
+      "sha": "d22a1011029de4e7d8e7e028571911ae37a3a197",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    }
+  ],
+  "history_archive": "AI-video-automation-nodejs.bundle",
+  "status": "source-preserved; superseded runtime is not installed"
+}

@@ -1,0 +1,50 @@
+{
+	Tools = ordered() {
+		MediaIn1 = MediaIn {
+			ExtentSet = true,
+			Inputs = {
+				GlobalIn = Input { Value = 0, },
+				GlobalOut = Input { Value = 359, },
+				Layer = Input { Value = "0", },
+			},
+			ViewInfo = OperatorInfo { Pos = { 110, 120 } },
+		},
+		GPUImpactPunch = Transform {
+			CtrlWZoom = false,
+			NameSet = true,
+			Inputs = {
+				Center = Input { Value = { 0.5, 0.5 }, },
+				Size = Input {
+					SourceOp = "GPUImpactPunchSize",
+					Source = "Value",
+				},
+				FlattenTransform = Input { Value = 1, },
+				FilterMethod = Input { Value = 6, },
+				Input = Input {
+					SourceOp = "MediaIn1",
+					Source = "Output",
+				},
+			},
+			ViewInfo = OperatorInfo { Pos = { 260, 120 } },
+		},
+		GPUImpactPunchSize = BezierSpline {
+			SplineColor = { Red = 255, Green = 92, Blue = 92 },
+			NameSet = true,
+			KeyFrames = {
+				[0] = { 1.0, RH = { 4, 1.0 }, Flags = { Linear = false, Smooth = true } },
+				[18] = { 1.062, LH = { 10, 1.06 }, RH = { 52, 1.066 }, Flags = { Linear = false, Smooth = true } },
+				[120] = { 1.074, LH = { 86, 1.074 }, Flags = { Linear = false, Smooth = true } }
+			}
+		},
+		MediaOut1 = MediaOut {
+			Inputs = {
+				Index = Input { Value = "0", },
+				Input = Input {
+					SourceOp = "GPUImpactPunch",
+					Source = "Output",
+				},
+			},
+			ViewInfo = OperatorInfo { Pos = { 420, 120 } },
+		}
+	}
+}

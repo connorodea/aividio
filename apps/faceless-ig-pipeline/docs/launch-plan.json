@@ -1,0 +1,171 @@
+{
+  "project": "Faceless Instagram Engine",
+  "version": "0.3.1",
+  "starter_brand": "OPERATOR DAILY",
+  "starter_niche": "Practical AI tools and business workflows",
+  "format": "1080x1350 editorial image, photo, dark gradient, white headline, lime highlight",
+  "default_slots": {
+    "timezone": "America/Denver",
+    "local_times": [
+      "11:30",
+      "17:30"
+    ]
+  },
+  "default_affiliate_interval": 5,
+  "workflow": [
+    "load_valid_checkpoint",
+    "preflight",
+    "discover_cached",
+    "rank_and_reserve_source",
+    "write_and_checkpoint",
+    "verify_and_checkpoint",
+    "select_offer",
+    "choose_layout",
+    "reuse_or_fetch_photo",
+    "render",
+    "commit_queue",
+    "repair_exports",
+    "publish",
+    "reconcile",
+    "measure"
+  ],
+  "live_inputs_required": [
+    "Instagram professional account and exact expected username",
+    "Meta app permissions and token for chosen login route",
+    "Supported Meta Graph API version",
+    "LLM API key and model available to that account",
+    "Pexels API key or explicit editorial-graphic mode",
+    "Public HTTPS media origin and VPS deployment access",
+    "Approved affiliate programs, real tracking links and program-specific permissions"
+  ],
+  "commissioning": [
+    "Run offline test suite and inspect demo images",
+    "Configure page and private environment variables",
+    "Start worker with publication disabled",
+    "Inspect sourced drafts, photos, caption and evidence records",
+    "Verify Meta account identity and quota with doctor --live",
+    "Verify public image retrieval from outside the VPS",
+    "Enable publication after account setup; inspect a real authorized post and any paid-partnership label",
+    "Verify post appears in bio page and program tracking accepts the destination",
+    "Enable insights only after account-specific insight permissions and owner checks succeed",
+    "Keep persistent state backed up and monitor the queue"
+  ],
+  "done_now": [
+    "Runnable v0.3.1 source package",
+    "Original offline rendered examples",
+    "Ranked candidates and theme/angle rotation",
+    "Source and headline duplicate suppression",
+    "Grounded writing and independent verification adapters",
+    "Persistent page/global generation budgets",
+    "Durable backoff and account cooldowns",
+    "Verified publishing identity and account binding",
+    "Prioritized due publication and unknown-outcome reconciliation",
+    "Instagram insight snapshots and JSON/CSV reporting",
+    "Namespaced commission imports with correction history",
+    "Pause/resume, health status, verified recovery and consistent backups",
+    "Docker deployment files with health checks",
+    "Written and verified generation checkpoints with separate asset attempts",
+    "Source reservations across unfinished slots and exhausted-slot starvation prevention",
+    "Three deterministic layouts and nine rendered template demos",
+    "Atomic exports with automatic bounded repair and full-history CLI repair",
+    "Published post context pages and saved-source redirects",
+    "Privacy-minimal request counters with interval coverage and concurrent-request verification",
+    "Validated backup inspection and paused restore into new or empty targets",
+    "221 passing automated tests",
+    "v0.3 release: 22 prior CLI smoke checks; v0.3.1 patch: six targeted CLI checks",
+    "Actual v0.2-to-v0.3 upgrade check: all 13 prior tables and 20 fixture rows preserved",
+    "Bounded full decoding and atomic photo writes, with legacy corrupt-cache cleanup",
+    "Publication deadline checked after preflight and intent persistence",
+    "Read-only saved-account-binding check in live diagnostics",
+    "Backups validated for restoration before final installation"
+  ],
+  "not_claimed": [
+    "Live account publishing",
+    "VPS deployment",
+    "Affiliate enrollment",
+    "Revenue",
+    "Follower growth",
+    "VideoStudio integration"
+  ],
+  "limits": {
+    "daily_generation_attempts_global": 12,
+    "daily_generation_attempts_per_page": 4,
+    "generation_attempts_per_slot": 2,
+    "note": "Attempt limits are persistent workload limits, not dollar budgets or predicted output.",
+    "asset_attempts_per_slot": 3,
+    "checkpoint_max_age_hours": 24
+  },
+  "insights": {
+    "enabled_by_default": false,
+    "default_metrics": [
+      "reach",
+      "saved",
+      "shares"
+    ],
+    "interval_hours": 6,
+    "lookback_days": 30,
+    "missing_metrics": null,
+    "sample_comparison_minimums": {
+      "published_posts": 5,
+      "paid_transactions": 3
+    },
+    "automatic_strategy_changes": false
+  },
+  "scheduled_task": {
+    "name": "Faceless Instagram Content",
+    "timezone": "America/Denver",
+    "target_local_time": "10:00",
+    "timing": "flexible daily schedule",
+    "output": "Two saved draft packages with actual images and a daily JSON manifest",
+    "same_day_behavior": "Reuse complete manifest; resume partial work",
+    "public_publication": false,
+    "prompt_file": "docs/daily-task-prompt.txt",
+    "workflow_version": "0.3.0",
+    "partial_work": "Save verified copy before image generation; persist asset progress; resume completed stages"
+  },
+  "creative_templates": [
+    "photo-headline",
+    "split",
+    "framed"
+  ],
+  "funnel": {
+    "tracking_enabled_by_default": true,
+    "counts": [
+      "post_view",
+      "source_click",
+      "offer_click"
+    ],
+    "units": "accepted GET requests",
+    "visitor_identifiers_stored": false,
+    "coverage": "Observed enabled intervals; unknown before activation or while disabled",
+    "automatic_conversion_rate": false
+  },
+  "restore": {
+    "destination": "New or empty directory only",
+    "paused_after_restore": true,
+    "credentials_restored": false,
+    "validation": [
+      "ZIP paths and sizes",
+      "Manifest SHA256",
+      "SQLite schema/integrity",
+      "Media references and decoded images"
+    ]
+  },
+  "engineering_sprint": {
+    "state": "docs/sprint-state.json",
+    "log": "docs/sprint-log.jsonl",
+    "deadline": "2026-10-27T17:51:19+00:00",
+    "timezone": "America/Denver",
+    "mode": "hourly bounded work cycles",
+    "current_release": "0.3.1",
+    "repository": "connorodea/Faceless-ig-pipeline",
+    "branch": "main",
+    "checkpoint": "Verified Git commit and non-force push, followed by remote commit verification"
+  },
+  "repository": {
+    "full_name": "connorodea/Faceless-ig-pipeline",
+    "url": "https://github.com/connorodea/Faceless-ig-pipeline",
+    "branch": "main",
+    "current_release": "0.3.1"
+  }
+}

@@ -1,0 +1,55 @@
+# Channel: Jung Wisdom (faceless, long-form philosophy)
+# Smoke-test variant — same channel, but voice_provider=say so the full pipeline
+# runs without any external TTS API keys. Used by `pipeline.py` smoke tests.
+
+channel:
+  slug: jung-wisdom
+  name: Jung Wisdom
+  niche: jungian-philosophy
+  language: en-US
+  status: prototype
+
+format_spec_ref: specs/_q15g2fEWOs.json
+
+content:
+  target_duration_min: 35
+  posting_cadence: 3x/week
+  topic_themes:
+    - shadow work
+    - individuation
+  forbidden_topics:
+    - politics
+
+narration:
+  voice_provider: say                    # macOS built-in; for offline smoke tests only
+  voice_id: "Daniel"
+  wpm_target: 138
+  pause_after_paragraph_ms: 600
+  pause_after_sentence_ms: 250
+
+visuals:
+  style: slow_ken_burns
+  avg_scene_length_s: 30
+  palette_hex: ["#0a0a14", "#0e1a2a", "#1a2438", "#2a3854", "#5a4a3a"]
+  broll_sources: [pexels]
+  broll_query_seeds: ["misty forest dawn"]
+  music_bed:
+    mood: ambient_contemplative
+    bpm_range: [50, 75]
+    license: cc0_or_owned
+
+branding:
+  intro_card_ms: 0
+  end_card_ms: 8000
+  end_card_text: "Subscribe for more reflections on the inner life."
+
+publishing:
+  youtube_account_alias: jung-wisdom
+  privacy: private
+  category_id: 22
+  default_tags: [carl jung]
+
+guardrails:
+  human_review_required: true
+  max_videos_per_day: 1
+  duplicate_topic_block_days: 30

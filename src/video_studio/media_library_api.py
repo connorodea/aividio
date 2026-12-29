@@ -186,7 +186,12 @@ async def upload_media(
     tenant_id: TenantId,
     db: DbSession,
     file: Annotated[UploadFile, File(description="Image, video clip, RGBA logo, or music audio file")],
-    category: Annotated[str, Form(description="One of: image, clip, logo, music")],
+    category: Annotated[
+        str,
+        Form(
+            description=("One of: image, clip, logo, music, transition, overlay, sound_effect, intro, outro, watermark")
+        ),
+    ],
     rights_attested: Annotated[
         bool,
         Form(description="Must be true: caller attests rights to upload and reuse this media"),
@@ -304,6 +309,32 @@ def list_media(
     except ml.MediaLibraryError as exc:
         _raise_for_library_error(exc)
     return [_item_out(item) for item in items[offset : offset + limit]]
+
+
+@router.get("/v1/media/resolve", response_model=MediaItemOut)
+def resolve_media(
+    tenant_id: TenantId,
+    category: Annotated[ml.MediaCategory, Query(description="Asset category to resolve")],
+    name: Annotated[str | None, Query(max_length=200, description="Exact or partial asset name/stem")] = None,
+    tag: Annotated[str | None, Query(max_length=64, description="Optional tag filter")] = None,
+) -> MediaItemOut:
+    """Resolve a single tenant-owned typed asset (transition, overlay, sound_effect, intro, outro, watermark, etc.)."""
+    settings = get_settings()
+    store = _object_store(settings)
+    try:
+        found = ml.find_media_by_name(
+            settings.data_dir,
+            tenant_id,
+            category=category,
+            name=name,
+            tag=tag,
+            object_store=store,
+        )
+    except ml.MediaLibraryError as exc:
+        _raise_for_library_error(exc)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "media item not found")
+    return _item_out(found[0])
 
 
 @router.get("/v1/media/items/{media_id}", response_model=MediaItemOut)

@@ -1,0 +1,8 @@
+{
+  "repository": "connorodea/InstagramFacelessAutomation",
+  "source_commit": "90960bfa03dd05ce8d1c5ead6d37af8f32a6f3aa",
+  "destination": "legacy/automation-prototypes/InstagramFacelessAutomation",
+  "excluded": [],
+  "history_archive": "InstagramFacelessAutomation.bundle",
+  "status": "source-preserved; superseded runtime is not installed"
+}

@@ -3,12 +3,7 @@
 set -euo pipefail
 branch="$(git branch --show-current)"
 
-# The primary checkout stays on main and is never committed to; work happens in worktrees.
-if [[ "$(git rev-parse --git-dir)" == "$(git rev-parse --git-common-dir)" ]]; then
-  echo "pre-commit: this is the primary checkout; it stays on main. Use a worktree:" >&2
-  echo "  wt switch -c <type>/<name>" >&2
-  exit 1
-fi
+# Aividio uses one canonical checkout. Feature branches provide isolation without another working copy.
 [[ "$branch" != "main" ]] || { echo "pre-commit: never commit on main; open a branch and a PR" >&2; exit 1; }
 
 if command -v gitleaks >/dev/null; then

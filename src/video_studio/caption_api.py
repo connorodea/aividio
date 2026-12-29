@@ -52,9 +52,10 @@ def _preview_png(style_id: str) -> bytes:
 def caption_style_preview(style_id: str) -> Response:
     """A 360x640 still of the style on a gradient, third word just spoken. Public: it holds no tenant data, so the
     dashboard can use it as a plain <img> source."""
+    from video_studio.caption_presets import is_known_caption_style
     from video_studio.caption_styles import STYLES
 
-    if style_id not in STYLES:
+    if style_id not in STYLES and not is_known_caption_style(style_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "caption style not found")
     return Response(_preview_png(style_id), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 

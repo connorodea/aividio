@@ -34,7 +34,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 from gate_shards import ShardResult, read_junit, split_shards  # noqa: E402
 
 # Ambient VS_* vars preserved into shard subprocesses (non-secret runtime paths only).
-ALLOWED_VS_ENV = frozenset({"VS_PLAYWRIGHT_MODULE", "VS_CHROMIUM_BIN"})
+ALLOWED_VS_ENV = frozenset({"VS_PLAYWRIGHT_MODULE", "VS_CHROMIUM_BIN", "VS_CHROMIUM_EXECUTABLE"})
 
 # Unprefixed provider/secret env vars scrubbed so a developer's shell never leaks into offline tests.
 SCRUBBED_PROVIDER_ENV = frozenset(
@@ -262,23 +262,27 @@ def _run_one_shard(
     shard_tmp = run_dir / f"shard-{index}-tmp"
     junit_path = run_dir / f"shard-{index}.xml"
     env = build_shard_env(os.environ, db_url=db_url, redis_url=redis_url, shard_tmp=shard_tmp)
+    env["PYTHONUNBUFFERED"] = "1"
     cmd = pytest_command_for_shard(files, junit_path, fast=fast, extra_args=extra_args)
-    proc = subprocess.Popen(
-        cmd,
-        cwd=root,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    with proc_lock:
-        active_procs.add(proc)
-    try:
-        output, _ = proc.communicate()
-    finally:
+    log_path = run_dir / f"shard-{index}.log"
+    with log_path.open("w", encoding="utf-8") as output_stream:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=root,
+            env=env,
+            stdout=output_stream,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
         with proc_lock:
-            active_procs.discard(proc)
+            active_procs.add(proc)
+        try:
+            proc.wait()
+        finally:
+            with proc_lock:
+                active_procs.discard(proc)
     secs = time.monotonic() - start
+    output = log_path.read_text(encoding="utf-8", errors="replace")
     xml_text = junit_path.read_text() if junit_path.exists() else ""
     result = read_junit(xml_text) if xml_text else None
     return ShardRun(
@@ -395,6 +399,12 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--redis-password", default="")
     parser.add_argument("--only", default="", help="Comma-separated test file paths to run instead of the full suite")
     parser.add_argument(
+        "--evidence-dir",
+        type=Path,
+        default=os.environ.get("VS_GATE_EVIDENCE_DIR") or None,
+        help="New directory outside the checkout for durable shard logs and JUnit reports",
+    )
+    parser.add_argument(
         "--verify-collection",
         action="store_true",
         help="Verify shard node IDs == serial collection without running tests",
@@ -445,13 +455,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"== collection check ({mode_label}, {len(groups)} shards): {'OK' if ok else 'MISMATCH'} ({summary})")
         return 0 if ok else 1
 
+    evidence_dir = args.evidence_dir.resolve() if args.evidence_dir else None
+    if evidence_dir is not None:
+        if evidence_dir == root or root in evidence_dir.parents:
+            print("evidence directory must be outside the source checkout", file=sys.stderr)
+            return 2
+        try:
+            evidence_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
+        except FileExistsError:
+            print("evidence directory exists; preserve it and choose a new path", file=sys.stderr)
+            return 2
+
     started = time.monotonic()
     print(
         f"== local sharded pytest ({mode_label}): {len(files)} test files in {len(groups)} shards "
-        f"(pg :{args.pg_port}, redis :{args.redis_port}, .env isolated)"
+        f"(pg :{args.pg_port}, redis :{args.redis_port}, .env isolated)",
+        flush=True,
     )
 
     run_dir = Path(tempfile.mkdtemp(prefix=f"vs-gate-{checkout}-"))
+    print(f"== live shard logs: {run_dir}/shard-*.log", flush=True)
     db_urls: list[str] = []
     active_procs: set[subprocess.Popen[str]] = set()
     proc_lock = threading.Lock()
@@ -535,7 +558,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         signal.signal(signal.SIGTERM, prev_sigterm)
         if not args.keep_databases:
             cleanup_shard_databases(db_urls)
-        shutil.rmtree(run_dir, ignore_errors=True)
+        if evidence_dir is not None:
+            for pattern in ("shard-*.log", "shard-*.xml"):
+                for report in run_dir.glob(pattern):
+                    shutil.copy2(report, evidence_dir / report.name)
+            print(f"== durable test reports: {evidence_dir}", flush=True)
+        if interrupted.is_set() or len(runs) != len(groups) or any(not r.ok(fast=args.fast) for r in runs):
+            print(f"== failure evidence retained: {run_dir}", flush=True)
+        else:
+            shutil.rmtree(run_dir, ignore_errors=True)
 
     runs.sort(key=lambda r: r.index)
     total_passed = sum(r.result.passed for r in runs if r.result)

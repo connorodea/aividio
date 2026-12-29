@@ -1,0 +1,55 @@
+{
+  "cycle_id": "2026-10-27T09-S08",
+  "verified_at": "2026-10-27T10:01:17.815420+00:00",
+  "application_version": "0.3.1",
+  "base_remote_head": "dce69b620e45252d334d28f8336f1ec5b9b39edf",
+  "lease_commit": "ab9683893ea6301c000f1c1e57f82d37818aae78",
+  "method": "Authenticated Git checkout on connected macOS; Python 3.13.13 with Pillow 12.3.0; LLM, Instagram and network behavior simulated or not called.",
+  "commands": [
+    {
+      "command": "TMPDIR=$(python3 -c 'import os; print(os.path.realpath(os.environ.get(\"TMPDIR\", \"/tmp\")))') PYTHONPATH=/tmp/faceless-ig-S07-w2WxId/bootstrap /tmp/faceless-ig-S07-w2WxId/venv13/bin/python -m unittest discover -s tests -q",
+      "tests_passed": 245,
+      "tests_failed": 0,
+      "duration_seconds": 8.93,
+      "prior_verified_tests": 237
+    },
+    {
+      "command": "/tmp/faceless-ig-S07-w2WxId/venv13/bin/python -m unittest tests.test_offer_rotation tests.test_integration -q",
+      "tests_passed": 11,
+      "tests_failed": 0,
+      "duration_seconds": 2.197
+    },
+    {
+      "command": "/tmp/faceless-ig-S07-w2WxId/venv13/bin/python -m py_compile faceless_ig/affiliate.py faceless_ig/store.py faceless_ig/engine.py tests/test_offer_rotation.py tests/test_integration.py",
+      "exit_code": 0
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "regressions": [
+    "Only currently eligible/approved/expiry-valid offers enter selection; strongest tag overlap dominates previous usage",
+    "For equal relevance, least-used recent offer wins, then oldest prior use and stable offer ID; configuration list reordering has no effect",
+    "Prior page-only posted/drafted/in-flight history is bounded to 30, excluding future, blocked, missed and non-affiliate posts",
+    "Affiliate cadence, no-tag editorial fallback, saved offer snapshot validation and disclosure preserved",
+    "Generation integration test verifies persisted same-page history changes selected offer and retains ad disclosure"
+  ],
+  "new_regression_tests": 8,
+  "source_git_blob_hashes": {
+    "faceless_ig/affiliate.py": "ae41af8fdc8ec8af58cd2611a3e6c1bdcb1201db",
+    "faceless_ig/engine.py": "cccb59a9209de9307d17a50e70bf057df831d793",
+    "faceless_ig/store.py": "92f9c73b86a8431d3cb9cc2a1a66efbd3b9f1d7f",
+    "tests/test_offer_rotation.py": "3e923f17e8458dd065332e06b1d021caee1a4eb4",
+    "tests/test_integration.py": "20cefbd349b95b2d44b70043710f15248de766c6",
+    "README.md": "4eee40b32a61e1552ef894acf334284a92d1dc8b",
+    "CHANGELOG.md": "7737e7f207bcffab3240fd8cf14230aa2ea59322"
+  },
+  "limitations": [
+    "Offline unit and mocked integration tests do not establish live Meta publishing, API reachability, affiliate enrollment or payouts",
+    "No Instagram publication, domain deployment, real user traffic, measured conversions or real affiliate commissions",
+    "Existing full test suite emits known SQLite fixture ResourceWarning messages; no failing tests",
+    "Offer rotation distributes editorial opportunities, not a statistical, revenue-based or conversion-based ranking",
+    "Historical slot comparison uses canonical ISO timestamps from the persisted queue"
+  ]
+}

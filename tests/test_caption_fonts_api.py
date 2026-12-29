@@ -87,7 +87,8 @@ def test_api_lists_twelve_plus_styles_with_previews(client, make_tenant):
     r = client.get("/v1/caption-styles", headers=h)
     assert r.status_code == 200
     rows = r.json()
-    assert len(rows) >= 12 and [s["id"] for s in rows] == list(cs.STYLES)
+    assert len(rows) >= 12 and [s["id"] for s in rows] == [s["id"] for s in cs.catalog()]
+    assert [s["id"] for s in rows[: len(cs.STYLES)]] == list(cs.STYLES)
     for s in rows:
         assert s["preview_url"] == f"/v1/caption-styles/{s['id']}/preview.png"
         assert {"font", "position", "box", "emoji", "active_word", "animation", "accent_color"} <= set(s)

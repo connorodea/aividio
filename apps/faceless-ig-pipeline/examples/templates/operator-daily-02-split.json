@@ -1,0 +1,181 @@
+{
+  "post": {
+    "brand": "OPERATOR DAILY",
+    "headline": "Your AI workflow needs a clear definition of done before it needs another agent.",
+    "highlight": "DEFINE THE FINISH LINE.",
+    "category": "BUILD SMARTER",
+    "caption": "Give each workflow a concrete outcome: a reconciled invoice, a reviewed draft, or a complete CRM record. Define the checks that decide whether the result is usable.\n\nFor a content workflow, that could mean a supported claim, an original image, readable text, and a working destination link.\n\nSave this for your next automation build.\n\nOriginal editorial advice; no performance claim or affiliate offer.",
+    "tags": [
+      "AIEngineering",
+      "WorkflowDesign",
+      "BusinessSystems"
+    ],
+    "image_query": "project planning notebook laptop",
+    "source_label": "ORIGINAL EDITORIAL • ACCEPTANCE CRITERIA",
+    "affiliate_offer_id": null
+  },
+  "layout": {
+    "width": 1080,
+    "height": 1350,
+    "format": "JPEG",
+    "mode": "RGB",
+    "bytes": 214192,
+    "background_kind": "editorial_graphic",
+    "template_id": "split",
+    "headline_font_size": 84,
+    "headline_horizontal_scale": 0.76,
+    "headline_lines": [
+      "YOUR AI WORKFLOW",
+      "NEEDS A CLEAR",
+      "DEFINITION OF DONE",
+      "BEFORE IT NEEDS",
+      "ANOTHER AGENT."
+    ],
+    "highlight_lines": [
+      "DEFINE THE FINISH LINE."
+    ],
+    "disclosure": null,
+    "disclosure_box": null,
+    "elements": [
+      {
+        "role": "brand",
+        "text": "OPERATOR DAILY",
+        "font_size": 27,
+        "box": [
+          90,
+          60,
+          349,
+          80
+        ]
+      },
+      {
+        "role": "image_label",
+        "text": "EDITORIAL GRAPHIC",
+        "font_size": 18,
+        "box": [
+          832,
+          105,
+          1014,
+          118
+        ]
+      },
+      {
+        "role": "category",
+        "text": "BUILD SMARTER",
+        "font_size": 24,
+        "box": [
+          90,
+          585,
+          309,
+          603
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "YOUR AI WORKFLOW",
+        "font_size": 84,
+        "box": [
+          66,
+          636,
+          814,
+          699
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "NEEDS A CLEAR",
+        "font_size": 84,
+        "box": [
+          66,
+          714,
+          630,
+          777
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "DEFINITION OF DONE",
+        "font_size": 84,
+        "box": [
+          66,
+          792,
+          830,
+          855
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "BEFORE IT NEEDS",
+        "font_size": 84,
+        "box": [
+          66,
+          870,
+          701,
+          933
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "ANOTHER AGENT.",
+        "font_size": 84,
+        "box": [
+          66,
+          948,
+          693,
+          1011
+        ]
+      },
+      {
+        "role": "highlight",
+        "text": "DEFINE THE FINISH LINE.",
+        "font_size": 84,
+        "box": [
+          82,
+          1060,
+          980,
+          1123
+        ]
+      },
+      {
+        "role": "source",
+        "text": "ORIGINAL EDITORIAL • ACCEPTANCE CRITERIA",
+        "font_size": 20,
+        "box": [
+          66,
+          1270,
+          531,
+          1285
+        ]
+      }
+    ],
+    "regions": [
+      {
+        "role": "image_panel",
+        "box": [
+          66,
+          150,
+          1014,
+          550
+        ]
+      },
+      {
+        "role": "highlight_panel",
+        "box": [
+          66,
+          1044,
+          1014,
+          1154
+        ]
+      },
+      {
+        "role": "title_area",
+        "box": [
+          66,
+          636,
+          1014,
+          1154
+        ]
+      }
+    ]
+  }
+}

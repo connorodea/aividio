@@ -1,0 +1,43 @@
+# secrets + envs
+.env
+.env.*
+!.env.example
+
+# python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# generated artifacts (re-creatable, anchored to repo root so nested
+# source dirs like aividio/.../templates/videos/ are NOT swallowed)
+/out/
+/data/
+aividio/data/
+/voiceovers/
+/videos/
+/captions/
+/thumbnails/
+/broll_cache/
+/assets/overlays/*
+!/assets/overlays/film_matte/
+!/assets/overlays/transitions/
+/assets/music/*/
+/scripts/*/
+/channels/*/state/
+
+# tooling
+.DS_Store
+.vscode/
+.idea/
+*.log
+*.swp
+
+# test artifacts
+.coverage
+coverage.xml
+.pytest_cache/
+
+# monid response cache (re-fetchable, sometimes large)
+specs/.monid_cache/

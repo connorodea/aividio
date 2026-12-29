@@ -448,8 +448,8 @@ def _audio_output_args(dst_path: Path, sample_rate: int) -> list[str]:
     raise AudioPolishError(f"unsupported audio polish output format: {dst_path.suffix}")
 
 
-def _video_stream_duration_s_from_probe(probe_data: dict[str, Any]) -> float | None:
-    """Return the first video stream's duration in seconds from an ffprobe dict, if positive and finite."""
+def _video_stream_end_s_from_probe(probe_data: dict[str, Any]) -> float | None:
+    """Return the first video endpoint on FFmpeg's input-relative clock, in seconds."""
     for stream in probe_data.get("streams") or ():
         if stream.get("codec_type") != "video":
             continue
@@ -457,18 +457,25 @@ def _video_stream_duration_s_from_probe(probe_data: dict[str, Any]) -> float | N
             dur = float(stream.get("duration"))  # type: ignore[arg-type]
         except (TypeError, ValueError):
             continue
-        if math.isfinite(dur) and dur > 0:
+        if not math.isfinite(dur) or dur <= 0:
+            continue
+        # Without -copyts FFmpeg subtracts the container start from all stream timestamps.
+        try:
+            origin = float((probe_data.get("format") or {}).get("start_time", 0))
+            end = float(stream.get("start_time", origin)) - origin + dur
+        except (TypeError, ValueError):
             return dur
+        return end if math.isfinite(end) and end > 0 else dur
     return None
 
 
-def _video_stream_duration_s(src_path: Path, *, timeout_s: int) -> float | None:
-    """Return the first video stream's duration in seconds when `src_path` has a video track."""
+def _video_stream_end_s(src_path: Path, *, timeout_s: int) -> float | None:
+    """Return the trim endpoint in seconds when `src_path` has a video track."""
     try:
         probe_data = _probe_json(src_path, timeout_s=min(timeout_s, 60))
     except AudioPolishError:
         return None
-    return _video_stream_duration_s_from_probe(probe_data)
+    return _video_stream_end_s_from_probe(probe_data)
 
 
 def _encode_with_af(
@@ -478,18 +485,17 @@ def _encode_with_af(
     af: str,
     sample_rate: int,
     timeout_s: int,
-    max_audio_duration_s: float | None = None,
+    max_audio_end_s: float | None = None,
 ) -> None:
     encode_args = _audio_output_args(out_path, sample_rate)
     effective_af = af
     if out_path.suffix.lower() in (".mp4", ".mov"):
-        clamp_s = (
-            max_audio_duration_s
-            if max_audio_duration_s is not None
-            else _video_stream_duration_s(src_path, timeout_s=timeout_s)
-        )
+        clamp_s = max_audio_end_s if max_audio_end_s is not None else _video_stream_end_s(src_path, timeout_s=timeout_s)
         if clamp_s is not None and math.isfinite(clamp_s) and clamp_s > 0:
-            # Prevent loudnorm resampling/lookahead and AAC padding from stretching audio past the copied video track.
+            if af.startswith("loudnorm="):
+                # Real timestamp gaps must become silence before loudnorm can introduce its own
+                # gaps on partial blocks. Keep the initial offset and clock the result by sample.
+                af = f"aresample=async=1:min_comp=0:min_hard_comp=0,{af},asettb=1/sr,asetpts=STARTPTS+N"
             effective_af = f"{af},atrim=0:{clamp_s:.6f}"
     _run_media_cmd(
         [
@@ -525,8 +531,8 @@ def _remux_processed_audio(
         probe_data = _probe_json(src_path, timeout_s=min(timeout_s, 60))
         has_video = any(s.get("codec_type") == "video" for s in probe_data.get("streams") or ())
         if has_video:
-            video_dur = _video_stream_duration_s_from_probe(probe_data)
-            af_args = ["-af", f"atrim=0:{video_dur:.6f}"] if video_dur is not None else []
+            video_end = _video_stream_end_s_from_probe(probe_data)
+            af_args = ["-af", f"atrim=0:{video_end:.6f}"] if video_end is not None else []
             _run_media_cmd(
                 [
                     _binary("ffmpeg"),
@@ -584,8 +590,8 @@ def normalize_loudness(
     checked_src = _require_input_file(src_path)
     dst = Path(dst_path)
     _audio_output_args(dst, sample_rate)
-    video_dur = (
-        _video_stream_duration_s(checked_src, timeout_s=timeout_s) if dst.suffix.lower() in (".mp4", ".mov") else None
+    video_end = (
+        _video_stream_end_s(checked_src, timeout_s=timeout_s) if dst.suffix.lower() in (".mp4", ".mov") else None
     )
 
     before = measure_loudness(
@@ -603,7 +609,7 @@ def normalize_loudness(
                 af="anull",
                 sample_rate=sample_rate,
                 timeout_s=timeout_s,
-                max_audio_duration_s=video_dur,
+                max_audio_end_s=video_end,
             )
         after_silent = measure_loudness(
             dst,
@@ -633,7 +639,7 @@ def normalize_loudness(
             af=af_linear,
             sample_rate=sample_rate,
             timeout_s=timeout_s,
-            max_audio_duration_s=video_dur,
+            max_audio_end_s=video_end,
         )
         after = measure_loudness(
             tmp_out,
@@ -650,7 +656,7 @@ def normalize_loudness(
                 af=af_dynamic,
                 sample_rate=sample_rate,
                 timeout_s=timeout_s,
-                max_audio_duration_s=video_dur,
+                max_audio_end_s=video_end,
             )
             after = measure_loudness(
                 tmp_out,
@@ -670,7 +676,7 @@ def normalize_loudness(
                     af=af_trim,
                     sample_rate=sample_rate,
                     timeout_s=timeout_s,
-                    max_audio_duration_s=video_dur,
+                    max_audio_end_s=video_end,
                 )
             after = measure_loudness(
                 tmp_out,
@@ -1249,3 +1255,96 @@ def resolve_tenant_media_path(
     if must_exist and not candidate.is_file():
         raise TenantMediaNotFoundError("resource not found")
     return candidate
+
+
+# ---------------------------------------------------------------------------
+# G83: Audio spectrogram export (frequency-over-time inspection PNG)
+# ---------------------------------------------------------------------------
+
+SPECTROGRAM_COLORS: tuple[str, ...] = (
+    "channel",
+    "intensity",
+    "rainbow",
+    "moreland",
+    "nebulae",
+    "fire",
+    "fiery",
+    "fruit",
+    "cool",
+    "magma",
+    "green",
+    "viridis",
+    "plasma",
+    "cividis",
+    "terrain",
+)
+SPECTROGRAM_SCALES: tuple[str, ...] = ("lin", "sqrt", "cbrt", "log", "4thrt", "5thrt")
+
+
+@dataclass(frozen=True)
+class SpectrogramResult:
+    """Verified output of ``generate_spectrogram``."""
+
+    output_path: Path
+    width: int
+    height: int
+    color: str
+    scale: str
+    sha256: str
+    bytes_written: int
+
+
+def generate_spectrogram(
+    audio_path: Path | str,
+    output_path: Path | str,
+    *,
+    width: int = 1200,
+    height: int = 400,
+    color: str = "intensity",
+    scale: str = "log",
+    legend: bool = True,
+    timeout_s: int = 120,
+) -> SpectrogramResult:
+    """Export a frequency-over-time spectrogram PNG for an audio or video file using FFmpeg ``showspectrumpic``."""
+    import hashlib
+
+    from PIL import Image
+
+    src = _require_input_file(Path(audio_path))
+    dst = Path(output_path)
+    w, h = int(width), int(height)
+    if not (128 <= w <= 4096) or not (128 <= h <= 4096):
+        raise ValueError("width and height must be between 128 and 4096")
+    if color not in SPECTROGRAM_COLORS:
+        raise ValueError(f"unsupported spectrogram color {color!r}; choose one of {', '.join(SPECTROGRAM_COLORS)}")
+    if scale not in SPECTROGRAM_SCALES:
+        raise ValueError(f"unsupported spectrogram scale {scale!r}; choose one of {', '.join(SPECTROGRAM_SCALES)}")
+
+    # Confirm the input actually contains an audio stream
+    probe_data = _probe_json(src, timeout_s=min(60, timeout_s))
+    if not any(s.get("codec_type") == "audio" for s in (probe_data.get("streams") or [])):
+        raise AudioPolishError(f"input has no audio stream: {src}")
+
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    legend_flag = "1" if legend else "0"
+    lavfi = f"showspectrumpic=s={w}x{h}:color={color}:scale={scale}:legend={legend_flag}"
+    with _atomic_sibling_path(dst) as staged:
+        res = _run_media_cmd(
+            [_binary("ffmpeg"), "-hide_banner", "-y", "-i", str(src), "-lavfi", lavfi, "-frames:v", "1", str(staged)],
+            timeout_s=timeout_s,
+        )
+        if res.returncode != 0 or not staged.is_file():
+            raise AudioPolishError(f"spectrogram export failed: {res.stderr[-400:]}")
+
+    with Image.open(dst) as img:
+        out_w, out_h = img.size
+    raw = dst.read_bytes()
+    return SpectrogramResult(
+        output_path=dst,
+        width=out_w,
+        height=out_h,
+        color=color,
+        scale=scale,
+        sha256=hashlib.sha256(raw).hexdigest(),
+        bytes_written=len(raw),
+    )

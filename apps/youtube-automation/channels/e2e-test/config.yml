@@ -1,0 +1,73 @@
+channel:
+  slug: e2e-test
+  name: E2E Test
+  niche: jungian-philosophy
+  language: en-US
+  status: prototype
+format_spec_ref: specs/_q15g2fEWOs.json
+content:
+  target_duration_min: 5
+  posting_cadence: 3x/week
+  topic_themes:
+  - shadow work
+  - individuation
+  - synchronicity
+  - midlife transitions
+  - dreams & the unconscious
+  - the persona vs the self
+  forbidden_topics:
+  - politics
+  - current events
+  - real-named living people
+narration:
+  voice_provider: deepgram
+  voice_id: aura-orion-en
+  wpm_target: 138
+  pause_after_paragraph_ms: 800
+  pause_after_sentence_ms: 250
+visuals:
+  style: slow_ken_burns
+  avg_scene_length_s: 12
+  palette_hex:
+  - '#0a0a14'
+  - '#0e1a2a'
+  - '#1a2438'
+  - '#2a3854'
+  - '#5a4a3a'
+  broll_sources:
+  - pexels
+  - pixabay
+  broll_query_seeds:
+  - misty forest dawn
+  - lone figure walking
+  - moonlit ocean
+  - candle flame slow
+  - old library books
+  - stormy sky
+  - winter mountain trail
+  music_bed:
+    mood: ambient_contemplative
+    bpm_range:
+    - 50
+    - 75
+    license: cc0_or_owned
+branding:
+  intro_card_ms: 0
+  end_card_ms: 8000
+  end_card_text: Subscribe for more reflections on the inner life.
+  channel_logo_path: assets/jung-wisdom/logo.png
+publishing:
+  youtube_account_alias: e2e-test
+  privacy: private
+  category_id: 22
+  default_tags:
+  - carl jung
+  - jungian psychology
+  - individuation
+  - shadow work
+  - philosophy
+  - depth psychology
+guardrails:
+  human_review_required: true
+  max_videos_per_day: 1
+  duplicate_topic_block_days: 30

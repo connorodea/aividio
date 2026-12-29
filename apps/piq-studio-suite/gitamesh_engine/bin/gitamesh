@@ -1,0 +1,9 @@
+#!/Users/nate/.gemini/venv/bin/python
+"""Shebang entrypoint for `gitamesh` (`/opt/homebrew/bin/gitamesh`)."""
+import sys
+
+sys.path.insert(0, "/Users/nate")
+from gitamesh_engine.mesh import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

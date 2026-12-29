@@ -463,7 +463,7 @@ def _stage_artifact(db: Session, tenant_id: uuid.UUID, project, states: list[dic
         checks = ["beat_times_and_source_words", "displayed_digits_match_selected_words"]
         unverified = ["editorial_judgment", "claims_and_list_counts"]
     elif isinstance(body, wf.LookStage):
-        if body.caption_style not in caption_styles.STYLES:
+        if not caption_styles.is_known_style(body.caption_style):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "unknown caption style")
         for upload_id in body.reference_upload_ids:
             upload = db.get(Upload, upload_id)
