@@ -39,8 +39,7 @@ def fish_catalog(settings: Settings, tenant_id: object | None = None) -> dict[st
         except ValueError:
             tenant_id = None
     private = settings.fish_audio_tenant_voices.get(tenant_id, {}) if isinstance(tenant_id, UUID) else {}
-    public = settings.fish_audio_public_voices if settings.tts_provider == "fish_audio" else {}
-    return public | private
+    return settings.fish_audio_public_voices | private
 
 
 def approved_fish_voice(settings: Settings, voice: str | None, tenant_id: object | None = None) -> str | None:

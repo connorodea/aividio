@@ -35,11 +35,13 @@ AIVIDIO_RELEASE_DIR=/Volumes/GDriveODEA/aividio-releases \
 ```
 
 Publishing checks the clean, synchronized `main`, runs the full gate again, builds the packages, verifies artifact
-hashes and checks all packaged `web/public` files against the release commit before pushing the tag and uploading
-a draft. Download the draft assets into one directory. From an Aividio checkout containing that commit, run
+hashes and checks the packaged dashboard assets, server deployment files and migrations against the release
+commit before pushing the tag and uploading a draft. Download the draft assets into one directory.
+From an Aividio checkout containing that commit, run
 `python scripts/release_manifest.py verify /path/to/release-manifest.json --source-root .`. This checks the
-wheel and source archive are present and detects missing, changed or extra dashboard assets. Omitting
-`--source-root` checks only the files listed in the manifest. Publish the draft when the full review passes.
+wheel and source archive are present. It checks file contents and executable bits under `web/public`, `deploy/server`
+and `migrations`, plus `alembic.ini`. The default source root is the checkout containing the script.
+Publish the draft when the full review passes.
 A failure never replaces an existing release. If upload failed after the tag was pushed, the tag can be reused only
 when it already names the exact same source commit. Use a new empty external artifact directory for that retry.
 
@@ -61,6 +63,7 @@ A production change requires the separate server preview and owner approval. Do 
 effect of a source release. Build/load both `video-studio-api:X.Y.Z` and `video-studio-web:X.Y.Z` from the release's
 exact source commit. Preserve these compatibility image names and `/opt/video-studio` so data paths do not move.
 Install the reviewed deployment/backup scripts and the release's compose file through the approved deployment plan.
+The deployer uses Python 3 to read the resolved Compose configuration and the pending upgrade record.
 
 The deployment script retains image IDs, `compose.prod.X.Y.Z.yaml`, `schema.X.Y.Z`, `CURRENT_TAG`, `PREVIOUS_TAG` and
 an append-only deployment history. Before changing an existing version, it requires the verified backup script.
@@ -70,12 +73,21 @@ database schema check. The script checks the versioned file again at each use, i
 A missing file, missing digest or mismatch stops the operation. A healthy update records the new version.
 
 On the first approved upgrade from a pre-records server such as 0.6.0, keep its saved versioned Compose file and
-both running containers. When the host has no deployment history, Compose digests, image IDs or schema records,
-the deployer hashes the saved file, checks the tagged API and web image IDs against the running containers and
-records the live database revision. It logs the adoption in `deployment-history.log` and runs the verified backup
+the running containers. With no prior retention records, the deployer compares the saved Compose configuration
+with the live PostgreSQL data mount and the API and worker media mounts. The mount type, source, destination and
+write access must match. It hashes the saved file, checks the tagged API and web image IDs against the running
+containers and records the live database revision. It logs the adoption in `deployment-history.log` and runs the verified backup
 before starting the new version or migrating. A stopped or mismatched container, an incomplete record set, or a
 missing record after adoption stops the upgrade. A server with retention records also needs its deployment history.
-Preserve these files together for recovery.
+Preserve these files together for recovery. If `CURRENT_TAG` is missing or empty and the host has deployment
+records, a PostgreSQL container or a PostgreSQL volume, recover the marker before retrying.
+
+After a verified backup, an upgrade writes `PENDING_UPGRADE` before starting the target services. This JSON file
+records the previous and target tags and the original schema. After the migration command returns, the deployer
+records the observed schema even if migration failed. If migration, startup or health checks fail, correct the
+fault and retry the same tag. The live schema must match the recorded original or post-migration schema.
+Each retry takes another uniquely named, verified backup. Keep the original pre-migration dump. A healthy
+activation records the tag and schema, appends the deployment history and then removes `PENDING_UPGRADE`.
 
 ```bash
 # On the VPS, only after the production preview and approval:
@@ -87,7 +99,7 @@ Use the actual previous version number for the second command. Manual rollback s
 live database revision to match the retained target. Automatic rollback after a failed health check has the same
 schema restriction. No database downgrade, data deletion or backup pruning is automatic.
 
-If schema revisions differ, stop and preserve both versions. Restore the verified pre-update dump to a **separate**
+If rollback would cross schema revisions, preserve both versions. Restore the verified pre-update dump to a **separate**
 database, inspect it, and plan the application/database switch with the owner. Retain the live database. A dump made
 while writes continue does not guarantee zero data loss; reconcile writes after the backup before switching.
 

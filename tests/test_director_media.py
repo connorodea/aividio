@@ -9,6 +9,9 @@ import pytest
 from PIL import Image
 
 from video_studio.director.media import PexelsStock
+from video_studio.director.models import Candidate
+from video_studio.providers import netguard
+from video_studio.providers.base import ProviderError
 
 
 def _jpeg() -> bytes:
@@ -59,7 +62,7 @@ def _client(seen: list[str], broken_preview: int | None = None) -> httpx.Client:
     ]
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(str(request.url))
+        seen.append(str(request.url.copy_with(host=request.headers["host"])))
         if request.url.path == "/videos/search":
             assert request.headers["Authorization"] == "key"
             return httpx.Response(200, json={"videos": videos})
@@ -110,6 +113,38 @@ def test_excluded_ids_are_skipped_and_fetch_downloads_once(tmp_path):
     n = len(seen)
     stock.fetch(found[0], tmp_path / "media")
     assert len(seen) == n
+
+
+@pytest.mark.parametrize("preview", [True, False])
+def test_director_download_pins_addresses_and_checks_redirects(tmp_path, monkeypatch, preview):
+    from video_studio.director.media import _thumb
+
+    checked, sent = [], []
+
+    def addresses(host, port):
+        checked.append(host)
+        if host == "unapproved.example":
+            raise ProviderError("destination refused", retryable=False)
+        return ["93.184.215.14"]
+
+    def respond(request):
+        sent.append((request.url.host, request.headers["host"]))
+        if len(sent) == 1:
+            return httpx.Response(302, headers={"Location": "https://unapproved.example/media"})
+        return httpx.Response(200, content=_jpeg())
+
+    monkeypatch.setattr(netguard, "public_addresses", addresses)
+    url = "https://stock.example/clip"
+    with httpx.Client(transport=httpx.MockTransport(respond), follow_redirects=True) as client:
+        if preview:
+            assert _thumb(client, url, tmp_path / "preview.jpg", (1080, 1920)) is None
+        else:
+            candidate = Candidate(id="clip", source="pexels", kind="video", thumb="preview.jpg", url=url)
+            with pytest.raises(ProviderError, match="refused"):
+                PexelsStock("fixture", client=client).fetch(candidate, tmp_path)
+    assert sent == [("93.184.215.14", "stock.example")]
+    assert checked == ["stock.example", "unapproved.example"]
+    assert not list(tmp_path.iterdir())
 
 
 def test_search_backs_off_on_429_and_caches_pages(tmp_path):

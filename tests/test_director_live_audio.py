@@ -94,6 +94,28 @@ def _tone_wav_bytes(
     return buf.getvalue()
 
 
+def test_fish_director_speaks_published_reference_with_other_default(tmp_path):
+    settings = Settings(tts_provider="espeak", fish_audio_public_voices={"harbor": "Harbor"})
+    sent = []
+
+    def respond(request):
+        sent.append(json.loads(request.content)["reference_id"])
+        return httpx.Response(200, content=_tone_wav_bytes(duration_s=0.5))
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        provider = FishAudioDirectorTTSProvider("fixture", settings=settings, model="s2-pro", http_client=client)
+        result = provider.synthesize_scene(
+            "Ocean habitats",
+            voice_id="fish:harbor",
+            style_instructions="",
+            out_path=tmp_path / "voice.wav",
+            budget=None,
+            cost_log=[],
+            idempotency_key="fixture",
+        )
+    assert result.path.is_file() and sent == ["harbor"]
+
+
 def _double_wrapped_wav_bytes() -> bytes:
     inner = _tone_wav_bytes(duration_s=1.0, sample_rate=24000)
     buf = io.BytesIO()

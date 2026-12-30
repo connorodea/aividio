@@ -1,6 +1,7 @@
 """Release identity, tamper detection and server recovery without touching production."""
 
 import hashlib
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -65,7 +66,11 @@ def server(tmp_path):
     (app / "images.0.7.0.ids").write_text("sha256:video-studio-api:0.7.0\nsha256:video-studio-web:0.7.0\n")
     (app / "deployment-history.log").write_text("2026-01-01T00:00:00Z none 0.7.0\n")
     backup = app / "vs-backup.sh"
-    backup.write_text("#!/bin/sh\necho 'trace> backup' >&2\nprintf verified > \"$VS_DEPLOY_APP_DIR/backup-verified\"\n")
+    backup.write_text(
+        "#!/bin/sh\nset -e\necho 'trace> backup' >&2\n"
+        'cd "$VS_DEPLOY_APP_DIR"\ndump=$(mktemp backup-dump-XXXXXX)\n'
+        'cp database-schema "$dump"\nprintf verified > backup-verified\n'
+    )
     backup.chmod(0o755)
     env = {
         **os.environ,
@@ -76,7 +81,11 @@ def server(tmp_path):
 
     def run(*args, **extra):
         result = subprocess.run(
-            ["bash", str(DEPLOY), *args], env={**env, **extra}, capture_output=True, text=True, timeout=15
+            ["bash", str(DEPLOY), *args],
+            env={**env, **extra},
+            capture_output=True,
+            text=True,
+            timeout=int(env.get("VS_TEST_DEPLOY_PROCESS_TIMEOUT_S", 15)),
         )
         # Keep command order without a filesystem write for every simulated Docker call.
         with (app / "commands").open("a") as commands:
@@ -93,6 +102,21 @@ def legacy_server(server):
     app, run = server
     (app / "CURRENT_TAG").write_text("0.6.0\n")
     (app / "compose.prod.0.7.0.yaml").rename(app / "compose.prod.0.6.0.yaml")
+    media = {"type": "volume", "source": "video_data", "target": "/data"}
+    database = {"type": "volume", "source": "pg_data", "target": "/var/lib/postgresql/data"}
+    (app / "compose.prod.0.6.0.yaml").write_text(
+        json.dumps(
+            {
+                "name": "video-studio",
+                "services": {
+                    "api": {"volumes": [media]},
+                    "worker": {"volumes": [media]},
+                    "postgres": {"volumes": [database]},
+                },
+                "volumes": {key: {"name": f"video-studio_{key}"} for key in ("video_data", "pg_data")},
+            }
+        )
+    )
     (app / "compose.prod.yaml").write_text("services: {}\n# next release\n")
     for name in ("compose.prod.0.7.0.yaml.sha256", "schema.0.7.0", "images.0.7.0.ids", "deployment-history.log"):
         (app / name).unlink()
@@ -125,6 +149,65 @@ def test_adoption_requires_matching_running_images(legacy_server, extra):
     assert "running image" in result.stdout
     assert not (app / "compose.prod.0.6.0.yaml.sha256").exists()
     assert not (app / "backup-verified").exists()
+
+
+@pytest.mark.parametrize("service", ["api", "worker", "postgres"])
+@pytest.mark.parametrize("mismatch", ["source", "target", "type", "read_only"])
+def test_adoption_checks_saved_mounts_before_recording(legacy_server, service, mismatch):
+    app, run = legacy_server
+    snapshot = app / "compose.prod.0.6.0.yaml"
+    config = json.loads(snapshot.read_text())
+    mount = config["services"][service]["volumes"][0]
+    if mismatch == "source":
+        config["volumes"][mount["source"]]["name"] = "other-data"
+    elif mismatch == "target":
+        mount["target"] = "/other"
+    elif mismatch == "type":
+        mount.update(type="bind", source="/mnt/other")
+    else:
+        mount["read_only"] = True
+    snapshot.write_text(json.dumps(config))
+    result = run("0.8.0")
+    assert result.returncode != 0 and "mount" in result.stdout
+    assert not (app / "images.0.6.0.ids").exists()
+    assert not (app / "deployment-history.log").exists()
+    assert "backup\n" not in (app / "commands").read_text()
+
+
+@pytest.mark.parametrize("marker", [None, ""])
+@pytest.mark.parametrize("evidence", ["snapshot", "history", "container", "volume"])
+def test_current_tag_required_on_initialized_host(server, marker, evidence):
+    app, run = server
+    for name in ("CURRENT_TAG", "schema.0.7.0", "images.0.7.0.ids", "compose.prod.0.7.0.yaml.sha256"):
+        (app / name).unlink()
+    if marker is not None:
+        (app / "CURRENT_TAG").write_text(marker)
+    if evidence != "snapshot":
+        (app / "compose.prod.0.7.0.yaml").unlink()
+    if evidence != "history":
+        (app / "deployment-history.log").unlink()
+    env = {"container": {"EXISTING_POSTGRES": "1"}, "volume": {"EXISTING_PG_VOLUME": "1"}}.get(evidence, {})
+    result = run("0.8.0", **env)
+    assert result.returncode != 0 and "CURRENT_TAG" in result.stdout
+    commands = (app / "commands").read_text()
+    assert "up -d" not in commands and "run --rm migrate" not in commands
+    assert not (app / "compose.prod.0.8.0.yaml").exists()
+
+
+def test_new_host_can_still_install(server):
+    app, run = server
+    for name in (
+        "CURRENT_TAG",
+        "schema.0.7.0",
+        "images.0.7.0.ids",
+        "compose.prod.0.7.0.yaml.sha256",
+        "compose.prod.0.7.0.yaml",
+        "deployment-history.log",
+    ):
+        (app / name).unlink()
+    result = run("0.8.0")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (app / "CURRENT_TAG").read_text().strip() == "0.8.0"
 
 
 @pytest.mark.parametrize("mask", range(1, 7))
@@ -299,6 +382,60 @@ def test_changed_schema_never_automatically_rolls_back_or_downgrades(server):
     assert "separate database" in result.stdout
 
 
+@pytest.mark.parametrize(
+    "fault,migrated",
+    [
+        ({"FAIL_MIGRATION": "1"}, False),
+        ({"FAIL_MIGRATION": "1"}, True),
+        ({"FAIL_START": "0.8.0"}, True),
+        ({"FAIL_VERSION": "0.8.0"}, True),
+    ],
+)
+def test_upgrade_retry_keeps_first_backup_and_records_schema(legacy_server, fault, migrated):
+    app, run = legacy_server
+    before, after = "0033", "billing_plans_v2_01"
+    (app / "database-schema").write_text(before + "\n")
+    pending = app / "PENDING_UPGRADE"
+    result = run("0.8.0", **fault, NEW_SCHEMA=after if migrated else "", OBSERVE_ATTEMPT="1")
+    assert result.returncode != 0
+    assert (app / "CURRENT_TAG").read_text().strip() == "0.6.0"
+    record = json.loads(pending.read_text())
+    assert (record["target"], record["before"], record["after"]) == ("0.8.0", before, after if migrated else before)
+    assert json.loads((app / "at-migrate").read_text()) == {**record, "after": ""}
+    if "FAIL_MIGRATION" not in fault:
+        assert json.loads((app / "at-start").read_text()) == record
+    (first_backup,) = app.glob("backup-dump-*")
+    assert first_backup.read_text().strip() == before
+
+    # Reject a different target and unrelated live revisions, preserving the attempt and the original dump.
+    assert run("0.9.0").returncode != 0
+    (app / "database-schema").write_text("unrelated\n")
+    drift = run("0.8.0")
+    assert drift.returncode != 0 and "drift" in drift.stdout
+    assert json.loads(pending.read_text()) == record
+    assert list(app.glob("backup-dump-*")) == [first_backup]
+
+    # A second failed start on the migrated schema must still compare rollback with the ORIGINAL schema.
+    (app / "database-schema").write_text(record["after"] + "\n")
+    assert run("0.8.0", NEW_SCHEMA=after, FAIL_START="0.8.0").returncode != 0
+    assert json.loads(pending.read_text())["before"] == before
+    assert "0.6.0 compose -f compose.prod.0.6.0.yaml up" not in (app / "commands").read_text()
+    expected_backups = 3
+    if not migrated:
+        (app / "database-schema").write_text(before + "\n")
+        assert run("0.8.0", FAIL_MIGRATION="1").returncode != 0
+        assert json.loads(pending.read_text())["after"] == after
+        expected_backups += 1
+    result = run("0.8.0", NEW_SCHEMA=after)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (app / "CURRENT_TAG").read_text().strip() == "0.8.0"
+    assert (app / "schema.0.8.0").read_text().strip() == after
+    assert not pending.exists()
+    assert first_backup.read_text().strip() == before
+    assert len(list(app.glob("backup-dump-*"))) == expected_backups
+    assert "downgrade" not in (app / "commands").read_text()
+
+
 def test_update_refuses_missing_verified_backup(server):
     app, run = server
     (app / "vs-backup.sh").chmod(0o644)
@@ -306,6 +443,59 @@ def test_update_refuses_missing_verified_backup(server):
     assert result.returncode == 1
     assert "verified backup" in result.stdout
     assert not (app / "running-tag").exists()
+
+
+def test_healthy_retry_finishes_interrupted_tag_promotion_once(server):
+    app, run = server
+    assert run("0.8.0", NEW_SCHEMA="schema_b").returncode == 0
+    history = app / "deployment-history.log"
+    lines = history.read_text().splitlines(keepends=True)
+    history.write_text("".join(lines[:-1]))
+    pending = app / "PENDING_UPGRADE"
+    record = json.dumps({"previous": "0.7.0", "target": "0.8.0", "before": "schema_a", "after": "schema_b"})
+    for _ in range(2):
+        pending.write_text(record)
+        assert run("0.8.0").returncode == 0
+        assert not pending.exists()
+        assert (app / "PREVIOUS_TAG").read_text().strip() == "0.7.0"
+        assert history.read_text().count("0.7.0 0.8.0\n") == 1
+    assert (app / "commands").read_text().count("run --rm migrate") == 1
+
+
+def test_compatible_manual_rollback_preserves_pending_upgrade(server):
+    app, run = server
+    assert run("0.8.0", FAIL_START="0.8.0").returncode != 0
+    pending = app / "PENDING_UPGRADE"
+    attempt = pending.read_bytes()
+    assert run("--rollback", "0.7.0").returncode == 0
+    assert pending.read_bytes() == attempt
+    assert (app / "commands").read_text().count("run --rm migrate") == 1
+
+
+def test_same_second_backups_preserve_both_dumps(server):
+    app, _ = server
+    # Map the production filesystem layout into the fixture. Every Docker call uses its Bash fake.
+    dest = app / "backups"
+    script = (ROOT / "deploy/server/vs-backup.sh").read_text()
+    for path, local in (
+        ("/opt/video-studio", app),
+        ("/var/backups/video-studio", dest),
+        ("/var/lib/node_exporter/textfile", app / "metrics"),
+    ):
+        script = script.replace(path, str(local))
+    backup = app / "backup-test.sh"
+    backup.write_text(script)
+    env = dict(
+        os.environ,
+        VS_DEPLOY_APP_DIR=str(app),
+        BASH_ENV=str(ROOT / "tests/fixtures/release_server.bash"),
+        FIXED_BACKUP_DATE="20261229T000000Z",
+    )
+    for revision in ("before", "after"):
+        (app / "database-schema").write_text(revision)
+        result = subprocess.run(["bash", str(backup)], env=env, capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0, result.stderr
+    assert sorted(path.read_text().strip() for path in dest.glob("*.dump")) == ["after", "before"]
 
 
 def test_release_tag_and_compose_cannot_be_replaced(server):

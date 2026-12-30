@@ -17,6 +17,7 @@ from pathlib import Path, PurePosixPath
 REPOSITORY = "connorodea/aividio"
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
 PINNED_FILES = ("uv.lock", "web/pnpm-lock.yaml", ".python-version", "Brewfile", "deploy/server/compose.prod.yaml")
+ARCHIVE_PATHS = ("web/public", "deploy/server", "alembic.ini", "migrations")
 
 
 def digest(path: Path) -> str:
@@ -82,12 +83,12 @@ def manifest(root: Path, version: str, assets: list[Path], *, source_commit: str
     }
 
 
-def verify_public_assets(archive: Path, root: Path, commit: str) -> None:
-    """Compare packaged dashboard files with Git objects at the release revision."""
+def verify_source_archive(archive: Path, root: Path, commit: str) -> None:
+    """Compare packaged dashboard and recovery files with Git objects at the release revision."""
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("invalid source revision")
     tree = subprocess.run(
-        ["git", "ls-tree", "-rz", "--full-tree", commit, "--", "web/public"],
+        ["git", "ls-tree", "-rz", "--full-tree", commit, "--", *ARCHIVE_PATHS],
         cwd=root,
         capture_output=True,
     )
@@ -100,10 +101,19 @@ def verify_public_assets(archive: Path, root: Path, commit: str) -> None:
         metadata, name = entry.split(b"\t", 1)
         mode, kind, oid = metadata.split()
         if mode not in (b"100644", b"100755") or kind != b"blob":
-            raise ValueError("expected regular dashboard assets in Git")
-        expected[name.decode()] = oid.decode()
-    if not expected:
+            raise ValueError("expected regular release files in Git")
+        expected[name.decode()] = (oid.decode(), mode == b"100755")
+    if not any(name.startswith("web/public/") for name in expected):
         raise ValueError("release source has no dashboard assets")
+    for name in (
+        "deploy/server/compose.prod.yaml",
+        "deploy/server/vs-deploy.sh",
+        "deploy/server/vs-backup.sh",
+        "alembic.ini",
+        "migrations/env.py",
+    ):
+        if name not in expected:
+            raise ValueError(f"release source missing {name}")
 
     prefix = archive.name.removesuffix(".tar.gz")
     with tarfile.open(archive, "r:gz") as package:
@@ -111,20 +121,20 @@ def verify_public_assets(archive: Path, root: Path, commit: str) -> None:
             path = PurePosixPath(member.name)
             if path.parts[:1] != (prefix,) or ".." in path.parts or path.as_posix() != member.name:
                 raise ValueError("unexpected source archive path")
-            if member.isdir() or path.parts[1:3] != ("web", "public"):
-                continue
             key = path.relative_to(prefix).as_posix()
-            oid = expected.pop(key, None)
-            if oid is None or not member.isfile():
-                raise ValueError("unexpected, duplicate or non-file dashboard asset")
+            if member.isdir() or not any(key == p or key.startswith(p + "/") for p in ARCHIVE_PATHS):
+                continue
+            identity = expected.pop(key, None)
+            if identity is None or not member.isfile():
+                raise ValueError(f"unexpected, duplicate or non-file release asset: {key}")
             # Git blob IDs cover the object header as well as the file bytes.
             blob = hashlib.sha1(f"blob {member.size}\0".encode(), usedforsecurity=False)
             with package.extractfile(member) as content:
                 actual = hashlib.file_digest(content, blob.copy)
-            if actual.hexdigest() != oid:
-                raise ValueError(f"dashboard asset differs from Git: {key}")
+            if (actual.hexdigest(), bool(member.mode & 0o100)) != identity:
+                raise ValueError(f"packaged asset differs from Git: {key}")
     if expected:
-        raise ValueError(f"source archive missing {len(expected)} dashboard assets, including {min(expected)}")
+        raise ValueError(f"source archive missing {len(expected)} release files, including {min(expected)}")
 
 
 def verify_assets(data: dict, directory: Path, *, source_root: Path | None = None) -> None:
@@ -152,7 +162,7 @@ def verify_assets(data: dict, directory: Path, *, source_root: Path | None = Non
         archive = f"{stem}.tar.gz"
         if archive not in seen or not any(n.startswith(stem + "-") and n.endswith(".whl") for n in seen):
             raise ValueError("release requires a matching wheel and source archive")
-        verify_public_assets(directory / archive, source_root, data["source_commit"])
+        verify_source_archive(directory / archive, source_root, data["source_commit"])
         verify_recovery_metadata(data, source_root)
 
 
@@ -198,7 +208,8 @@ def main() -> int:
     verify.add_argument(
         "--source-root",
         type=Path,
-        help="Check pinned files, migration heads and dashboard assets against the release commit",
+        default=Path(__file__).resolve().parents[1],
+        help="Checkout containing the release commit (default: this script's checkout)",
     )
     args = parser.parse_args()
     try:

@@ -14,7 +14,8 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -526,18 +527,50 @@ def validate_output_container(output_path: Path | str) -> Path:
     return dst
 
 
-def _atomic_publish(staged: Path, dst: Path) -> None:
-    """Publish *staged* to *dst* via a sibling temporary file so failed runs never leave partial output."""
+def _check_output(src: Path, dst: Path, overwrite: bool) -> None:
+    if dst.exists() and dst.samefile(src):
+        raise ValueError("output must be different from the input video")
+    if not overwrite and os.path.lexists(dst):
+        raise FileExistsError(f"output already exists: {dst} (pass --overwrite to replace it)")
+
+
+def _copy_new(src: Path, dst: Path) -> None:
+    """Copy to a path that must not exist yet, leaving nothing behind when the copy fails."""
+    with src.open("rb") as reader, dst.open("xb") as writer:
+        try:
+            shutil.copyfileobj(reader, writer)
+        except BaseException:
+            dst.unlink(missing_ok=True)
+            raise
+
+
+@contextmanager
+def _atomic_output(src: Path, dst: Path, overwrite: bool) -> Iterator[Path]:
+    """Publish the completed sibling file only after rechecking the original input."""
     dst.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{dst.stem}_", suffix=dst.suffix, dir=str(dst.parent))
     os.close(fd)
     tmp_dst = Path(tmp_name)
     try:
-        shutil.copy2(staged, tmp_dst)
-        os.replace(tmp_dst, dst)
-    except BaseException:
+        yield tmp_dst
+        _check_output(src, dst, overwrite)
+        if overwrite:
+            os.replace(tmp_dst, dst)
+        else:
+            # Also protect a destination created after the preflight check.
+            try:
+                os.link(tmp_dst, dst)
+            except FileExistsError:
+                raise
+            except OSError:  # exFAT and some network drives have no hard links
+                _copy_new(tmp_dst, dst)
+    finally:
         tmp_dst.unlink(missing_ok=True)
-        raise
+
+
+def _atomic_publish(staged: Path, dst: Path, *, src: Path, overwrite: bool) -> None:
+    with _atomic_output(src, dst, overwrite) as tmp:
+        shutil.copy2(staged, tmp)
 
 
 def enhance_video_emoji_sfx(
@@ -545,6 +578,7 @@ def enhance_video_emoji_sfx(
     words: Sequence[eo.Word | Mapping[str, Any]],
     output_path: Path | str,
     *,
+    overwrite: bool = False,
     emojis: bool = True,
     sfx: bool = True,
     max_emojis: int = 20,
@@ -559,6 +593,7 @@ def enhance_video_emoji_sfx(
     dst = validate_output_container(output_path)
     if not src.is_file():
         raise FileNotFoundError(f"Video file not found: {src}")
+    _check_output(src, dst, overwrite)
 
     width, height, duration_ms, has_audio = _probe_video(src)
     plan = detect_paired_cues(
@@ -576,8 +611,7 @@ def enhance_video_emoji_sfx(
     active_sfx_cues = tuple(c for c in plan.sfx_cues if 0 <= c.start_ms < duration_ms)
 
     if not active_emoji_cues and not active_sfx_cues:
-        if src.resolve() != dst.resolve():
-            _atomic_publish(src, dst)
+        _atomic_publish(src, dst, src=src, overwrite=overwrite)
         return EmojiSfxResult(
             output_path=dst,
             plan=plan,
@@ -619,8 +653,7 @@ def enhance_video_emoji_sfx(
             applied_sfx = len(active_sfx_cues)
 
         if emoji_idx is None and sfx_idx is None:
-            if src.resolve() != dst.resolve():
-                _atomic_publish(src, dst)
+            _atomic_publish(src, dst, src=src, overwrite=overwrite)
             return EmojiSfxResult(
                 output_path=dst,
                 plan=plan,
@@ -675,7 +708,7 @@ def enhance_video_emoji_sfx(
         if res.returncode != 0:
             raise RenderError(f"emoji/sfx render failed: {res.stderr.decode(errors='replace')[-400:]}")
         out_w, out_h, out_dur_ms, out_audio = _probe_video(staged_out)
-        _atomic_publish(staged_out, dst)
+        _atomic_publish(staged_out, dst, src=src, overwrite=overwrite)
 
     return EmojiSfxResult(
         output_path=dst,

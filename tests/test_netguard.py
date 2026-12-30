@@ -20,6 +20,55 @@ def test_public_https_is_allowed(monkeypatch):
     netguard.require_public_https("https://cdn.example/video.mp4")
 
 
+@pytest.mark.parametrize("failure", [httpx.ConnectError, httpx.ConnectTimeout])
+def test_download_tries_remaining_validated_addresses(tmp_path, monkeypatch, failure):
+    addresses = ["2606:4700:4700::1111", "93.184.215.14"]
+    lookups, sent = [], []
+    now = [0.0]
+
+    def resolve(host, port, **kwargs):
+        lookups.append((host, port))
+        return [(0, 1, 6, "", (ip, port)) for ip in addresses]
+
+    def send(request):
+        sent.append((request.url.host, request.headers["host"], request.extensions["sni_hostname"]))
+        if len(sent) == 1:
+            now[0] += 2
+            raise failure("unavailable")
+        assert 0 < request.extensions["timeout"]["connect"] <= 3
+        return httpx.Response(200, content=b"clip")
+
+    monkeypatch.setattr(netguard, "monotonic", lambda: now[0], raising=False)
+    monkeypatch.setattr(netguard, "_resolve", resolve)
+    with httpx.Client(transport=httpx.MockTransport(send), timeout=5) as client:
+        dest = netguard.download_public_https_to_file(
+            "https://cdn.example:8443/v", tmp_path / "v", max_bytes=4, client=client
+        )
+    assert lookups == [("cdn.example", 8443)]
+    assert sent == [(ip, "cdn.example:8443", "cdn.example") for ip in addresses]
+    assert dest.read_bytes() == b"clip"
+
+
+@pytest.mark.parametrize("timeout", [httpx.Timeout(5.0), httpx.Timeout(30.0, connect=5.0)])
+def test_download_stops_address_retries_at_original_deadline(tmp_path, monkeypatch, timeout):
+    now = [10.0]
+    ips = ["93.184.215.14", "1.1.1.1", "8.8.8.8"]
+    _resolve_to(monkeypatch, *ips)
+    monkeypatch.setattr(netguard, "monotonic", lambda: now[0], raising=False)
+    sent = []
+
+    def send(request):
+        sent.append(request.url.host)
+        now[0] += 3
+        raise httpx.ConnectError("unavailable")
+
+    with httpx.Client(transport=httpx.MockTransport(send), timeout=timeout) as client:
+        with pytest.raises(ProviderError) as err:
+            netguard.download_public_https_to_file("https://cdn.example/v", tmp_path / "v", max_bytes=4, client=client)
+    assert err.value.retryable and sent == ips[:2]
+    assert not (tmp_path / "v").exists()
+
+
 def test_download_pins_each_hop_and_preserves_host_and_tls_name(tmp_path, monkeypatch):
     addresses = {"media.example": "93.184.215.14", "cdn.example": "2606:4700:4700::1111"}
     resolved = []

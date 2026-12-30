@@ -3987,7 +3987,8 @@ video-studio enhance <input> --json
 | Argument | Type | Required | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `input` | `string` | yes | — | — | Local input video file path |
-| `-o`, `--output` | `string` | no | — | — | Output MP4 path (default: <input>_enhanced.mp4) |
+| `-o`, `--output` | `string` | no | — | — | Output MP4 path (default: <input filename>_enhanced.mp4) |
+| `--overwrite` | `boolean` | no | `false` | — | Replace an existing output file |
 | `-t`, `--timestamps` | `string` | no | — | — | Optional JSON file of word timestamps |
 | `--silence-mode` | `string` | no | `natural` | `natural`, `normal`, `fast`, `extra_fast` | Silence removal pace (default: natural) |
 | `--no-silences` | `boolean` | no | `false` | — | Keep silent pauses |

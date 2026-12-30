@@ -1060,7 +1060,9 @@ class AgenticDirectorEngine:
                 emit_event(event_type, stage, payload)
 
         # Enforce Fable (e) & (j) voice policy up front before any paid work runs
-        voice_policy = VoicePolicyValidator(spec.voice_model, spec.voice_id)
+        voice_policy = VoicePolicyValidator(
+            spec.voice_model, spec.voice_id, public_fish_voices=self.settings.fish_audio_public_voices
+        )
         log = ProductionLog(run_id=rid, model=spec.model, repair_model=spec.repair_model)
 
         brain = self._resolve_brain(spec, budget=cost_budget, cost_log=log.cost_log, run_id=rid)

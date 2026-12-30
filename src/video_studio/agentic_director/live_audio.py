@@ -444,7 +444,7 @@ class FishAudioDirectorTTSProvider:
         idempotency_key: str,
     ) -> TTSResult:
         del style_instructions  # Fish Speak v1 speaks `text` verbatim — never inject style prompts into `text`.
-        VoicePolicyValidator.validate_voice(voice_id)
+        VoicePolicyValidator.validate_voice(voice_id, self.model_id, self._settings.fish_audio_public_voices)
         spoken_text = (text or "").strip()
         if not spoken_text:
             raise ProviderError("fish_audio: refusing to synthesize empty narration", retryable=False)

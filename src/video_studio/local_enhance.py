@@ -12,7 +12,7 @@ import hashlib
 import json
 import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -24,7 +24,9 @@ from video_studio.caption_pipeline import CaptionOptions, Transcriber, run_capti
 from video_studio.config import Settings, get_settings
 from video_studio.emoji_sfx import (
     EmojiSfxResult,
+    _atomic_output,
     _atomic_publish,
+    _check_output,
     enhance_video_emoji_sfx,
     normalize_words,
     validate_output_container,
@@ -149,17 +151,22 @@ def run_local_enhance(
     input_video: Path | str,
     output_path: Path | str,
     *,
+    overwrite: bool = False,
     options: LocalEnhanceOptions | None = None,
     timestamps: Path | str | Sequence[eo.Word | Mapping[str, Any]] | None = None,
     transcriber: Transcriber | None = None,
     work_dir: Path | None = None,
     settings: Settings | None = None,
 ) -> LocalEnhanceResult:
-    """Run local cleanup (silence/filler trim + zoom + captions) + paired emoji/SFX in one call."""
+    """Run local cleanup, captions and paired emoji/SFX. A caller-supplied work directory must be empty.
+
+    Set `overwrite` to replace an existing output. The source video is always protected.
+    """
     src = Path(input_video)
     dst = validate_output_container(output_path)
     if not src.is_file():
         raise FileNotFoundError(f"Video file not found: {src}")
+    _check_output(src, dst, overwrite)
 
     opts = options or LocalEnhanceOptions()
     cfg = settings or get_settings()
@@ -179,24 +186,28 @@ def run_local_enhance(
 
         resolved_transcriber = _supplied_transcriber
 
-    family = sniff(src)
-    container = FAMILY_DEMUXERS[family]
-    source_sha = _sha256_file(src)
-
     managed_tmp: tempfile.TemporaryDirectory[str] | None = None
+    claim = None
     if work_dir is None:
         managed_tmp = tempfile.TemporaryDirectory(prefix="vs_local_enhance_")
         job_dir = Path(managed_tmp.name)
     else:
         job_dir = Path(work_dir)
         job_dir.mkdir(parents=True, exist_ok=True)
+        claim = job_dir / ".enhance.lock"
+        try:
+            claim.touch(exist_ok=False)
+        except FileExistsError as exc:
+            raise ValueError("enhance requires an empty work directory") from exc
 
     try:
+        if claim is not None and any(path != claim for path in job_dir.iterdir()):
+            raise ValueError("enhance requires an empty work directory")
         disable_caption_emojis = (not opts.emojis) or (opts.max_emojis <= 0)
         pipeline_result = run_caption_pipeline(
             source=src,
-            container=container,
-            source_sha=source_sha,
+            container=FAMILY_DEMUXERS[sniff(src)],
+            source_sha=_sha256_file(src),
             job_dir=job_dir,
             settings=cfg,
             options=opts.to_caption_options(),
@@ -212,23 +223,26 @@ def run_local_enhance(
 
         emoji_sfx_result: EmojiSfxResult | None = None
         if (run_overlay_emojis or opts.sfx) and out_words:
-            emoji_sfx_result = enhance_video_emoji_sfx(
-                staged_video,
-                out_words,
-                dst,
-                emojis=run_overlay_emojis,
-                sfx=opts.sfx,
-                max_emojis=remaining_emojis,
-                max_sfx=opts.max_sfx,
-                sfx_volume=opts.sfx_volume,
-                timeout_s=cfg.render_timeout_s,
-            )
+            with _atomic_output(src, dst, overwrite) as tmp:
+                overlay = enhance_video_emoji_sfx(
+                    staged_video,
+                    out_words,
+                    tmp,
+                    overwrite=True,
+                    emojis=run_overlay_emojis,
+                    sfx=opts.sfx,
+                    max_emojis=remaining_emojis,
+                    max_sfx=opts.max_sfx,
+                    sfx_volume=opts.sfx_volume,
+                    timeout_s=cfg.render_timeout_s,
+                )
+            emoji_sfx_result = replace(overlay, output_path=dst)
             width = emoji_sfx_result.width
             height = emoji_sfx_result.height
             duration_ms = emoji_sfx_result.duration_ms
             has_audio = emoji_sfx_result.has_audio
         else:
-            _atomic_publish(staged_video, dst)
+            _atomic_publish(staged_video, dst, src=src, overwrite=overwrite)
             width = int(pipeline_result.get("width") or 0)
             height = int(pipeline_result.get("height") or 0)
             duration_ms = int(pipeline_result.get("duration_ms") or 0)
@@ -245,6 +259,8 @@ def run_local_enhance(
             applied_caption_emojis=caption_emojis,
         )
     finally:
+        if claim is not None:
+            claim.unlink()
         if managed_tmp is not None:
             managed_tmp.cleanup()
 

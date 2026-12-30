@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Nightly logical backup of the Video Studio database, verified by restoring it into a throwaway Postgres.
 #   /opt/video-studio/vs-backup.sh            (run by vs-backup.timer)
-# Writes /var/backups/video-studio/video_studio-<UTC timestamp>.dump (pg_dump custom format) plus a .sha256 file.
+# Writes a uniquely named video_studio-<UTC timestamp>-*.dump (pg_dump custom format) plus a .sha256 file.
 # Nothing is deleted automatically; the disk alert (HostDiskSpaceLow) warns before space runs out.
 # Whole-server copies come from Hetzner's daily backups (hcloud server enable-backup).
 set -euo pipefail
@@ -9,8 +9,6 @@ set -euo pipefail
 APP_DIR=/opt/video-studio
 DEST=/var/backups/video-studio
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-OUT="$DEST/video_studio-$STAMP.dump"
-VERIFY_NAME="vs-backup-verify-$STAMP"
 
 log() { echo "$(date -u +%FT%TZ) $*"; }
 
@@ -19,9 +17,13 @@ mkdir -p "$DEST" && chmod 700 "$DEST"
 tag="$(cat "$APP_DIR/CURRENT_TAG")"
 compose() { VS_IMAGE_TAG="$tag" docker compose -f compose.prod.yaml "$@"; }
 
-compose exec -T postgres pg_dump -U video -d video_studio -Fc --no-owner > "$OUT.part"
-mv "$OUT.part" "$OUT"
-chmod 600 "$OUT"
+part="$(mktemp "$DEST/video_studio-$STAMP-XXXXXXXX")"
+OUT="$part.dump"
+VERIFY_NAME="vs-backup-verify-${part##*/video_studio-}"
+compose exec -T postgres pg_dump -U video -d video_studio -Fc --no-owner > "$part"
+# Publish a complete mode-600 dump without replacing even a pre-existing final name.
+ln "$part" "$OUT"
+unlink "$part"
 sha256sum "$OUT" > "$OUT.sha256"
 
 # Prove the dump restores: load it into a disposable Postgres and compare table counts with production.

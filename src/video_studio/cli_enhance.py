@@ -13,7 +13,7 @@ def _enhance(args: argparse.Namespace) -> int:
     from video_studio import cli, cli_output
 
     src = Path(args.input).expanduser()
-    out = Path(args.output).expanduser() if args.output else src.with_name(f"{src.stem}_enhanced.mp4")
+    out = Path(args.output).expanduser() if args.output else src.with_name(f"{src.name}_enhanced.mp4")
 
     try:
         opts = LocalEnhanceOptions(
@@ -38,6 +38,7 @@ def _enhance(args: argparse.Namespace) -> int:
             out,
             options=opts,
             timestamps=args.timestamps,
+            overwrite=args.overwrite,
         )
     except Exception as exc:
         return cli_output.emit_error(exc, args=args)
@@ -69,7 +70,8 @@ def register(sub: argparse._SubParsersAction) -> None:
         help="Run local silence/filler trim, zoom, captions, and paired emoji/SFX in one command",
     )
     p.add_argument("input", help="Local input video file path")
-    p.add_argument("-o", "--output", default=None, help="Output MP4 path (default: <input>_enhanced.mp4)")
+    p.add_argument("-o", "--output", default=None, help="Output MP4 path (default: <input filename>_enhanced.mp4)")
+    p.add_argument("--overwrite", action="store_true", help="Replace an existing output file")
     p.add_argument("-t", "--timestamps", default=None, help="Optional JSON file of word timestamps")
     p.add_argument(
         "--silence-mode",

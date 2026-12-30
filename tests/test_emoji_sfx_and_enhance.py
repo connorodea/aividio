@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import shutil
 import subprocess
@@ -10,6 +11,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from aividio.cli import main as aividio
 from video_studio import cli, film_sfx
 from video_studio.emoji_sfx import (
     detect_paired_cues,
@@ -20,6 +22,124 @@ from video_studio.local_enhance import LocalEnhanceOptions, run_local_enhance
 from video_studio.render import probe
 
 
+@pytest.fixture
+def copy_render(monkeypatch):
+    """Exercise the CLI and its real publisher with distinct, inexpensive render results."""
+
+    def render(*, source, job_dir, **kwargs):
+        (job_dir / "output.mp4").write_bytes(b"rendered:" + source.read_bytes())
+        return {"width": 90, "height": 160, "duration_ms": 500}
+
+    monkeypatch.setattr("video_studio.local_enhance.run_caption_pipeline", render)
+
+
+def test_enhance_default_names_and_explicit_overwrite(tmp_path, capsys, copy_render):
+    outputs = []
+    for name in ("take.mov", "take.mp4"):
+        src = tmp_path / name
+        src.write_bytes(b"0000ftyp" + name.encode())
+        assert aividio(["--json", "enhance", str(src)]) == 0
+        outputs.append(Path(json.loads(capsys.readouterr().out)["output"]))
+    assert outputs[0] != outputs[1]
+    original = outputs[0].read_bytes()
+    args = ["enhance", str(src), "--output", str(outputs[0])]
+    assert aividio(args) != 0
+    assert outputs[0].read_bytes() == original
+    assert aividio([*args, "--overwrite"]) == 0
+    assert outputs[0].read_bytes() == b"rendered:" + src.read_bytes()
+
+
+@pytest.mark.parametrize("alias", ["same", "symlink", "hardlink"])
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_enhance_never_replaces_input(tmp_path, copy_render, alias, overwrite):
+    src = tmp_path / "take.mp4"
+    original = b"0000ftyporiginal"
+    src.write_bytes(original)
+    dst = src if alias == "same" else tmp_path / "alias.mp4"
+    if alias == "symlink":
+        dst.symlink_to(src)
+    elif alias == "hardlink":
+        dst.hardlink_to(src)
+    args = ["enhance", str(src), "-o", str(dst)]
+    assert aividio(args + (["--overwrite"] if overwrite else [])) != 0
+    assert dst.samefile(src) and src.read_bytes() == original
+
+
+def test_emoji_sfx_publisher_requires_overwrite_and_protects_input(tmp_path, monkeypatch):
+    src, dst = tmp_path / "in.mp4", tmp_path / "out.mp4"
+    src.write_bytes(b"original")
+    dst.write_bytes(b"saved")
+    monkeypatch.setattr("video_studio.emoji_sfx._probe_video", lambda _: (90, 160, 500, True))
+    with pytest.raises(FileExistsError):
+        enhance_video_emoji_sfx(src, [], dst)
+    assert dst.read_bytes() == b"saved"
+    enhance_video_emoji_sfx(src, [], dst, overwrite=True)
+    assert dst.read_bytes() == b"original"
+    dst.unlink()
+    dst.hardlink_to(src)
+    with pytest.raises(ValueError, match="input"):
+        enhance_video_emoji_sfx(src, [], dst, overwrite=True)
+    assert dst.samefile(src)
+
+
+def test_enhance_preserves_output_created_during_render(tmp_path, monkeypatch):
+    src, dst = tmp_path / "take.mp4", tmp_path / "result.mp4"
+    src.write_bytes(b"0000ftyporiginal")
+
+    def render(*, job_dir, **kwargs):
+        dst.write_bytes(b"other render")
+        (job_dir / "output.mp4").write_bytes(b"this render")
+        return {}
+
+    monkeypatch.setattr("video_studio.local_enhance.run_caption_pipeline", render)
+    with pytest.raises(FileExistsError):
+        run_local_enhance(src, dst)
+    assert dst.read_bytes() == b"other render"
+
+
+def test_overlay_publication_rechecks_original_input(tmp_path, monkeypatch):
+    src, dst = tmp_path / "take.mp4", tmp_path / "result.mp4"
+    src.write_bytes(b"0000ftyporiginal")
+
+    def render(*, job_dir, **kwargs):
+        (job_dir / "output.mp4").write_bytes(b"captioned")
+        (job_dir / "captions.json").write_text(
+            json.dumps({"pages": [{"words": [{"text": "plain", "start_ms": 100, "end_ms": 400}]}]})
+        )
+        return {}
+
+    def probe(_):
+        dst.hardlink_to(src)
+        return 90, 160, 500, True
+
+    monkeypatch.setattr("video_studio.local_enhance.run_caption_pipeline", render)
+    monkeypatch.setattr("video_studio.emoji_sfx._probe_video", probe)
+    with pytest.raises(ValueError, match="input"):
+        run_local_enhance(src, dst, overwrite=True)
+    assert dst.samefile(src)
+
+
+def test_enhance_refuses_reused_work_directory(tmp_path):
+    work = tmp_path / "work"
+    opts = LocalEnhanceOptions(remove_silences=False, remove_fillers=False, zoom=False, emojis=False, sfx=False)
+    source = _make_sample_mp4(tmp_path / "first.mp4", duration_s=1.5, width=288, height=512, timeout_s=120)
+    words = [{"word": "test", "start": 0.2, "end": 0.7}]
+    first = run_local_enhance(source, tmp_path / "one.mp4", work_dir=work, options=opts, timestamps=words)
+    original = first.output_path.read_bytes()
+    assert original != source.read_bytes()
+    streams = probe(first.output_path)["streams"]
+    video = next(stream for stream in streams if stream["codec_type"] == "video")
+    assert (video["codec_name"], video["width"], video["height"]) == ("h264", 288, 512)
+    assert any(stream["codec_name"] == "aac" for stream in streams)
+    assert 1400 <= first.duration_ms <= 1600
+    captions = json.loads((work / "captions.json").read_text())
+    assert [word["text"] for page in captions["pages"] for word in page["words"]] == ["test"]
+    with pytest.raises(ValueError, match="empty"):
+        run_local_enhance(first.output_path, tmp_path / "two.mp4", work_dir=work, options=opts, timestamps=words)
+    assert first.output_path.read_bytes() == original
+    assert not (tmp_path / "two.mp4").exists()
+
+
 def _make_sample_mp4(
     path: Path,
     *,
@@ -27,6 +147,7 @@ def _make_sample_mp4(
     width: int = 1080,
     height: int = 1920,
     with_audio: bool = True,
+    timeout_s: int = 30,
 ) -> Path:
     ffmpeg = shutil.which("ffmpeg")
     assert ffmpeg is not None
@@ -52,7 +173,7 @@ def _make_sample_mp4(
     else:
         cmd += ["-an"]
     cmd += ["-f", "mp4", str(path)]
-    subprocess.run(cmd, check=True, capture_output=True, timeout=30)
+    subprocess.run(cmd, check=True, capture_output=True, timeout=timeout_s)
     return path
 
 
@@ -338,13 +459,13 @@ def test_enhance_webm_defaults_to_mp4_validates_container_and_publishes_atomical
         encoding="utf-8",
     )
 
-    # 1. Implicit output path on WebM input must default to clip_enhanced.mp4 and succeed
+    # 1. Preserve the input filename and publish an MP4.
     capsys.readouterr()
     rc = cli.main(["--json", "enhance", str(src_webm), "-t", str(ts_file), "--no-silences", "--no-zoom"])
     out_text = capsys.readouterr().out
     assert rc == 0, out_text
     payload = json.loads(out_text)
-    expected_mp4 = tmp_path / "clip_enhanced.mp4"
+    expected_mp4 = tmp_path / "clip.webm_enhanced.mp4"
     assert Path(payload["output"]) == expected_mp4
     assert expected_mp4.is_file() and expected_mp4.stat().st_size > 1000
     assert not (tmp_path / "clip_enhanced.webm").exists()
@@ -498,3 +619,22 @@ def test_enhance_no_emojis_and_max_emojis_apply_to_both_caption_and_overlay_pass
     cap1_payload = json.loads(capsys.readouterr().out)
     assert rc_cap1 == 0
     assert cap1_payload["applied_emojis"] <= 1
+
+
+def test_output_publishes_without_hard_links_and_still_refuses_an_existing_file(tmp_path, monkeypatch):
+    from video_studio import emoji_sfx
+
+    def no_links(*_args, **_kwargs):
+        raise OSError(errno.ENOTSUP, "Operation not supported")
+
+    monkeypatch.setattr(emoji_sfx.os, "link", no_links)
+    src, staged, dst = tmp_path / "in.mp4", tmp_path / "staged.mp4", tmp_path / "out.mp4"
+    src.write_bytes(b"source")
+    staged.write_bytes(b"result")
+    emoji_sfx._atomic_publish(staged, dst, src=src, overwrite=False)
+    assert dst.read_bytes() == b"result"
+    staged.write_bytes(b"second")
+    with pytest.raises(FileExistsError):
+        emoji_sfx._atomic_publish(staged, dst, src=src, overwrite=False)
+    assert dst.read_bytes() == b"result"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["in.mp4", "out.mp4", "staged.mp4"]

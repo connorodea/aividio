@@ -148,7 +148,8 @@ def test_g65_materialize_pixabay_image_through_cost_budget(tmp_path: Path, monke
                     ]
                 },
             )
-        if url == "https://cdn.pixabay.com/909.png":
+        # The download connects to the checked address and names the real host in the Host header.
+        if url == "https://93.184.216.34/909.png" and request.headers["host"] == "cdn.pixabay.com":
             return httpx.Response(200, content=png)
         raise AssertionError(f"Unhandled mock URL: {request.method} {url}")
 

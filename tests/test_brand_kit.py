@@ -90,13 +90,13 @@ def test_two_processes_upgrade_an_existing_brand_kit_catalog(tmp_path):
         conn.execute("BEGIN IMMEDIATE")
         peer.start()
         try:
-            assert waiting.wait(10)
+            assert waiting.wait(60)  # a spawned interpreter starts slowly on a loaded machine
             conn.execute("ALTER TABLE brand_kits ADD COLUMN watermark_json TEXT")
             conn.execute("ALTER TABLE brand_kits ADD COLUMN lower_third_json TEXT")
             conn.commit()
         finally:
             conn.rollback()
-            peer.join(15)
+            peer.join(60)
     assert peer.exitcode == 0
 
 

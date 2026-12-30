@@ -43,6 +43,46 @@ def test_fish_admission_refuses_foreign_reference(monkeypatch):
     api._check_voice(None, owner, "fish:my-voice")
 
 
+def test_explicit_fish_uses_public_and_only_this_tenants_voices():
+    from video_studio.agentic_director.providers import VoicePolicyError, VoicePolicyValidator
+    from video_studio.providers.fish_audio_tts import approved_fish_voice
+
+    owner, other = uuid.uuid4(), uuid.uuid4()
+    cfg = Settings(
+        tts_provider="espeak",
+        fish_audio_public_voices={"harbor": "Harbor"},
+        fish_audio_tenant_voices={owner: {"mine": "Mine"}},
+    )
+    for tenant in (owner, other):
+        assert approved_fish_voice(cfg, "fish:harbor", tenant) == "harbor"
+    assert approved_fish_voice(cfg, "mine", owner) == "mine"
+    with pytest.raises(ProviderError, match="approved"):
+        approved_fish_voice(cfg, "mine", other)
+    with pytest.raises(VoicePolicyError):
+        VoicePolicyValidator("deepgram", "harbor", public_fish_voices=cfg.fish_audio_public_voices)
+
+
+def test_explicit_fish_director_admission_with_other_default(client, make_tenant, monkeypatch):
+    owner, _ = make_tenant()
+    _, headers = make_tenant()
+    cfg = Settings(
+        tts_provider="espeak",
+        fish_audio_public_voices={"harbor": "Harbor"},
+        fish_audio_tenant_voices={owner: {"mine": "Mine"}},
+    )
+    monkeypatch.setattr("video_studio.director_api.get_settings", lambda: cfg)
+    body = {
+        "brief": "Ocean habitats",
+        "duration_s": 8,
+        "budget_usd": 0.5,
+        "offline_fixture": True,
+        "voice_model": "fish:s2-pro",
+    }
+    for voice, status in (("mine", 422), ("harbor", 201)):
+        result = client.post("/v1/director/runs", headers=headers, json={**body, "voice_id": voice})
+        assert result.status_code == status, result.text
+
+
 def test_fish_job_admission_uses_only_published_or_owned_voices(client, make_tenant, monkeypatch):
     owner_id, owner = make_tenant()
     _, other = make_tenant()

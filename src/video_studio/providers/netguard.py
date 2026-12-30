@@ -13,6 +13,7 @@ import tempfile
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
+from time import monotonic
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -121,6 +122,38 @@ def _format_http_error(exc: httpx.HTTPError, redact: Callable[[str], str] | None
     return redact(msg) if redact is not None else msg
 
 
+def _remaining(deadline: float) -> float:
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise httpx.TimeoutException("download timed out")
+    return remaining
+
+
+def _open_pinned(http: httpx.Client, logical: httpx.URL, timeout: httpx.Timeout, deadline: float) -> httpx.Response:
+    host, port = https_destination(str(logical))
+    connect_deadline = min(deadline, monotonic() + timeout.connect) if timeout.connect is not None else deadline
+    addresses = public_addresses(host, port)
+    for index, ip in enumerate(addresses):
+        remaining = _remaining(deadline)
+        limits = {
+            key: min(value, remaining) if value is not None else remaining for key, value in timeout.as_dict().items()
+        }
+        # Reserve connect time for the other checked addresses if one route times out.
+        limits["connect"] = _remaining(connect_deadline) / (len(addresses) - index)
+        request = httpx.Request(
+            "GET",
+            logical.copy_with(host=ip),
+            headers={"Host": logical.netloc, "Connection": "close"},
+            extensions={"sni_hostname": host, "timeout": limits},
+        )
+        try:
+            return http.send(request, auth=None, stream=True, follow_redirects=False)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            if index + 1 == len(addresses):
+                raise
+    raise AssertionError("public_addresses returned no addresses")
+
+
 def download_public_https_to_file(
     url: str,
     dest: Path,
@@ -146,21 +179,17 @@ def download_public_https_to_file(
         trust_env=False,
         limits=httpx.Limits(max_keepalive_connections=0),
     )
+    request_timeout = timeout or http.timeout
+    # Share the connection budget across addresses and redirects. Once connected, HTTPX bounds
+    # network reads separately, so local disk writes do not consume another address's allowance.
+    budget = max((value for value in request_timeout.as_dict().values() if value is not None), default=60.0)
+    deadline = monotonic() + budget
     try:
         for hop in range(max_redirects + 1):
             try:
                 logical = httpx.URL(current)
-                host, port = https_destination(str(logical))
-                ip = public_addresses(host, port)[0]
-                # The socket uses the checked IP. Each TLS handshake and Host header names the logical origin,
-                # even for two redirects to different hosts on the same IP. Do not share cookies between them.
-                request = httpx.Request(
-                    "GET",
-                    logical.copy_with(host=ip),
-                    headers={"Host": logical.netloc, "Connection": "close"},
-                    extensions={"sni_hostname": host},
-                )
-                with closing(http.send(request, auth=None, stream=True, follow_redirects=False)) as response:
+                with closing(_open_pinned(http, logical, request_timeout, deadline)) as response:
+                    _remaining(deadline)
                     if response.status_code in _REDIRECT_STATUSES:
                         location = response.headers.get("location")
                         if not location:
