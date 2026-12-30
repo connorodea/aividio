@@ -1,0 +1,243 @@
+<title>AIVIDIO System Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: dusk-lit signal-flow sheet in glass; access at top, tools at bottom, feedback loop on the left rail, state on the right rail. Single dark look by choice. */
+:root {
+  color-scheme: dark;
+  --bg: #121212;
+  --bg-2: #191919;
+  --ink: rgba(255,255,255,.9);
+  --muted: rgba(255,255,255,.55);
+  --faint: rgba(255,255,255,.06);
+  --glass: rgba(255,255,255,.04);
+  --glass-hi: rgba(255,255,255,.1);
+  --wire: rgba(255,255,255,.28);
+  --accent: #d87756;
+  --tint: rgba(194,255,249,.13);
+  --built: #8fd8b0;
+  --built-fill: rgba(143,216,176,.07);
+  --partial: #e8c27a;
+  --partial-fill: rgba(232,194,122,.08);
+  --gap: #d87756;
+  --gap-fill: rgba(216,119,86,.06);
+  --display: "Outfit", Arial, sans-serif;
+  --body: "Outfit", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.55; font-weight: 400; }
+body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background: radial-gradient(60% 45% at 50% -5%, rgba(216,119,86,.22), transparent 70%),
+              radial-gradient(40% 35% at 85% 10%, var(--tint), transparent 70%),
+              linear-gradient(180deg, #1b1a1d 0%, var(--bg) 55%); }
+body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .07;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+.wrap { position: relative; z-index: 1; max-width: 1120px; margin: 0 auto; padding-inline: 16px; padding-block: 56px 64px; display: grid; gap: 28px; }
+header { display: grid; gap: 18px; justify-items: center; text-align: center; }
+h1 { font-family: var(--display); font-weight: 400; font-size: clamp(36px, 6.4vw, 64px); line-height: 1.05; letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.meta { font-size: 14px; color: var(--muted); margin: 0; }
+.legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; font-size: 13px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; background: var(--glass); border: 1px solid var(--faint); }
+.sw { width: 8px; height: 8px; border-radius: 999px; }
+.sw.built { background: var(--built); } .sw.partial { background: var(--partial); } .sw.gap { background: var(--gap); }
+.sheet { background: rgba(25,25,25,.55); backdrop-filter: blur(10px); border: 1px solid var(--faint); border-radius: 12px; overflow-x: auto; }
+svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.node { cursor: pointer; }
+.node:focus { outline: none; }
+.node rect.box { transition: fill .2s ease; }
+.node:hover rect.box { fill: var(--glass-hi); }
+.node:focus-visible rect.box, .node.sel rect.box { stroke-width: 2.4; fill: var(--glass-hi); }
+.lower { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 20px; align-items: start; }
+@media (max-width: 760px) { .lower { grid-template-columns: 1fr; } }
+.panel { background: rgba(25,25,25,.6); backdrop-filter: blur(10px); border: 1px solid var(--faint); border-radius: 12px; padding: 22px 24px; display: grid; gap: 10px; min-width: 0; }
+.panel h2 { font-family: var(--display); font-weight: 500; font-size: 30px; letter-spacing: -0.02em; margin: 0; line-height: 1.1; }
+.panel h3 { font-family: var(--mono); font-size: 11.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin: 0; font-weight: 500; }
+.pill { justify-self: start; font-size: 12.5px; font-weight: 500; padding: 3px 10px; border-radius: 6px; }
+.pill.built { color: #0f1a14; background: var(--built); }
+.pill.partial { color: #1d1606; background: var(--partial); }
+.pill.gap { color: #1e0f0a; background: var(--gap); }
+.panel p { margin: 0; max-width: 62ch; color: var(--ink); }
+.ref { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--faint); vertical-align: top; }
+th { font-family: var(--mono); font-weight: 500; font-size: 11.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); width: 2.5em; }
+td.t { font-family: var(--mono); font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.tablebox { overflow-x: auto; }
+.hint { font-size: 13.5px; color: var(--muted); margin: 0; text-align: center; }
+@media (prefers-reduced-motion: no-preference) { .flow { stroke-dasharray: 5 6; animation: run 1.4s linear infinite; } @keyframes run { to { stroke-dashoffset: -11; } } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <p class="eyebrow">AIVIDIO.com · target architecture</p>
+      <h1>How AIVIDIO agents make video</h1>
+      <p class="meta">From Connor's sketch, 2026-11-06 · status as of 2026-11-06</p>
+    </div>
+    <div class="legend" aria-label="Legend">
+      <span class="chip"><span class="sw built"></span>Built</span>
+      <span class="chip"><span class="sw partial"></span>Partial, paused or in progress</span>
+      <span class="chip"><span class="sw gap"></span>Not built</span>
+    </div>
+  </header>
+
+  <div class="sheet"><svg id="map" viewBox="0 0 1000 1130" role="img" aria-label="AIVIDIO architecture diagram"></svg></div>
+  <p class="hint">Select any box to see what it does and where it is tracked. The animated line on the left is the feedback loop.</p>
+
+  <div class="lower">
+    <section class="panel" id="detail" aria-live="polite"></section>
+    <section class="panel">
+      <h3>Gaps, in build order</h3>
+      <div class="tablebox"><table>
+        <thead><tr><th>#</th><th>Gap</th><th>Needs first</th><th>Tracker</th></tr></thead>
+        <tbody>
+          <tr><td class="n">1</td><td>Resume Hermes</td><td>OpenRouter credit</td><td class="t">PHASE2.md</td></tr>
+          <tr><td class="n">2</td><td>DaVinci Resolve Studio as the main engine</td><td>Licensed render host</td><td class="t">new</td></tr>
+          <tr><td class="n">3</td><td>YouTube Analytics ingestion</td><td>Publication records</td><td class="t">VS-12-007</td></tr>
+          <tr><td class="n">4</td><td>Trend and idea research</td><td>Nothing</td><td class="t">VS-09-008</td></tr>
+          <tr><td class="n">5</td><td>Webhook starts a cascade</td><td>Hermes live</td><td class="t">new</td></tr>
+          <tr><td class="n">6</td><td>Recommendations with confidence</td><td>Analytics data</td><td class="t">new</td></tr>
+          <tr><td class="n">7</td><td>Human feedback capture</td><td>#3, #6</td><td class="t">new</td></tr>
+          <tr><td class="n">8</td><td>Slack access point</td><td>Hermes live</td><td class="t">spec §11</td></tr>
+          <tr><td class="n">9</td><td>Nate agent</td><td>Connor's decision</td><td class="t">open</td></tr>
+          <tr><td class="n">10</td><td>One shared DB</td><td>Nothing</td><td class="t">new</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+  </div>
+</div>
+
+<script>
+const N = [
+  {id:"products", x:330, y:18, w:340, h:58, t:"AIVIDIO.com", s:"FilmFusion · AnimationUnlimited", st:"built", tag:"products",
+   d:"The two products under one brand. Both reach the agent system through the same access points and the same API.", r:"Brand: AIVIDIO"},
+  {id:"telegram", x:230, y:118, w:160, h:52, t:"Telegram", s:"alerts + commands", st:"built",
+   d:"Connor's access point. The orchestrator sends lane alerts and needs-Connor items here.", r:"tg-alert · hermes send"},
+  {id:"slack", x:420, y:118, w:160, h:52, t:"Slack", s:"access point", st:"gap",
+   d:"Second access point from the sketch. Not built. The spec lists it as an open choice.", r:"orchestrator spec §11"},
+  {id:"webhook", x:610, y:118, w:160, h:52, t:"Webhook trigger", s:"starts a cascade", st:"gap",
+   d:"An outside event (a new upload, a trend alert) starts a full plan without a person. Today only a 10-minute tick starts work.", r:"new"},
+  {id:"hermes", x:280, y:218, w:440, h:62, t:"Hermes parent orchestrator", s:"hermes-1 · 10-min tick · lanes-mcp · PAUSED", st:"partial",
+   d:"The always-on brain. It knows every lane, launches new ones, relaunches dead ones and asks Connor only for Connor-only calls. Installed, but paused: OpenRouter credit was negative.", r:"docs/PHASE2.md · cron 1d29c4d09265"},
+  {id:"connor", x:220, y:328, w:200, h:62, t:"Connor agent", s:"parent · plans work", st:"built",
+   d:"Connor's parent agent. It turns goals into plans and hands slices to child agents.", r:"lanes/ · Claude loops"},
+  {id:"gitamesh", x:440, y:341, w:120, h:36, t:"gitamesh", s:"", st:"built", small:true,
+   d:"The mesh between parent agents: path locks, task claims and messages, so two agents never edit the same files.", r:"repo 747a51e7…"},
+  {id:"nate", x:580, y:328, w:200, h:62, t:"Nate agent", s:"second parent", st:"gap",
+   d:"A second parent agent from the sketch. Not in the current spec, which has one orchestrator. Open question: its own lanes and budget, or a tenant agent under Hermes?", r:"open question"},
+  {id:"plan", x:220, y:428, w:560, h:42, t:"Plan creation", s:"", st:"built", small:true,
+   d:"Parents split a goal into independent slices. Research and recommendations feed in from the left.", r:"orchestrate skill · TASKS.yaml"},
+  {id:"sub1", x:220, y:518, w:125, h:62, t:"Sub 1", s:"Mac · claude -p", st:"built",
+   d:"Detached Claude lanes on the Mac, logged under the Toshiba lanes folder.", r:"adapter: mac"},
+  {id:"sub2", x:365, y:518, w:125, h:62, t:"Sub 2", s:"Modal pool", st:"built",
+   d:"Burst workers on Modal for wide fan-out.", r:"adapter: modal"},
+  {id:"sub3", x:510, y:518, w:125, h:62, t:"Sub 3", s:"VPS shell", st:"built",
+   d:"Shell lanes on hermes-1 and the video-studio server.", r:"adapter: vps"},
+  {id:"sub4", x:655, y:518, w:125, h:62, t:"Sub 4", s:"OpenRouter fleet", st:"built",
+   d:"Parallel DeepSeek V4.1 Flash workers through opencode. They build and commit; a Claude agent verifies and merges.", r:"lanes/orch-fleet"},
+  {id:"gateway", x:250, y:628, w:500, h:58, t:"API gateway", s:"/v1 · API keys · tenants · rate tiers · quotas", st:"built",
+   d:"Every child calls this one front door. Auth, tenant isolation, rate limits and quotas apply to every lane.", r:"api.py · ratelimit.py · quotas.py"},
+  {id:"vapi", x:250, y:728, w:300, h:62, t:"Video editing API", s:"REST + MCP · 31 tools", st:"built",
+   d:"Async jobs for render, edit, captions, reframe, translate, B-roll and publish. Same surface as MCP tools for agents.", r:"docs/API.md · mcp_server.py"},
+  {id:"graphql", x:570, y:728, w:180, h:62, t:"GraphQL", s:"/v1/graphql · building", st:"partial",
+   d:"One query language over jobs, agent runs, assets, channels and costs. Being built now by parallel OpenRouter workers.", r:"feat/graphql-api"},
+  {id:"agent", x:380, y:828, w:240, h:62, t:"AI agent", s:"permissions · memory · schedules · costs", st:"built",
+   d:"The video-editing agent. It plans edits, asks before risky tools, remembers per-account notes and reports cost.", r:"src/video_studio/agent"},
+  {id:"tools", x:250, y:1048, w:160, h:62, t:"Tools", s:"captions · cuts · reframe · augment", st:"built",
+   d:"Captions (22 looks), cuts, bad-take removal, reframe, diarization, translation.", r:"captions.py · edit_ops.py"},
+  {id:"overlays", x:420, y:1048, w:160, h:62, t:"Overlays", s:"B-roll · zoom · hooks · augment", st:"built",
+   d:"B-roll cutaways, magic-zoom punches, hook titles.", r:"broll.py · effects.py"},
+  {id:"assets", x:590, y:1048, w:160, h:62, t:"Asset library", s:"tenant clips · augment", st:"built",
+   d:"Tenant clips searched before stock, with upload, list and delete over the API and MCP.", r:"asset_library.py"},
+  {id:"davinci", x:250, y:938, w:500, h:62, t:"DaVinci Resolve Studio", s:"main edit + render engine · scripting API · not wired yet", st:"gap",
+   d:"The bulk of editing runs in Resolve Studio, driven by its scripting API on a licensed render host. Our pipeline augments it: captions, B-roll, zoom, hooks, assets. Jobs queue through one or a few Resolve hosts, not a Modal fan-out.", r:"needs a licensed render host"},
+  {id:"research", x:20, y:328, w:170, h:62, t:"Research & trends", s:"#research #trends", st:"gap",
+   d:"Scheduled research that brings topics and trends into plan creation.", r:"VS-09-008"},
+  {id:"recommend", x:20, y:568, w:170, h:62, t:"Recommendations", s:"with confidence score", st:"gap",
+   d:"Predictive suggestions for the next video. The confidence score must come from real analytics, never a fixed value.", r:"new"},
+  {id:"rlhf", x:20, y:698, w:170, h:62, t:"Human feedback", s:"RLHF signal", st:"gap",
+   d:"Capture Connor's and users' ratings of outputs as a learning signal.", r:"new"},
+  {id:"analytics", x:20, y:828, w:170, h:62, t:"Video analytics", s:"#video-analytics", st:"gap",
+   d:"Pull post results (YouTube first) and tie them to the job that made the video.", r:"VS-12-007"},
+  {id:"db", x:810, y:518, w:170, h:200, t:"Shared DB", s:"lane state + Postgres", st:"partial",
+   d:"Today: lane state in SQLite on hermes-1 and Video Studio data in Postgres. Not yet one store across products.", r:"state.db · Postgres"},
+];
+const byId = Object.fromEntries(N.map(n => [n.id, n]));
+const P = {
+  b: n => [n.x + n.w/2, n.y + n.h], t: n => [n.x + n.w/2, n.y],
+  l: n => [n.x, n.y + n.h/2], r: n => [n.x + n.w, n.y + n.h/2],
+};
+// [path, kind]; kind: "flow" main, "loop" feedback, "store" dashed, "mesh" two-way
+const E = [];
+const V = (x, y1, y2, k="flow") => E.push([`M${x},${y1} V${y2}`, k]);
+["telegram","slack","webhook"].forEach(id => { const n = byId[id]; V(n.x+n.w/2, n.y+n.h, 218); });
+V(320, 280, 328); V(680, 280, 328);
+V(320, 390, 428); V(680, 390, 428);
+["sub1","sub2","sub3","sub4"].forEach(id => { const c = byId[id].x + 62.5; V(c, 470, 518); V(c, 580, 628); });
+V(400, 686, 728); V(660, 686, 728); V(400, 790, 828);
+E.push(["M660,790 V809 H560 V828", "flow"]);
+V(500, 890, 938);
+["tools","overlays","assets"].forEach(id => { const c = byId[id].x + 80; E.push([`M${c},1048 V1000`, "flow"]); });
+E.push(["M420,359 H440", "mesh"]); E.push(["M560,359 H580", "mesh"]);
+E.push(["M380,859 H190", "loop"]);
+E.push(["M105,828 V760", "loop"]); E.push(["M105,698 V630", "loop"]);
+E.push(["M190,599 H205 V449 H220", "loop"]);
+E.push(["M190,359 H205 V449", "loop"]);
+E.push(["M720,249 H895 V518", "store"]); E.push(["M750,657 H810", "store"]);
+
+const svg = document.getElementById("map"), NS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs, parent=svg) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+const defs = el("defs", {});
+[["flow","--wire"],["loop","--accent"],["store","--wire"]].forEach(([k,v]) => {
+  const m = el("marker", {id:"a-"+k, viewBox:"0 0 10 10", refX:"9", refY:"5", markerWidth:"7", markerHeight:"7", orient:"auto-start-reverse"}, defs);
+  el("path", {d:"M0,0 L10,5 L0,10 z", style:`fill:var(${v})`}, m);
+});
+// faint sheet grid
+for (let x = 0; x <= 1000; x += 50) el("line", {x1:x, y1:0, x2:x, y2:1130, style:"stroke:var(--faint);stroke-width:1"});
+for (let y = 0; y <= 1130; y += 50) el("line", {x1:0, y1:y, x2:1000, y2:y, style:"stroke:var(--faint);stroke-width:1"});
+// rail labels
+const rail = (x, y, txt) => { const t = el("text", {x, y, style:"fill:var(--muted);font:500 10.5px var(--mono);letter-spacing:.1em"}); t.textContent = txt; };
+rail(20, 314, "FEEDBACK LOOP"); rail(810, 504, "STATE"); rail(250, 1040, "OUR API AUGMENTS RESOLVE");
+E.forEach(([d, k]) => {
+  const stroke = k === "loop" ? "var(--accent)" : "var(--wire)";
+  const a = {d, style:`fill:none;stroke:${stroke};stroke-width:${k==="loop"?2:1.6}${k==="store"?";stroke-dasharray:3 4":""}`};
+  if (k !== "mesh") a["marker-end"] = `url(#a-${k === "loop" ? "loop" : k === "store" ? "store" : "flow"})`;
+  else { a["marker-end"] = "url(#a-flow)"; a["marker-start"] = "url(#a-flow)"; }
+  const p = el("path", a); if (k === "loop") p.classList.add("flow");
+});
+const colors = { built:["--built","--built-fill"], partial:["--partial","--partial-fill"], gap:["--gap","--gap-fill"] };
+N.forEach(n => {
+  const g = el("g", {class:"node", tabindex:"0", role:"button", "aria-label":`${n.t}: ${n.st}`});
+  const [line, fill] = colors[n.st];
+  el("rect", {class:"box", x:n.x, y:n.y, width:n.w, height:n.h, rx:8,
+    style:`fill:var(${fill});stroke:var(${line});stroke-opacity:.75;stroke-width:1.4${n.st==="gap"?";stroke-dasharray:5 4":""}`}, g);
+  const cx = n.x + n.w/2;
+  if (n.small) {
+    const t = el("text", {x:cx, y:n.y + n.h/2 + 5, "text-anchor":"middle", style:"fill:var(--ink);font:500 16px var(--display)"}, g); t.textContent = n.t;
+  } else {
+    const t = el("text", {x:cx, y:n.y + (n.s ? n.h/2 - 2 : n.h/2 + 7), "text-anchor":"middle", style:`fill:var(--ink);font:500 ${n.w > 300 ? 21 : 17}px var(--display)`}, g); t.textContent = n.t;
+    if (n.s) { const s = el("text", {x:cx, y:n.y + n.h/2 + 16, "text-anchor":"middle", style:"fill:var(--muted);font:400 11px var(--mono)"}, g); s.textContent = n.s; }
+  }
+  g.addEventListener("click", () => select(n.id));
+  g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(n.id); } });
+  n.g = g;
+});
+const label = { built:"Built", partial:"Partial", gap:"Not built" };
+function select(id) {
+  N.forEach(n => n.g.classList.toggle("sel", n.id === id));
+  const n = byId[id], d = document.getElementById("detail");
+  d.innerHTML = "";
+  const h3 = document.createElement("h3"); h3.textContent = "Selected";
+  const h2 = document.createElement("h2"); h2.textContent = n.t;
+  const pill = document.createElement("span"); pill.className = "pill " + n.st; pill.textContent = n.id === "hermes" ? "Paused" : n.id === "graphql" ? "In progress" : label[n.st];
+  const p = document.createElement("p"); p.textContent = n.d;
+  const r = document.createElement("span"); r.className = "ref"; r.textContent = n.r;
+  d.append(h3, h2, pill, p, r);
+  try { localStorage.setItem("aividio-sel", id); } catch (e) {}
+}
+let start = "hermes";
+try { const s = localStorage.getItem("aividio-sel"); if (s && byId[s]) start = s; } catch (e) {}
+select(start);
+</script>
