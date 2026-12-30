@@ -289,6 +289,11 @@ def test_failed_health_restores_previous_same_schema_version(server):
     assert "rolled back to 0.7.0" in result.stdout
     assert (app / "running-tag").read_text() == "0.7.0"
     assert (app / "CURRENT_TAG").read_text().strip() == "0.7.0"
+    # A finished rollback must not block the bugfix release.
+    assert not (app / "PENDING_UPGRADE").exists()
+    fixed = run("0.9.0")
+    assert fixed.returncode == 0, fixed.stdout + fixed.stderr
+    assert (app / "CURRENT_TAG").read_text().strip() == "0.9.0"
 
 
 @pytest.mark.parametrize("failure", ["replaced", "missing", "unretained", "missing-compose", "changed-compose"])
@@ -462,14 +467,17 @@ def test_healthy_retry_finishes_interrupted_tag_promotion_once(server):
     assert (app / "commands").read_text().count("run --rm migrate") == 1
 
 
-def test_compatible_manual_rollback_preserves_pending_upgrade(server):
+def test_unhealthy_rollback_keeps_the_attempt_until_a_manual_rollback_succeeds(server):
     app, run = server
-    assert run("0.8.0", FAIL_START="0.8.0").returncode != 0
     pending = app / "PENDING_UPGRADE"
-    attempt = pending.read_bytes()
+    result = run("0.8.0", FAIL_START="0.8.0", FAIL_VERSION="0.7.0")
+    assert result.returncode != 0 and "rollback to 0.7.0 is unhealthy" in result.stdout
+    assert pending.exists()
     assert run("--rollback", "0.7.0").returncode == 0
-    assert pending.read_bytes() == attempt
+    assert not pending.exists()
     assert (app / "commands").read_text().count("run --rm migrate") == 1
+    fixed = run("0.9.0")
+    assert fixed.returncode == 0, fixed.stdout + fixed.stderr
 
 
 def test_same_second_backups_preserve_both_dumps(server):
@@ -496,6 +504,12 @@ def test_same_second_backups_preserve_both_dumps(server):
         result = subprocess.run(["bash", str(backup)], env=env, capture_output=True, text=True, timeout=30)
         assert result.returncode == 0, result.stderr
     assert sorted(path.read_text().strip() for path in dest.glob("*.dump")) == ["after", "before"]
+    files = sorted(dest.iterdir())
+    failed = subprocess.run(
+        ["bash", str(backup)], env=env | {"FAIL_DUMP": "1"}, capture_output=True, text=True, timeout=30
+    )
+    assert failed.returncode != 0
+    assert sorted(dest.iterdir()) == files
 
 
 def test_release_tag_and_compose_cannot_be_replaced(server):

@@ -59,7 +59,7 @@ def test_explicit_fish_uses_public_and_only_this_tenants_voices():
     with pytest.raises(ProviderError, match="approved"):
         approved_fish_voice(cfg, "mine", other)
     with pytest.raises(VoicePolicyError):
-        VoicePolicyValidator("deepgram", "harbor", public_fish_voices=cfg.fish_audio_public_voices)
+        VoicePolicyValidator("deepgram", "harbor", approved_fish_voices=cfg.fish_audio_public_voices)
 
 
 def test_explicit_fish_director_admission_with_other_default(client, make_tenant, monkeypatch):

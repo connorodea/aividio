@@ -273,7 +273,8 @@ else
   printf '%s\n' "$TAG" > CURRENT_TAG.next
   mv CURRENT_TAG.next "$CURRENT_FILE"
   printf '%s %s %s\n' "$(date -u +%FT%TZ)" "${previous:-none}" "$TAG" >> deployment-history.log
-  if (( pending && ! ROLLBACK )); then unlink PENDING_UPGRADE; fi
+  # A rollback only gets here with a matching schema, so it also ends the failed attempt.
+  if (( pending )); then unlink PENDING_UPGRADE; fi
   log "activated $TAG"
   exit 0
 fi
@@ -287,6 +288,8 @@ if [[ -n "$previous" && "$previous" != "$TAG" ]]; then
     # shellcheck disable=SC2046
     rollback_services="$(app_services_for "$previous")" || { log 'invalid rollback compose'; exit 1; }
     if compose "$previous" up -d --remove-orphans $rollback_services && healthy "$previous"; then
+      # The database never changed, so the attempt is over and must not block the next release.
+      if (( pending && ! ROLLBACK )); then unlink PENDING_UPGRADE; fi
       log "rolled back to $previous"
     else
       log "rollback to $previous is unhealthy; inspect service logs"

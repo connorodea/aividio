@@ -84,6 +84,7 @@ from video_studio.agentic_director.vision_critic import (
 )
 from video_studio.config import Settings, get_settings
 from video_studio.providers.budget import BudgetCapExceeded, CostBudget
+from video_studio.providers.fish_audio_tts import approved_fish_refs
 
 EventCallback = Callable[[str, str | None, dict[str, Any]], None]
 
@@ -1061,7 +1062,7 @@ class AgenticDirectorEngine:
 
         # Enforce Fable (e) & (j) voice policy up front before any paid work runs
         voice_policy = VoicePolicyValidator(
-            spec.voice_model, spec.voice_id, public_fish_voices=self.settings.fish_audio_public_voices
+            spec.voice_model, spec.voice_id, approved_fish_voices=approved_fish_refs(self.settings, spec.tenant_id)
         )
         log = ProductionLog(run_id=rid, model=spec.model, repair_model=spec.repair_model)
 

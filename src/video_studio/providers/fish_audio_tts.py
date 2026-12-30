@@ -42,12 +42,18 @@ def fish_catalog(settings: Settings, tenant_id: object | None = None) -> dict[st
     return settings.fish_audio_public_voices | private
 
 
+def approved_fish_refs(settings: Settings, tenant_id: object | None = None) -> set[str]:
+    """Every Fish reference this tenant may name: the server default, public voices and its own bindings."""
+    default = fish_voice_id_of(settings.fish_audio_voice.strip())
+    return set(fish_catalog(settings, tenant_id)) | ({default} if default else set())
+
+
 def approved_fish_voice(settings: Settings, voice: str | None, tenant_id: object | None = None) -> str | None:
     default = fish_voice_id_of(settings.fish_audio_voice.strip()) or None
     if voice is None:
         return default
     ref = fish_voice_id_of(voice)
-    if isinstance(ref, str) and ref and (ref == default or ref in fish_catalog(settings, tenant_id)):
+    if isinstance(ref, str) and ref in approved_fish_refs(settings, tenant_id):
         return ref
     raise ProviderError("Fish Audio voice is not approved for this tenant", retryable=False)
 

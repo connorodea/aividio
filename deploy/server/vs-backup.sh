@@ -20,6 +20,9 @@ compose() { VS_IMAGE_TAG="$tag" docker compose -f compose.prod.yaml "$@"; }
 part="$(mktemp "$DEST/video_studio-$STAMP-XXXXXXXX")"
 OUT="$part.dump"
 VERIFY_NAME="vs-backup-verify-${part##*/video_studio-}"
+# Only the unfinished working file and the disposable database are removed, never a published dump.
+cleanup() { rm -f "$part"; docker rm -f "$VERIFY_NAME" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
 compose exec -T postgres pg_dump -U video -d video_studio -Fc --no-owner > "$part"
 # Publish a complete mode-600 dump without replacing even a pre-existing final name.
 ln "$part" "$OUT"
@@ -27,8 +30,6 @@ unlink "$part"
 sha256sum "$OUT" > "$OUT.sha256"
 
 # Prove the dump restores: load it into a disposable Postgres and compare table counts with production.
-cleanup() { docker rm -f "$VERIFY_NAME" >/dev/null 2>&1 || true; }
-trap cleanup EXIT
 docker run -d --name "$VERIFY_NAME" -e POSTGRES_PASSWORD=verify -e POSTGRES_DB=verify postgres:17-alpine >/dev/null
 for _ in $(seq 1 60); do
   docker exec "$VERIFY_NAME" pg_isready -U postgres -d verify >/dev/null 2>&1 && break

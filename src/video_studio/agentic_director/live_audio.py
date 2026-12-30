@@ -46,7 +46,7 @@ from video_studio.providers.budget import BudgetCapExceeded, CostBudget
 from video_studio.providers.deepgram_tts import DEFAULT_MODEL as DEEPGRAM_DEFAULT_MODEL
 from video_studio.providers.deepgram_tts import DeepgramTTS
 from video_studio.providers.fish_audio_tts import MODELS as FISH_MODELS
-from video_studio.providers.fish_audio_tts import FishAudioTTS, approved_fish_voice
+from video_studio.providers.fish_audio_tts import FishAudioTTS, approved_fish_refs, approved_fish_voice
 
 MusicMode = Literal["auto", "fal", "cc0", "off"]
 
@@ -444,7 +444,9 @@ class FishAudioDirectorTTSProvider:
         idempotency_key: str,
     ) -> TTSResult:
         del style_instructions  # Fish Speak v1 speaks `text` verbatim — never inject style prompts into `text`.
-        VoicePolicyValidator.validate_voice(voice_id, self.model_id, self._settings.fish_audio_public_voices)
+        VoicePolicyValidator.validate_voice(
+            voice_id, self.model_id, approved_fish_refs(self._settings, self._tenant_id)
+        )
         spoken_text = (text or "").strip()
         if not spoken_text:
             raise ProviderError("fish_audio: refusing to synthesize empty narration", retryable=False)

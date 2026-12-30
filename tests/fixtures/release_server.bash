@@ -33,7 +33,7 @@ docker() (
       exit 0 ;;
   esac
   case " $* " in
-    *" pg_dump "*) cat "$app/database-schema" ;;
+    *" pg_dump "*) [[ -z "${FAIL_DUMP:-}" ]] || exit 1; cat "$app/database-schema" ;;
     *" count(*) from tenants"*) echo '1 1 1' ;;
     *" count(*) from pg_stat_user_tables"*) echo 10 ;;
     *" config --format json ") cat "$app/compose.prod.$tag.yaml" ;;
