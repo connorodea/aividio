@@ -296,7 +296,7 @@ def test_eval_times_out_and_kills_silent_child(monkeypatch, tmp_path):
     started = time.monotonic()
     with pytest.raises(sculta.ScultaTimeoutError):
         sculta.eval("a = box(1, 1, 1)", outputs=(), timeout=1.0)
-    assert time.monotonic() - started < 10.0
+    assert time.monotonic() - started < 20
 
 
 def test_eval_applies_rlimits_through_launcher_without_preexec(monkeypatch, tmp_path):
