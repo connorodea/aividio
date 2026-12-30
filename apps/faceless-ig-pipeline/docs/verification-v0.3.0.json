@@ -1,0 +1,145 @@
+{
+  "version": "0.3.0",
+  "verification_date_local": "2026-10-26",
+  "timezone": "America/Denver",
+  "command": "python3 -m unittest discover -s tests -q",
+  "tests_passed": 186,
+  "tests_failed": 0,
+  "suite_duration_seconds": 4.575,
+  "baseline_tests_passed": 120,
+  "cli_smoke": {
+    "checks": [
+      {
+        "command": "status --healthcheck",
+        "exit_code": 1
+      },
+      {
+        "command": "doctor",
+        "exit_code": 0
+      },
+      {
+        "command": "pause",
+        "exit_code": 0
+      },
+      {
+        "command": "run --once",
+        "exit_code": 0
+      },
+      {
+        "command": "status --healthcheck",
+        "exit_code": 0
+      },
+      {
+        "command": "resume",
+        "exit_code": 0
+      },
+      {
+        "command": "run --once",
+        "exit_code": 0
+      },
+      {
+        "command": "status",
+        "exit_code": 0
+      },
+      {
+        "command": "pause --page operator-daily",
+        "exit_code": 0
+      },
+      {
+        "command": "resume --page operator-daily",
+        "exit_code": 0
+      },
+      {
+        "command": "queue",
+        "exit_code": 0
+      },
+      {
+        "command": "report --output TEMP/report.json",
+        "exit_code": 0
+      },
+      {
+        "command": "report --output TEMP/report.csv",
+        "exit_code": 0
+      },
+      {
+        "command": "sync-insights",
+        "exit_code": 0
+      },
+      {
+        "command": "repair-exports",
+        "exit_code": 0
+      },
+      {
+        "command": "backup --output TEMP/backup.zip",
+        "exit_code": 0
+      },
+      {
+        "command": "inspect-backup TEMP/backup.zip",
+        "exit_code": 0
+      },
+      {
+        "command": "restore-backup TEMP/backup.zip --destination TEMP/restored",
+        "exit_code": 0
+      },
+      {
+        "command": "status",
+        "exit_code": 0
+      },
+      {
+        "command": "restore-backup TEMP/backup.zip --destination TEMP/restored",
+        "exit_code": 2
+      },
+      {
+        "command": "demo --all-templates --output TEMP/demos",
+        "exit_code": 0
+      },
+      {
+        "command": "report",
+        "exit_code": 0
+      }
+    ],
+    "checks_passed": 22,
+    "compose_yaml_valid": true,
+    "docker_available": false,
+    "external_api_calls": false,
+    "new_and_old_cli_paths": true,
+    "restored_paused": true,
+    "nine_demo_assets_valid": true
+  },
+  "upgrade_check": "Retained v0.1-to-v0.2 evidence and representative v0.2-to-v0.3 upgrade results are in upgrade-verification.json. Backup/restore tests also validate legacy schemas.",
+  "demo": "Nine actual 1080x1350 RGB JPEG demos, three original editorial posts in each of three layouts. A mobile-scale comparison was visually inspected; original photo-style reference retained.",
+  "compose": "YAML parses and both health checks are configured; Docker binary unavailable, so no container image build was run",
+  "external_services": "Meta, LLM and Pexels live API calls not run; credentials unavailable. API behavior validated against simulated responses.",
+  "deployment": "Not deployed; no public Instagram posts created",
+  "coverage": [
+    "Source support, independent verifier rejection and prompt evidence boundaries",
+    "Candidate relevance, freshness, source preference and pillar/angle rotation",
+    "Exact and near duplicate suppression with meaningful number/negation differences",
+    "Renderer geometry, photo crop, visible disclosure and caption export",
+    "Persistent and atomic global/page generation budgets",
+    "Missing-configuration preflight before paid calls and source-cache reuse",
+    "Durable exponential backoff and provider Retry-After",
+    "Publishing intent, uncertain-write reconciliation and definitive rejections",
+    "Account identity binding and all-field media ownership validation",
+    "Account-scoped rate-limit and zero-quota cooldowns",
+    "Due publication precedes generation; pause before public write",
+    "Worker lock for manual reconciliation, retries and backup",
+    "Clock/DST scheduling and late-backlog suppression",
+    "Unavailable vs zero insight values and observation-time snapshot selection",
+    "Namespaced commission IDs, immutable attribution, stale corrections and transaction history",
+    "Reversal, currency, tracking coverage and descriptive-comparison safeguards",
+    "Public media routing and private-state exclusion",
+    "Consistent backups with media integrity and credential exclusions",
+    "Written/verifier checkpoint retry and strict paid budgets",
+    "Verified draft resume after restart without model calls",
+    "Asset retry limits, cached-photo hash validation and pause between stages",
+    "Policy/source/slot-age invalidation and source reservations across slots",
+    "No starvation from asset-capped checkpoints",
+    "Committed post preserved after export failure; atomic derivative repair",
+    "Three layout variants, full-copy geometry, luminance contrast and deterministic rotation",
+    "Per-post context pages, saved-source redirects and disabled-page access controls",
+    "Funnel unknown/zero/disabled periods and concurrent requests",
+    "Restore hash/path/schema/image validation, empty-target atomic installation, lock/race safety and global pause",
+    "Future database schema refusal without downgrade"
+  ]
+}

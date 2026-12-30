@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from PIL import Image
 from sqlalchemy import create_engine
@@ -738,3 +739,116 @@ def test_live_subprocess_env_isolation_and_corrupt_verify_json(tmp_path: Path, m
     dummy_res = ap.LoudnessResult(dummy_meas, dummy_meas, -14.0, 1.0, passed=True)
     with pytest.raises(ap.AudioPolishError):
         ap.update_verify_json(corrupt_verify, dummy_res)
+
+
+@pytest.mark.parametrize(
+    ("extension", "video_start", "video_duration", "audio_duration", "gap"),
+    [
+        pytest.param("mp4", 0.0, 6.6, 6.549, 0.0, id="partial-block"),
+        pytest.param("mp4", 0.0, 6.6, 6.549, 0.051, id="real-and-false-gap"),
+        pytest.param("mov", 0.0, 6.0, 5.6, 0.4, id="real-gap"),
+        pytest.param("mp4", 0.8, 3.8, 4.6, 0.0, id="late-video"),
+        pytest.param("mov", 0.0, 5.5, 6.5, 0.0, id="audio-overhang"),
+    ],
+)
+def test_normalization_preserves_video_clock(
+    tmp_path: Path, extension: str, video_start: float, video_duration: float, audio_duration: float, gap: float
+) -> None:
+    src = tmp_path / f"source.{extension}"
+    dst = tmp_path / f"normalized.{extension}"
+    # A short peak exercises dynamic loudnorm. The 2100 Hz cue follows the optional timestamp gap.
+    signal = (
+        r"0.08*sin(2*PI*440*t)+if(between(t\,0.2\,0.22)\,0.8*sin(2*PI*640*t)\,0)"
+        r"+if(between(t\,4.0\,4.24)\,0.09*sin(2*PI*2100*t)\,0)"
+    )
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-itsoffset",
+            str(video_start),
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=s=96x96:r=30:d={video_duration}",
+            "-f",
+            "lavfi",
+            "-i",
+            f"aevalsrc={signal}:s=48000:d={audio_duration}",
+            "-af",
+            rf"asetpts=PTS+gte(T\,2)*{gap}/TB",
+            "-c:v",
+            "libx264",
+            "-threads",
+            "1",
+            "-c:a",
+            "aac",
+            "-ac",
+            "2",
+            "-b:a",
+            "160k",
+            str(src),
+        ],
+        check=True,
+        timeout=30,
+    )
+
+    def frames(path: Path) -> list[dict[str, int]]:
+        data = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "a:0",
+                "-show_entries",
+                "frame=pts,nb_samples",
+                "-of",
+                "json",
+                str(path),
+            ],
+            timeout=30,
+        )
+        return json.loads(data)["frames"]
+
+    def gaps(data: list[dict[str, int]]) -> list[int]:
+        return [b["pts"] - a["pts"] - a["nb_samples"] for a, b in zip(data, data[1:], strict=False)]
+
+    assert [n for n in gaps(frames(src)) if n] == ([round(gap * 48000)] if gap else [])
+    assert _ap().normalize_loudness(src, dst).passed
+    video = next(s for s in _ffprobe_json(dst)["streams"] if s["codec_type"] == "video")
+    assert float(video["start_time"]) == pytest.approx(video_start, abs=0.001)
+    assert float(video["duration"]) == pytest.approx(video_duration, abs=0.001)
+    output = frames(dst)
+    assert output[0]["pts"] == 0
+    assert not any(gaps(output))
+    end = (output[-1]["pts"] + output[-1]["nb_samples"]) / 48000
+    assert end == pytest.approx(min(video_start + video_duration, audio_duration + gap), abs=1024 / 48000)
+
+    # Duration and loudness can both pass when a cue moves. Locate it in 10 ms windows of decoded audio.
+    pcm = subprocess.check_output(
+        ["ffmpeg", "-nostdin", "-v", "error", "-i", str(dst), "-vn", "-ac", "1", "-f", "f32le", "pipe:1"],
+        timeout=30,
+    )
+    samples = np.frombuffer(pcm, dtype="<f4")
+    windows = samples[: samples.size // 480 * 480].reshape(-1, 480)
+    power = np.abs(np.fft.rfft(windows, axis=1)[:, 21])
+    cue = np.flatnonzero(power > 0.4 * power.max())
+    assert len(cue) >= 20
+    assert cue[0] / 100 == pytest.approx(4.0 + gap, abs=0.011)
+
+
+def test_video_endpoint_is_relative_to_container_start() -> None:
+    endpoint = _ap()._video_stream_end_s_from_probe
+    stream = {"codec_type": "video", "start_time": "5.8", "duration": "3.8"}
+    probe = {"format": {"start_time": "5.0"}, "streams": [{"codec_type": "audio"}, stream]}
+    assert endpoint(probe) == pytest.approx(4.6)
+    stream["start_time"] = "5.0"
+    assert endpoint(probe) == pytest.approx(3.8)
+    stream["start_time"] = "N/A"
+    assert endpoint(probe) == pytest.approx(3.8)
+    stream["duration"] = "nan"
+    assert endpoint(probe) is None
+    assert endpoint({"streams": [{"codec_type": "audio"}]}) is None

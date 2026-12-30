@@ -1,0 +1,8 @@
+.env
+config.json
+data/
+__pycache__/
+*.pyc
+.venv/
+*.sqlite3*
+*.zip

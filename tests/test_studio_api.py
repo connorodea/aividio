@@ -550,7 +550,7 @@ def test_studio_jobs_have_their_own_rate_limit_per_key(client, make_tenant, monk
     from video_studio.ratelimit import MemoryRateLimiter
     from video_studio.studio import jobs as studio_jobs
 
-    monkeypatch.setattr(api, "_LIMITER", MemoryRateLimiter())
+    monkeypatch.setattr(api, "_LIMITER", MemoryRateLimiter(clock=lambda: 0.0))  # no refill, however slow the machine
     # Each import runs at once in tests and fails at once, so the bucket's slow refill cannot hide the burst limit.
     monkeypatch.setattr(studio_jobs, "fetch_transport", httpx.MockTransport(lambda r: httpx.Response(404)))
     _, h = make_tenant("studio")

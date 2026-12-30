@@ -5,7 +5,7 @@ import "@fontsource-variable/inter";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Video Studio", template: "%s · Video Studio" },
+  title: { default: "Aividio", template: "%s · Aividio" },
   description: "Turn a topic into a captioned, narrated 9:16 video.",
 };
 

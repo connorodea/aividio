@@ -3,7 +3,7 @@ import os
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -21,6 +21,7 @@ LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 MIN_SIGNING_SECRET_LENGTH = 32
+FishReference = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
 
 
 def _env_file_disabled(value: str) -> bool:
@@ -79,6 +80,8 @@ class Settings(BaseSettings):
     fish_api_key: str = Field(default="", repr=False)
     fish_audio_tts_model: str = "s2.1-pro-free"
     fish_audio_voice: str = ""
+    fish_audio_public_voices: dict[FishReference, str] = Field(default_factory=dict)
+    fish_audio_tenant_voices: dict[UUID, dict[FishReference, str]] = Field(default_factory=dict)
     deepgram_api_key: str = Field(default="", repr=False)
     deepgram_tts_model: str = "aura-2-thalia-en"
     fish_agent_id: str = ""

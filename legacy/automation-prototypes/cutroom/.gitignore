@@ -1,0 +1,20 @@
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.vite/
+
+# Env — never commit real keys
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+*.local
+.idea/
+.vscode/
+
+# Agent scratch / local settings
+.claude/

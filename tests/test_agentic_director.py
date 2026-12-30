@@ -434,6 +434,19 @@ def test_thumbnail_clipping_check_and_local_ssd_staging(tmp_path: Path):
 # ---------- End-to-end deterministic fake director + real offline 16:9 & 9:16 ffprobe render ----------
 
 
+def test_external_tmpdir_does_not_defeat_local_browser_staging(monkeypatch, tmp_path: Path):
+    from video_studio.agentic_director import motion_sandbox
+
+    monkeypatch.setattr(motion_sandbox.tempfile, "gettempdir", lambda: "/Volumes/External/archive-tmp")
+    stage, local = resolve_local_staging_dir(Path("/Volumes/External/render"))
+    try:
+        assert local is True
+        assert not motion_sandbox.is_external_volume(stage)
+        assert stage.is_dir()
+    finally:
+        stage.rmdir()
+
+
 def test_agentic_director_end_to_end_16_9_with_critique_regeneration_and_ffprobe(tmp_path: Path):
     """Exercises the full open agentic loop:
     - Dynamic task planning

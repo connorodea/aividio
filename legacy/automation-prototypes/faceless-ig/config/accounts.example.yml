@@ -1,0 +1,38 @@
+# Per-account config. Copy to accounts.yml and fill.
+# accounts.yml is gitignored — never commit credentials.
+#
+# Each account binds:
+#   - IG login (username + password OR sessionid)
+#   - one niche (from niches.yml)
+#   - one sticky scrape.do session ID (for residential proxy pinning)
+#   - posting schedule + content lane
+
+accounts:
+  - username: stoicfuel        # without @
+    niche: stoicism
+    lane: remix                # "remix" | "original" | "hybrid"
+    proxy_session_id: stoicfuel_001   # any stable string; scrape.do uses to pin same IP
+    schedule:
+      posts_per_day: 3
+      timezone: America/Denver
+      windows:
+        - "08:00-10:00"
+        - "12:00-14:00"
+        - "19:00-21:00"
+    bio_router_slug: stoicfuel
+    enabled: false             # flip to true to activate
+    # Credentials: prefer sessionid persisted via instagrapi after first interactive login.
+    # Never commit passwords. For dev, set IG_PASSWORD_STOICFUEL in .env instead.
+
+  - username: ai.tools.daily
+    niche: ai_productivity
+    lane: original
+    proxy_session_id: aitoolsdaily_001
+    schedule:
+      posts_per_day: 2
+      timezone: America/New_York
+      windows:
+        - "09:00-11:00"
+        - "16:00-18:00"
+    bio_router_slug: aitoolsdaily
+    enabled: false

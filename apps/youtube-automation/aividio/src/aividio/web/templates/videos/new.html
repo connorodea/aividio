@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}New Video - AIVIDIO{% endblock %}
+{% block nav_videos %}bg-white/[0.06] text-white{% endblock %}
+
+{% block breadcrumb %}
+<svg class="w-4 h-4 text-[#444]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+<span class="text-[#10a37f] font-medium">New Video</span>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl">
+    <h1 class="text-[32px] font-bold tracking-[-0.01em] text-white mb-8">New Video</h1>
+
+    {% if error == 'channel_not_found' %}
+    <div class="mb-6 rounded-xl bg-[#ef4444]/10 border border-[#ef4444]/30 px-4 py-3 text-sm text-[#ef4444]">
+        That channel no longer exists — pick another.
+    </div>
+    {% endif %}
+
+    <form action="/videos/new" method="post" class="space-y-6">
+        <div>
+            <label for="topic" class="block text-sm font-medium text-[var(--text-secondary)] mb-2">Topic</label>
+            <input type="text" id="topic" name="topic" required
+                   placeholder="e.g. the shadow and the unlived life"
+                   class="field">
+        </div>
+
+        <div>
+            <label for="channel_id" class="block text-sm font-medium text-[var(--text-secondary)] mb-2">Channel</label>
+            {% if channels %}
+            <select id="channel_id" name="channel_id" required
+                    class="field">
+                {% for channel in channels %}
+                <option value="{{ channel.id }}">{{ channel.name }}</option>
+                {% endfor %}
+            </select>
+            {% else %}
+            <p class="text-xs text-[var(--text-muted)]">No channels yet —
+                <a href="/channels/new" class="text-[#10a37f] hover:text-[#34d399]">create one first</a>
+            </p>
+            {% endif %}
+        </div>
+
+        <div>
+            <label for="format" class="block text-sm font-medium text-[var(--text-secondary)] mb-2">Format</label>
+            <select id="format" name="format"
+                    class="field">
+                {% for format in formats %}
+                <option value="{{ format }}" {% if format == 'landscape' %}selected{% endif %}>{{ format }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="pt-2">
+            <button type="submit"
+                    class="inline-flex items-center gap-2 btn-primary">
+                Generate Video
+            </button>
+        </div>
+    </form>
+</div>
+{% endblock %}

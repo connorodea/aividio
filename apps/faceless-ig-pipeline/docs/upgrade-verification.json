@@ -1,0 +1,199 @@
+{
+  "version": "0.3.0",
+  "verification_date_local": "2026-10-26",
+  "checks": [
+    {
+      "from": "0.1.0",
+      "to": "0.2.0",
+      "evidence": {
+        "status": "passed",
+        "baseline_archive": "Faceless_IG_Automation.zip, saved v0.1 baseline",
+        "old_table_row_counts": {
+          "posts": 2,
+          "events": 2,
+          "slot_attempts": 1,
+          "source_attempts": 1,
+          "commissions": 1,
+          "clicks": 1
+        },
+        "original_rows_byte_value_equal_after_v02_initialization": {
+          "posts": true,
+          "events": true,
+          "slot_attempts": true,
+          "source_attempts": true,
+          "commissions": true,
+          "clicks": true
+        },
+        "published_identity_preserved": {
+          "id": "0000000000000001",
+          "status": "published",
+          "media_id": "501"
+        },
+        "uncertain_publication_preserved_and_recoverable": true,
+        "unchanged_legacy_reimport_preserved_transaction": true,
+        "new_commission_history_rows": 1,
+        "new_metric_snapshot_id": 1,
+        "reported_usd_paid_cents": 1000,
+        "reported_usd_approved_cents": 1250,
+        "missing_vs_zero_preserved": true,
+        "limitations": [
+          "Offline fixture only; no external services called",
+          "Representative v0.1 rows and schema, not every possible historical database",
+          "No corrupt database, concurrent migration, disk-full or crash-in-migration simulation"
+        ]
+      }
+    },
+    {
+      "from": "0.2.0",
+      "to": "0.3.0",
+      "evidence": {
+        "result": "PASS",
+        "verified_at": "2026-10-27T05:37:41.571976+00:00",
+        "baseline_archive": "faceless-ig-v0.2-baseline.zip",
+        "baseline_archive_sha256": "79d8205f0099072eaefbcc912f5cf53ccbadfa490cf0ffeeeb67f930ceb1c817",
+        "baseline_store_extracted_path": "store.py",
+        "baseline_store_sha256": "431ba6af51bac961587b801f1d7c0271cf01d2f31d509e0f16ad65a2ac855ef6",
+        "current_store_sha256": "35a94c379bd216f2421205eaf7af2ede0bc87d56658fca622bab8998249346d0",
+        "fixture_database": "state.sqlite3",
+        "full_before_snapshot": "before_snapshot.json",
+        "database_user_version": {
+          "before": 2,
+          "after": 3
+        },
+        "preexisting_table_count": 13,
+        "preexisting_row_count": 20,
+        "all_preexisting_table_sql_columns_and_rows_identical_after_initialization_exercise_and_reopen": true,
+        "tables": {
+          "budgets": {
+            "rows": 2,
+            "columns": 3,
+            "before_sha256": "6e3397e59426213da2f47f0c5787c6b1c8eb9f10584eb62bca1a8b9c5e94c666",
+            "after_sha256": "6e3397e59426213da2f47f0c5787c6b1c8eb9f10584eb62bca1a8b9c5e94c666",
+            "identical": true
+          },
+          "cache": {
+            "rows": 1,
+            "columns": 3,
+            "before_sha256": "0e464e7a0916788508bf078d3b7fe285fa93cd0749c503098eb4bbb7aac867cb",
+            "after_sha256": "0e464e7a0916788508bf078d3b7fe285fa93cd0749c503098eb4bbb7aac867cb",
+            "identical": true
+          },
+          "clicks": {
+            "rows": 1,
+            "columns": 4,
+            "before_sha256": "c38f34ca8e868427a7ea588c3152d8b881609cf6d5e39f527d5cab5ff16e4db1",
+            "after_sha256": "c38f34ca8e868427a7ea588c3152d8b881609cf6d5e39f527d5cab5ff16e4db1",
+            "identical": true
+          },
+          "commission_history": {
+            "rows": 1,
+            "columns": 5,
+            "before_sha256": "21a4498616f450245db740494f0801936f7fcc78c24356e0b685d49e608556cd",
+            "after_sha256": "21a4498616f450245db740494f0801936f7fcc78c24356e0b685d49e608556cd",
+            "identical": true
+          },
+          "commission_metadata": {
+            "rows": 1,
+            "columns": 5,
+            "before_sha256": "14706e1ea7da4943321beb0b8f5cb00888483a73308e04f2a2e3af4bd57654ba",
+            "after_sha256": "14706e1ea7da4943321beb0b8f5cb00888483a73308e04f2a2e3af4bd57654ba",
+            "identical": true
+          },
+          "commissions": {
+            "rows": 1,
+            "columns": 6,
+            "before_sha256": "a5ee7724a2066625a6a1da7f5247f5f3feedcccb44d46fa53ecf2d8d57db2009",
+            "after_sha256": "a5ee7724a2066625a6a1da7f5247f5f3feedcccb44d46fa53ecf2d8d57db2009",
+            "identical": true
+          },
+          "events": {
+            "rows": 3,
+            "columns": 5,
+            "before_sha256": "76c365c9b9e444284c4936e987350017bde88a46707585bf8ffd600e2bfc5697",
+            "after_sha256": "76c365c9b9e444284c4936e987350017bde88a46707585bf8ffd600e2bfc5697",
+            "identical": true
+          },
+          "job_state": {
+            "rows": 1,
+            "columns": 5,
+            "before_sha256": "68cf75fdef7dd080e3d09173d4e75ec184a71f5a72ab85f8db86bed9f0aea69b",
+            "after_sha256": "68cf75fdef7dd080e3d09173d4e75ec184a71f5a72ab85f8db86bed9f0aea69b",
+            "identical": true
+          },
+          "media_metrics": {
+            "rows": 1,
+            "columns": 8,
+            "before_sha256": "6e8cdb94836726d2e8429573cd867ac4ef537040f4c9eae4b51dfc50b1ed5cd8",
+            "after_sha256": "6e8cdb94836726d2e8429573cd867ac4ef537040f4c9eae4b51dfc50b1ed5cd8",
+            "identical": true
+          },
+          "posts": {
+            "rows": 2,
+            "columns": 15,
+            "before_sha256": "d55b08b2bc18268fb338f363bf6b9929bb3cbeac8b210f088c7162df0af08a9a",
+            "after_sha256": "d55b08b2bc18268fb338f363bf6b9929bb3cbeac8b210f088c7162df0af08a9a",
+            "identical": true
+          },
+          "runtime_state": {
+            "rows": 3,
+            "columns": 3,
+            "before_sha256": "46de2fa7bb2839c811003faea0fcc93712210e53803ddfa06afb94458292fafe",
+            "after_sha256": "46de2fa7bb2839c811003faea0fcc93712210e53803ddfa06afb94458292fafe",
+            "identical": true
+          },
+          "slot_attempts": {
+            "rows": 1,
+            "columns": 4,
+            "before_sha256": "c0ac9f91a5e90e517fdbfb05e45e3e336307fe3d1e801b4bb9d3f780d85b0890",
+            "after_sha256": "c0ac9f91a5e90e517fdbfb05e45e3e336307fe3d1e801b4bb9d3f780d85b0890",
+            "identical": true
+          },
+          "source_attempts": {
+            "rows": 2,
+            "columns": 5,
+            "before_sha256": "5f20e247f09375a6b3fe1c470727a2f8defe3b503d3ca7aa3d276781dc4a43ea",
+            "after_sha256": "5f20e247f09375a6b3fe1c470727a2f8defe3b503d3ca7aa3d276781dc4a43ea",
+            "identical": true
+          }
+        },
+        "new_tables": {
+          "funnel_counts": {
+            "rows": 2
+          },
+          "funnel_periods": {
+            "rows": 1
+          },
+          "funnel_state": {
+            "rows": 1
+          },
+          "generation_checkpoints": {
+            "rows": 1
+          }
+        },
+        "checks": {
+          "paid_commission_retained_cents_usd": 1234,
+          "commission_reimport_idempotent": true,
+          "insight_reimport_idempotent": true,
+          "account_binding_preserved": true,
+          "published_identity_preserved": true,
+          "publish_unknown_identity_preserved_and_recoverable": true,
+          "unsettled_page_still_blocked": true,
+          "checkpoint_save_load_and_reopen_round_trip": true,
+          "funnel_pre_activation_unknown": true,
+          "new_funnel_post_and_source_requests_recorded": true,
+          "unpublished_funnel_not_counted": true,
+          "sqlite_integrity": "ok",
+          "foreign_key_violations": 0
+        },
+        "limits": [
+          "Synthetic representative fixture made by the actual archived v0.2 Store/analytics/import interfaces; not a copy of a deployed customer database.",
+          "Checks compare every preexisting row value, column definition and table SQL; PRAGMA user_version is intentionally upgraded from 2 to 3.",
+          "New-only post_view/source_click counters were exercised so preservation of the legacy clicks table could be verified exactly; normal offer_click appends a legacy click as designed.",
+          "No live APIs, publishing, network access, image generation, real payment verification, downgrade or corrupt-database recovery were exercised.",
+          "No project source files were edited."
+        ]
+      }
+    }
+  ],
+  "note": "Representative synthetic state, not a live deployment; no credentials or external API calls."
+}

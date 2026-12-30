@@ -315,7 +315,7 @@ def validate_options(
         raise MusicVideoValidationError(
             f"unknown transition {transition!r}; choose 'none' or one of {', '.join(XFADE_TRANSITIONS)}"
         )
-    if caption_style not in caption_styles.STYLES:
+    if not caption_styles.is_known_style(caption_style):
         raise MusicVideoValidationError(
             f"unknown caption_style {caption_style!r}; choose one of {', '.join(sorted(caption_styles.STYLES))}"
         )

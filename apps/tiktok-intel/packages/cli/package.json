@@ -1,0 +1,31 @@
+{
+  "name": "@tiktok-intel/cli",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "tiktok-intel": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/index.ts",
+    "clean": "rm -rf dist",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tiktok-intel/shared": "workspace:*",
+    "@tiktok-intel/scraper": "workspace:*",
+    "@tiktok-intel/db": "workspace:*",
+    "@tiktok-intel/analyzer": "workspace:*",
+    "commander": "^12.1.0",
+    "chalk": "^4.1.2",
+    "ora": "^5.4.1",
+    "dotenv": "^16.4.0",
+    "conf": "^10.2.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "tsx": "^4.19.0"
+  }
+}

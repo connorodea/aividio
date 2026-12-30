@@ -168,13 +168,17 @@ def _distribute_words_in_span(tokens: list[str], start_ms: int, end_ms: int) -> 
 
 def _whisper_available(model_size: str) -> bool:
     try:
-        import faster_whisper  # noqa: F401
-    except ImportError:
+        from faster_whisper.utils import download_model
+
+        # Use the same cache resolution as WhisperModel, including HF_HOME/HF_HUB_CACHE.
+        # A model directory alone can be a partial download and is not readiness proof.
+        model = Path(download_model(model_size, local_files_only=True))
+        return all(
+            (model / name).is_file() and (model / name).stat().st_size > 0
+            for name in ("model.bin", "config.json", "tokenizer.json")
+        )
+    except Exception:
         return False
-    # In auto mode, only pick Whisper when weights are already cached locally so offline runs never hang downloading.
-    cache_root = Path.home() / ".cache" / "huggingface" / "hub"
-    slug = f"models--Systran--faster-whisper-{model_size}"
-    return (cache_root / slug).is_dir()
 
 
 def _local_whisper_factory(model_size: str, device: str, compute_type: str):

@@ -288,7 +288,7 @@ rec("J7 channel+preset", "create preset", s in (200, 201), f"{s} {str(j)[:150]}"
 
 # ---- J8 webhooks / billing
 s, j, _ = call("POST", "/v1/webhooks/secret")
-rec("J8 integrations", "create webhook secret", s in (200, 201), str(j)[:80] if s != 200 else "ok")
+rec("J8 integrations", "create webhook secret", s in (200, 201), f"HTTP {s}; secret omitted")
 s, j, _ = call("POST", "/v1/billing/checkout", body={"plan": "pro"})
 rec("J8 integrations", "billing checkout unconfigured -> 503 (not 500)", s == 503, f"{s} {str(j)[:100]}")
 s, j, _ = call("POST", "/v1/billing/checkout", body={"plan": "enterprise"})
@@ -298,6 +298,18 @@ rec("J8 integrations", "list publications", s == 200, str(j)[:80])
 
 # ---- J9 upload -> captions
 src = OUT / "src.mp4"
+speech = OUT / "upload-speech.wav"
+subprocess.run(
+    [
+        "espeak-ng",
+        "-w",
+        str(speech),
+        "-s",
+        "150",
+        "This uploaded video has clear captions. Keep every word in this short test.",
+    ],
+    check=True,
+)
 subprocess.run(
     [
         "ffmpeg",
@@ -308,10 +320,8 @@ subprocess.run(
         "lavfi",
         "-i",
         "testsrc=size=720x1280:rate=30:duration=6",
-        "-f",
-        "lavfi",
         "-i",
-        "sine=frequency=440:duration=6",
+        str(speech),
         "-c:v",
         "libx264",
         "-pix_fmt",
@@ -321,7 +331,7 @@ subprocess.run(
         "-shortest",
         str(src),
     ],
-    check=False,
+    check=True,
 )
 if src.exists():
     size = src.stat().st_size
@@ -355,13 +365,43 @@ s, j, _ = call("POST", "/v1/jobs", body={"topic": "A short lesson on focus and a
 if s in (200, 201, 202):
     s2, j2 = wait_job(j["id"])
     if isinstance(j2, dict) and j2.get("status") == "succeeded":
+        sf, files, _ = call("GET", f"/v1/jobs/{j['id']}/files")
+        timeline_url = (files.get("files") or {}).get("timeline.json") if sf == 200 else None
+        caption_count = 0
+        if timeline_url:
+            with urllib.request.urlopen(timeline_url, timeout=30) as response:  # noqa: S310 - signed local QA artifact
+                timeline = json.load(response)
+            caption_count = sum(item.get("type") == "caption" for item in timeline.get("items", []))
+        rec("J10 post-render", "source caption timeline", caption_count > 0, f"{caption_count} captions")
         for name, path, body in [
-            ("export", "exports", {}),
-            ("translation", "translations", {"language": "es"}),
-            ("edit", "edits", {}),
+            ("export", "exports", {"preset": "square"}),
+            ("translation", "translations", {"language": "es", "captions": ["Texto de prueba."] * caption_count}),
+            ("edit", "edits", {"captions": [{"index": 0, "text": "Edited caption"}]}),
         ]:
             sx, jx, _ = call("POST", f"/v1/jobs/{j['id']}/{path}", body=body)
-            rec("J10 post-render", name, sx in (200, 201, 202, 422), f"{sx} {str(jx)[:170]}")
+            rec("J10 post-render", name + " accepted", sx == 202, f"HTTP {sx}")
+            if sx != 202:
+                continue
+            _, child = wait_job(jx["id"], limit=480)
+            rec("J10 post-render", name + " finishes", child.get("status") == "succeeded", child.get("status"))
+            if child.get("status") != "succeeded":
+                continue
+            if name == "export":
+                result = child.get("result") or {}
+                rec(
+                    "J10 post-render",
+                    "square export dimensions",
+                    (result.get("width"), result.get("height")) == (1080, 1080),
+                )
+            else:
+                status_files, artifact, _ = call("GET", f"/v1/jobs/{child['id']}/files")
+                srt_url = (artifact.get("files") or {}).get("captions.srt") if status_files == 200 else None
+                marker = "Texto de prueba." if name == "translation" else "Edited caption"
+                text = ""
+                if srt_url:
+                    with urllib.request.urlopen(srt_url, timeout=30) as response:  # noqa: S310 - signed QA artifact
+                        text = response.read().decode("utf-8")
+                rec("J10 post-render", name + " subtitle artifact", marker in text, "expected supplied text present")
     else:
         rec("J10 post-render", "base job for edits", False, j2.get("status") if isinstance(j2, dict) else j2)
 
@@ -370,3 +410,4 @@ rec("ALL", "no unexpected HTTP 5xx anywhere (503 = documented unconfigured)", no
 npass = sum(1 for r in results if r[2])
 print(f"\nSUMMARY {npass}/{len(results)} passed")
 json.dump(results, open(OUT / "results.json", "w"), indent=1)
+raise SystemExit(0 if npass == len(results) else 1)

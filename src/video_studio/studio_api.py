@@ -343,9 +343,9 @@ IdempotencyKey = Annotated[str | None, Header(min_length=1, max_length=128, patt
 
 
 def _style(value: str | None) -> str | None:
-    from video_studio.caption_styles import STYLES
+    from video_studio.caption_styles import STYLES, is_known_style
 
-    if value is not None and value not in STYLES:
+    if value is not None and not is_known_style(value):
         raise ValueError(f"unknown caption style; choose one of {', '.join(STYLES)}")
     return value
 
@@ -1070,7 +1070,12 @@ def revoice(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "give a voice: this project has no voice of its own")
     from video_studio.api import _check_voice
 
-    _check_voice(db, tenant_id, body.voice)
+    voice = body.voice
+    if voice is None and get_settings().tts_provider == "fish_audio":
+        voice = project.tts_voice
+        if voice and ":" not in voice:
+            voice = f"fish:{voice}"
+    _check_voice(db, tenant_id, voice)
     return queue(
         db,
         tenant_id,

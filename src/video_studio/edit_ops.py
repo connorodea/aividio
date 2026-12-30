@@ -8,6 +8,7 @@ same EDL, so they stay in sync by construction.
 from __future__ import annotations
 
 import heapq
+import math
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
@@ -352,7 +353,8 @@ def snap_edl(edl: Edl, fps: float) -> Edl:
     def snap(ms: int) -> int:
         if ms >= edl.source_duration_ms:  # the end of the file is a valid cut point as it is
             return edl.source_duration_ms
-        return min(edl.source_duration_ms, round(round(ms / frame) * frame))
+        # Integer milliseconds must not round a start past its selected video frame.
+        return min(edl.source_duration_ms, math.floor(round(ms / frame) * frame))
 
     segments: list[Segment] = []
     out = 0

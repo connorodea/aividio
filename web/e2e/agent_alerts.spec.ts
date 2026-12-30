@@ -9,6 +9,7 @@ test.skip(!apiKey || !name, "set E2E_API_KEY and E2E_ALERT to run");
 test("an alert shows on the agent screen and stays gone once read", async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto("/login");
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key").fill(apiKey);
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL((url) => url.pathname === "/");

@@ -907,6 +907,34 @@ def test_read_tools_answer(make_tenant, agent_on, name, args):
     assert _data(words) is not None
 
 
+def test_list_caption_styles_returns_complete_json_and_supports_pagination(make_tenant, agent_on, monkeypatch):
+    """Finding 13: agent list_caption_styles returns complete valid JSON at default and tight budgets."""
+    from video_studio.config import get_settings
+
+    tenant_id, _ = make_tenant("cap-agent-json")
+    words, is_error = _call(tenant_id, "list_caption_styles", {})
+    assert not is_error, words
+    assert not words.endswith("...[cut]")
+    all_styles = _data(words)
+    assert isinstance(all_styles, list) and len(all_styles) >= 60
+
+    # Explicit offset + limit pagination
+    page_words, page_err = _call(tenant_id, "list_caption_styles", {"offset": 5, "limit": 10})
+    assert not page_err, page_words
+    page = _data(page_words)
+    assert len(page) == 10
+    assert [s["id"] for s in page] == [s["id"] for s in all_styles[5:15]]
+
+    # Tight budget still returns complete valid JSON without mid-string truncation
+    tight = get_settings().model_copy(update={"agent_max_tool_result_chars": 600})
+    monkeypatch.setattr("video_studio.agent.tools.get_settings", lambda: tight)
+    tight_words, tight_err = _call(tenant_id, "list_caption_styles", {})
+    assert not tight_err, tight_words
+    assert not tight_words.endswith("...[cut]")
+    tight_items = _data(tight_words)
+    assert isinstance(tight_items, list) and 1 <= len(tight_items) < len(all_styles)
+
+
 def test_get_account_shows_only_this_account(make_tenant, agent_on):
     tenant_id, _ = make_tenant("mine")
     other, _ = make_tenant("other")

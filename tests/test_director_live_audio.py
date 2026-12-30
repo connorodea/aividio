@@ -27,6 +27,7 @@ import json
 import math
 import socket
 import struct
+import uuid
 import wave
 from pathlib import Path
 from typing import Any
@@ -60,7 +61,11 @@ from video_studio.agentic_director.models import (
     DirectorRunSpec,
     StoryboardScene,
 )
-from video_studio.agentic_director.providers import OfflineFixtureMediaProvider, VoicePolicyError
+from video_studio.agentic_director.providers import (
+    OfflineFixtureMediaProvider,
+    VoicePolicyError,
+    VoicePolicyValidator,
+)
 from video_studio.agentic_director.publish_kit import verify_publish_master
 from video_studio.agentic_director.vision_critic import DeterministicVisionCritic
 from video_studio.align import Word
@@ -68,6 +73,7 @@ from video_studio.client import Client, ClientConfig
 from video_studio.config import Settings
 from video_studio.providers.base import ProviderError
 from video_studio.providers.budget import BudgetCapExceeded, CostBudget
+from video_studio.providers.fish_audio_tts import approved_fish_refs
 
 # ---------- Helpers ----------
 
@@ -92,6 +98,46 @@ def _tone_wav_bytes(
         wf.setframerate(sample_rate)
         wf.writeframes(bytes(frames))
     return buf.getvalue()
+
+
+@pytest.mark.parametrize("ref", ["harbor", "private", "house"])
+def test_fish_director_speaks_every_approved_reference_with_other_default(tmp_path, ref):
+    owner = uuid.uuid4()
+    settings = Settings(
+        tts_provider="espeak",
+        fish_audio_voice="house",
+        fish_audio_public_voices={"harbor": "Harbor"},
+        fish_audio_tenant_voices={owner: {"private": "Private"}},
+    )
+    sent = []
+
+    def respond(request):
+        sent.append(json.loads(request.content)["reference_id"])
+        return httpx.Response(200, content=_tone_wav_bytes(duration_s=0.5))
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        provider = FishAudioDirectorTTSProvider(
+            "fixture", settings=settings, model="s2-pro", http_client=client, tenant_id=owner
+        )
+        result = provider.synthesize_scene(
+            "Ocean habitats",
+            voice_id=f"fish:{ref}",
+            style_instructions="",
+            out_path=tmp_path / "voice.wav",
+            budget=None,
+            cost_log=[],
+            idempotency_key="fixture",
+        )
+    assert result.path.is_file() and sent == [ref]
+
+
+def test_director_voice_policy_keeps_private_fish_references_to_their_tenant():
+    owner = uuid.uuid4()
+    settings = Settings(fish_audio_tenant_voices={owner: {"private": "Private"}})
+    model = "fish_audio:s2-pro"
+    VoicePolicyValidator(model, "fish:private", approved_fish_voices=approved_fish_refs(settings, owner))
+    with pytest.raises(VoicePolicyError):
+        VoicePolicyValidator(model, "fish:private", approved_fish_voices=approved_fish_refs(settings, uuid.uuid4()))
 
 
 def _double_wrapped_wav_bytes() -> bytes:

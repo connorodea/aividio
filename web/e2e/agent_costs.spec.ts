@@ -7,6 +7,7 @@ test.skip(!apiKey || process.env.E2E_AGENT !== "on", "set E2E_API_KEY and E2E_AG
 test("costs and trace show what one message did, and match the API", async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto("/login");
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key").fill(apiKey);
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL((url) => url.pathname === "/");

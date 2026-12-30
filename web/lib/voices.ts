@@ -5,12 +5,11 @@ export type Voice = {
   language: string;
   language_name: string;
   gender: string;
-  /** "kokoro" (installed on this server) or "voicebox" (the user's own Voicebox server). */
-  provider: "kokoro" | "voicebox";
+  provider: "kokoro" | "voicebox" | "fish_audio";
 };
 
-/** A Kokoro voice ("bf_emma") or a profile on the user's own Voicebox ("voicebox:<profile id>"). */
-export const VOICE_ID = /^(?:[a-z][fm]_[a-z0-9]{1,40}|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63})$/;
+/** Voice references accepted by the dashboard job form. */
+export const VOICE_ID = /^(?:[a-z][fm]_[a-z0-9]{1,40}|(?:voicebox|fish):[A-Za-z0-9][A-Za-z0-9_-]{0,63})$/;
 
 export function isVoiceboxVoice(id: string): boolean {
   return id.startsWith("voicebox:");
@@ -26,7 +25,7 @@ export function parseVoices(raw: unknown): Voice[] {
     const r = v as Record<string, unknown>;
     if (typeof r.id !== "string" || !VOICE_ID.test(r.id)) return [];
     const str = (k: string) => (typeof r[k] === "string" ? (r[k] as string) : "");
-    const provider = r.provider === "voicebox" || isVoiceboxVoice(r.id) ? "voicebox" : "kokoro";
+    const provider = r.id.startsWith("fish:") ? "fish_audio" : r.provider === "voicebox" || isVoiceboxVoice(r.id) ? "voicebox" : "kokoro";
     return [
       { id: r.id, name: str("name") || r.id, language: str("language"), language_name: str("language_name"), gender: str("gender"), provider },
     ];

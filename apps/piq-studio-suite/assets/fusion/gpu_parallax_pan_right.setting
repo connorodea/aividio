@@ -1,0 +1,84 @@
+{
+	Tools = ordered() {
+		MediaIn1 = MediaIn {
+			ExtentSet = true,
+			Inputs = {
+				GlobalIn = Input { Value = 0, },
+				GlobalOut = Input { Value = 359, },
+				Layer = Input { Value = "0", },
+			},
+			ViewInfo = OperatorInfo { Pos = { 110, 120 } },
+		},
+		GPUParallaxPanRight = Transform {
+			CtrlWZoom = false,
+			NameSet = true,
+			Inputs = {
+				Center = Input {
+					SourceOp = "GPUParallaxPanRightCenter",
+					Source = "Value",
+				},
+				Size = Input {
+					SourceOp = "GPUParallaxPanRightSize",
+					Source = "Value",
+				},
+				FlattenTransform = Input { Value = 1, },
+				FilterMethod = Input { Value = 6, },
+				Input = Input {
+					SourceOp = "MediaIn1",
+					Source = "Output",
+				},
+			},
+			ViewInfo = OperatorInfo { Pos = { 260, 120 } },
+		},
+		GPUParallaxPanRightCenter = XYPath {
+			ShowKeyPoints = false,
+			DrawMode = "ModifyOnly",
+			CtrlWZoom = false,
+			NameSet = true,
+			Inputs = {
+				X = Input {
+					SourceOp = "GPUParallaxPanRightCenterX",
+					Source = "Value",
+				},
+				Y = Input {
+					SourceOp = "GPUParallaxPanRightCenterY",
+					Source = "Value",
+				},
+			},
+		},
+		GPUParallaxPanRightCenterX = BezierSpline {
+			SplineColor = { Red = 90, Green = 200, Blue = 216 },
+			NameSet = true,
+			KeyFrames = {
+				[0] = { 0.528, RH = { 60, 0.528 }, Flags = { Linear = false, Smooth = true } },
+				[180] = { 0.472, LH = { 120, 0.472 }, Flags = { Linear = false, Smooth = true } }
+			}
+		},
+		GPUParallaxPanRightCenterY = BezierSpline {
+			SplineColor = { Red = 120, Green = 180, Blue = 140 },
+			NameSet = true,
+			KeyFrames = {
+				[0] = { 0.5, RH = { 60, 0.5 }, Flags = { Linear = false, Smooth = true } },
+				[180] = { 0.5, LH = { 120, 0.5 }, Flags = { Linear = false, Smooth = true } }
+			}
+		},
+		GPUParallaxPanRightSize = BezierSpline {
+			SplineColor = { Red = 234, Green = 178, Blue = 91 },
+			NameSet = true,
+			KeyFrames = {
+				[0] = { 1.08, RH = { 60, 1.08 }, Flags = { Linear = false, Smooth = true } },
+				[180] = { 1.095, LH = { 120, 1.095 }, Flags = { Linear = false, Smooth = true } }
+			}
+		},
+		MediaOut1 = MediaOut {
+			Inputs = {
+				Index = Input { Value = "0", },
+				Input = Input {
+					SourceOp = "GPUParallaxPanRight",
+					Source = "Output",
+				},
+			},
+			ViewInfo = OperatorInfo { Pos = { 420, 120 } },
+		}
+	}
+}

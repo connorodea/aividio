@@ -1,0 +1,8 @@
+{
+  "repository": "connorodea/AIYoutubeAnalyzer",
+  "source_commit": "b06919f6ee9dfcf156cadf625238aa0671ed74fa",
+  "destination": "legacy/automation-prototypes/AIYoutubeAnalyzer",
+  "excluded": [],
+  "history_archive": "AIYoutubeAnalyzer.bundle",
+  "status": "source-preserved; superseded runtime is not installed"
+}

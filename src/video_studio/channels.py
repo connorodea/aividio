@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from video_studio.db import ChannelProfile, ChannelProfileVersion, utcnow
 from video_studio.director.models import StyleBible
+from video_studio.voices import VOICE_ID_PATTERN
 
 SLUG = r"^[a-z0-9][a-z0-9-]{1,47}$"
 # YouTube channel ids are "UC" + 22 url-safe base64 characters.
@@ -100,13 +101,11 @@ class ChannelConfig(BaseModel):
     template: str | None = None
     voice: str | None = Field(
         default=None,
-        pattern=(
-            r"^([a-z][fm]_[a-z0-9]+|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
-            r"|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
-        ),
+        pattern=VOICE_ID_PATTERN,
     )
     speed: float | None = Field(default=None, ge=0.7, le=1.3, allow_inf_nan=False)
     caption_style: str | None = None
+    brand_kit_id: uuid.UUID | None = None
     visual_style: str = Field(default="", max_length=500)
     style_bible: StyleBible | None = None
     format: Literal["short", "long"] = "short"
@@ -142,9 +141,10 @@ class ChannelConfig(BaseModel):
     @field_validator("caption_style")
     @classmethod
     def _caption_style(cls, v: str | None) -> str | None:
+        from video_studio.caption_presets import is_known_caption_style
         from video_studio.caption_styles import STYLES
 
-        if v is not None and v not in STYLES:
+        if v is not None and v not in STYLES and not is_known_caption_style(v):
             raise ValueError(f"unknown caption style; choose one of {', '.join(STYLES)}")
         return v
 
@@ -159,7 +159,12 @@ class ChannelConfig(BaseModel):
 
     def job_defaults(self) -> dict:
         """The production options a new job inherits (only the ones the profile sets)."""
-        opts = {"voice": self.voice, "speed": self.speed, "caption_style": self.caption_style}
+        opts = {
+            "voice": self.voice,
+            "speed": self.speed,
+            "caption_style": self.caption_style,
+            "brand_kit_id": self.brand_kit_id,
+        }
         return {k: v for k, v in opts.items() if v is not None}
 
 

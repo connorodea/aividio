@@ -1,0 +1,46 @@
+# Niche definitions. Copy to niches.yml and customize.
+# A niche = a thematic bucket. Each maps to source accounts (for discovery),
+# affiliate offers, and a default style for the original-content lane.
+
+niches:
+  stoicism:
+    description: "Stoic philosophy, masculine self-improvement, discipline"
+    source_accounts:
+      # Public accounts we discover viral content from via ig-scraper-api.
+      # Do NOT include accounts you own here.
+      - dailystoic
+      - stoic.reflections
+      - philosophyforlife
+    source_hashtags:
+      - stoicism
+      - marcusaurelius
+      - mensmindset
+    style_pack: cinematic         # maps to facelessig style pack
+    voice_id_elevenlabs: ""       # fill if using TTS voiceover
+    offers:
+      - id: stoic_book_amazon
+        url: https://amazon.com/...?tag=YOUR_TAG    # affiliate URL
+        weight: 70
+        cta: "📕 Read it free → link in bio"
+      - id: stoic_journal_clickbank
+        url: https://hop.clickbank.net/...
+        weight: 30
+        cta: "✍️ Journal that changed my life → link in bio"
+
+  ai_productivity:
+    description: "AI tools for solopreneurs, automation, prompt engineering"
+    source_accounts:
+      - aiwithpaul
+      - prompt.engineering
+      - chatgpt.tips
+    source_hashtags:
+      - aitools
+      - chatgpt
+      - claude
+    style_pack: minimalist
+    voice_id_elevenlabs: ""
+    offers:
+      - id: notion_ai_impact
+        url: https://www.notion.com/...?ref=YOUR_REF
+        weight: 100
+        cta: "🧠 The AI workspace I use daily → link in bio"

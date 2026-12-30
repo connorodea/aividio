@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import httpx
@@ -426,8 +427,10 @@ def scenario_batch(st: Stack):
 def scenario_rate_limit(st: Stack):
     tenant = st.tenant("ratelimit", plan="free")
     retry = None
-    for _ in range(260):
-        response = st.get(tenant, "/v1/jobs?limit=1")
+    # Sequential HTTP reads can replenish the 4/s bucket faster than they drain it on a slow host.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        responses = list(pool.map(lambda _index: st.get(tenant, "/v1/jobs?limit=1"), range(260)))
+    for response in responses:
         need(response.status_code in (200, 429), f"read burst got {response.status_code}")
         if response.status_code == 429 and retry is None:
             retry = response.headers.get("Retry-After")

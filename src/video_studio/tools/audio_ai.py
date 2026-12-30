@@ -44,7 +44,7 @@ from video_studio.providers.deepgram_tts import DEFAULT_MODEL as DEEPGRAM_TTS_DE
 from video_studio.providers.deepgram_tts import DeepgramTTS
 from video_studio.providers.fal import FalClient
 from video_studio.providers.fish_audio_tts import MODELS as FISH_TTS_MODELS
-from video_studio.providers.fish_audio_tts import FishAudioTTS
+from video_studio.providers.fish_audio_tts import FishAudioTTS, approved_fish_voice
 from video_studio.providers.kokoro_proc import KokoroProcessTTS
 from video_studio.providers.offline import EspeakTTS
 from video_studio.providers.replicate import ReplicateClient
@@ -1130,6 +1130,19 @@ class TTSTool(Tool):
         self._settings = settings
         self._http_client = http_client
         self._tts_provider = tts_provider
+        self._tenant_id: object | None = None
+
+    def bind_tenant(self, tenant_id: object, *, settings: Settings | None = None) -> None:
+        self._tenant_id = tenant_id
+        self._settings = settings or self._settings
+
+    def validate_params(self, params: dict[str, Any]) -> None:
+        settings = _load_settings(self._settings)
+        if params.get("voice") and self._provider_name(params.get("provider", "auto"), settings) == "fish_audio":
+            try:
+                approved_fish_voice(settings, params["voice"], self._tenant_id)
+            except ProviderError as exc:
+                raise ToolInputError([{"path": "params.voice", "message": str(exc)}]) from exc
 
     def _kokoro_ready(self, settings: Settings) -> bool:
         return settings.kokoro_model.is_file() and settings.kokoro_voices.is_file()
@@ -1172,18 +1185,7 @@ class TTSTool(Tool):
         if errors:
             raise ToolInputError(errors)
 
-    def _build_provider(
-        self,
-        requested: str,
-        *,
-        voice: str | None,
-        model: str | None,
-        speed: float,
-        settings: Settings,
-    ) -> tuple[str, TTSProvider]:
-        if self._tts_provider is not None:
-            return getattr(self._tts_provider, "name", "custom"), self._tts_provider
-
+    def _provider_name(self, requested: str, settings: Settings) -> str:
         provider_name = requested
         if provider_name == "auto":
             if settings.tts_provider == "deepgram" and settings.deepgram_api_key:
@@ -1204,7 +1206,20 @@ class TTSTool(Tool):
                 provider_name = "espeak"
             else:
                 raise ProviderError("tts: no configured or local TTS provider is available", retryable=False)
+        return provider_name
 
+    def _build_provider(
+        self,
+        requested: str,
+        *,
+        voice: str | None,
+        model: str | None,
+        speed: float,
+        settings: Settings,
+    ) -> tuple[str, TTSProvider]:
+        if self._tts_provider is not None:
+            return getattr(self._tts_provider, "name", "custom"), self._tts_provider
+        provider_name = self._provider_name(requested, settings)
         if provider_name == "deepgram":
             dg_model = model or voice or settings.deepgram_tts_model or DEEPGRAM_TTS_DEFAULT_MODEL
             api_key = settings.deepgram_api_key
@@ -1226,7 +1241,7 @@ class TTSTool(Tool):
                 raise ProviderError("tts: VS_FISH_API_KEY is not set", retryable=False)
             return "fish_audio", FishAudioTTS(
                 api_key or "test-key",
-                voice=voice or settings.fish_audio_voice or None,
+                voice=approved_fish_voice(settings, voice, self._tenant_id),
                 model=fish_model,
                 speed=speed,
                 client=self._http_client,

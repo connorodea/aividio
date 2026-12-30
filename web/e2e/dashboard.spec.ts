@@ -9,6 +9,7 @@ const RENDER_TIMEOUT_MS = Number(process.env.E2E_RENDER_TIMEOUT_MS ?? 300_000);
 
 async function login(page: Page) {
   await page.goto("/login");
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key").fill(apiKey);
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL((url) => url.pathname === "/");
@@ -43,21 +44,22 @@ async function expectFormControlsLabelled(page: Page) {
 test("redirects to /login when logged out", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/login/);
-  await expect(page.getByRole("heading", { name: "Log in with an API key" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to AIVIDIO" })).toBeVisible();
 });
 
 test("wrong API key shows the alert 'API key not recognised'", async ({ page }) => {
   await page.goto("/login");
+  await page.getByRole("tab", { name: "API key", exact: true }).click();
   await page.getByLabel("API key").fill(`e2e-invalid-${crypto.randomUUID()}`);
   await page.getByRole("button", { name: "Log in" }).click();
   // Next.js also renders an empty role="alert" route announcer, so match by text.
   await expect(page.getByRole("alert").filter({ hasText: "API key not recognised" })).toBeVisible();
 });
 
-test("login lands on the dashboard with the Jobs heading", async ({ page }) => {
+test("login lands on the dashboard with the recent jobs heading", async ({ page }) => {
   await login(page);
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Jobs" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recent jobs", exact: true })).toBeVisible();
 });
 
 test("a created job completes and serves its artifacts", async ({ page }) => {
@@ -167,11 +169,14 @@ test("export square from the job page renders a 1080x1080 video", async ({ page 
 });
 
 test("stats page shows usage", async ({ page }) => {
+  test.setTimeout(RENDER_TIMEOUT_MS + 120_000);
   await login(page);
-  await page.getByRole("link", { name: "Stats" }).click();
+  await createJob(page, `e2e stats ${crypto.randomUUID()}`);
+  await expect(page.getByRole("link", { name: "Download MP4" })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
+  await page.getByRole("complementary", { name: "Main" }).getByRole("link", { name: "Stats", exact: true }).click();
   await expect(page).toHaveURL(/\/stats/);
-  await expect(page.getByText(/success rate/i).first()).toBeVisible();
-  await expect(page.getByRole("table").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Success rate", exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Videos and success rate per template" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Recommended template" })).toBeVisible();
 });
 
@@ -208,8 +213,11 @@ test("delete from server needs the download confirmation, then removes the files
 });
 
 test("library shows a card grid that filters by status and opens a job", async ({ page }) => {
+  test.setTimeout(RENDER_TIMEOUT_MS + 120_000);
   await login(page);
-  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await createJob(page, `e2e library ${crypto.randomUUID()}`);
+  await expect(page.getByRole("link", { name: "Download MP4" })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
+  await page.getByRole("complementary", { name: "Main" }).getByRole("link", { name: "Library", exact: true }).click();
   await expect(page).toHaveURL(/\/library$/);
   await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
   const cards = page.getByTestId("job-card");
@@ -275,7 +283,7 @@ test("mobile menu opens the sidebar as a drawer", async ({ page }) => {
 
 test("login help link explains API keys and leads back", async ({ page }) => {
   await page.goto("/login");
-  await page.getByRole("link", { name: "How to get an API key" }).click();
+  await page.getByRole("navigation", { name: "Website" }).getByRole("link", { name: "Help", exact: true }).click();
   await expect(page).toHaveURL(/\/help$/);
   await expect(page.getByRole("heading", { name: "How API keys work" })).toBeVisible();
   await page.getByRole("link", { name: "Back to log in" }).click();
@@ -314,9 +322,11 @@ test("create form offers caption styles with preview stills", async ({ page }) =
 
 test("an unknown or malformed job link answers 404 on first load", async ({ page }) => {
   await login(page);
-  for (const id of ["00000000-0000-4000-8000-000000000000", "not-a-job-id"]) {
+  for (const id of ["00000000-0000-4000-8000-000000000000", "not-a-job-id", "missing"]) {
     const res = await page.goto(`/jobs/${id}`);
     expect(res?.status()).toBe(404);
+    expect(new URL(page.url()).pathname).toBe(`/jobs/${id}`);
     await expect(page.getByText("Video not found")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Open library", exact: true })).toHaveAttribute("href", "/library");
   }
 });

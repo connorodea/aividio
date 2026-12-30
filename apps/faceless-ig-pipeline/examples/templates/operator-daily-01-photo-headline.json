@@ -1,0 +1,142 @@
+{
+  "post": {
+    "brand": "OPERATOR DAILY",
+    "headline": "Before you buy another AI tool, map the task you repeat every week.",
+    "highlight": "AUTOMATE THAT FIRST.",
+    "category": "WORKFLOW IDEA",
+    "caption": "Start with one recurring task. Write down its inputs, steps, decisions, and definition of done. Then test a small automation against real examples before putting it on a schedule.\n\nA useful first target: collecting files, renaming them consistently, and preparing a draft for review.\n\nWhat task would you remove from your week?\n\nOriginal editorial advice; no performance claim or affiliate offer.",
+    "tags": [
+      "AIWorkflows",
+      "Automation",
+      "SmallBusiness"
+    ],
+    "image_query": "laptop desk workflow",
+    "source_label": "ORIGINAL EDITORIAL • WORKFLOW DESIGN",
+    "affiliate_offer_id": null
+  },
+  "layout": {
+    "width": 1080,
+    "height": 1350,
+    "format": "JPEG",
+    "mode": "RGB",
+    "bytes": 219586,
+    "template_id": "photo-headline",
+    "background_kind": "editorial_graphic",
+    "headline_font_size": 108,
+    "headline_horizontal_scale": 0.72,
+    "headline_lines": [
+      "BEFORE YOU BUY",
+      "ANOTHER AI TOOL,",
+      "MAP THE TASK YOU",
+      "REPEAT EVERY WEEK."
+    ],
+    "highlight_lines": [
+      "AUTOMATE THAT",
+      "FIRST."
+    ],
+    "disclosure": null,
+    "disclosure_box": null,
+    "elements": [
+      {
+        "role": "brand",
+        "text": "OPERATOR DAILY",
+        "box": [
+          90,
+          60,
+          349,
+          80
+        ]
+      },
+      {
+        "role": "image_label",
+        "text": "EDITORIAL GRAPHIC",
+        "box": [
+          872,
+          103,
+          1014,
+          113
+        ]
+      },
+      {
+        "role": "category",
+        "text": "WORKFLOW IDEA",
+        "box": [
+          78,
+          586,
+          322,
+          604
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "BEFORE YOU BUY",
+        "box": [
+          66,
+          644,
+          828,
+          727
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "ANOTHER AI TOOL,",
+        "box": [
+          66,
+          740,
+          897,
+          837
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "MAP THE TASK YOU",
+        "box": [
+          66,
+          836,
+          920,
+          919
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "REPEAT EVERY WEEK.",
+        "box": [
+          66,
+          932,
+          1011,
+          1011
+        ]
+      },
+      {
+        "role": "highlight",
+        "text": "AUTOMATE THAT",
+        "box": [
+          66,
+          1028,
+          797,
+          1111
+        ]
+      },
+      {
+        "role": "highlight",
+        "text": "FIRST.",
+        "box": [
+          66,
+          1124,
+          335,
+          1207
+        ]
+      },
+      {
+        "role": "source",
+        "text": "ORIGINAL EDITORIAL • WORKFLOW DESIGN",
+        "box": [
+          66,
+          1280,
+          504,
+          1295
+        ]
+      }
+    ]
+  }
+}

@@ -104,10 +104,10 @@ def _describe(tool: Tool) -> ToolOut:
     )
 
 
-def _get_or_404(name: str) -> Tool:
+def _get_or_404(name: str, *, tenant_id: uuid.UUID | None = None, settings: Settings | None = None) -> Tool:
     if name not in TOOLS:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown tool: {name}")
-    return get_tool(name)
+    return get_tool(name, tenant_id=tenant_id, settings=settings)
 
 
 # ---------- signed file links (via storage.sign / storage.verify with kind=TOOL_RUN_KIND) ----------
@@ -307,7 +307,7 @@ def run_tool_context(ctx: Context) -> dict[str, Any]:
     try:
         if tool_name not in TOOLS:
             raise ToolInputError([{"path": "tool", "message": f"unknown tool: {tool_name}"}])
-        tool = get_tool(tool_name)
+        tool = get_tool(tool_name, tenant_id=ctx.job.tenant_id, settings=ctx.settings)
         ok, reason = tool.available()
         if not ok:
             raise RenderError(f"tool {tool_name} unavailable: {reason}")
@@ -378,7 +378,8 @@ def run_tool(
     """Queue an asynchronous run of a media tool on the worker (tenant-scoped, quota-checked)."""
     from video_studio.studio_api import queue
 
-    tool = _get_or_404(name)
+    settings = get_settings()
+    tool = _get_or_404(name, tenant_id=tenant_id, settings=settings)
     ok, reason = tool.available()
     if not ok:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"tool '{name}' is unavailable: {reason}")
@@ -392,17 +393,17 @@ def run_tool(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"tool '{name}' requires rights_attestation",
         )
-    if tool.inputs and not body.inputs:
+    if tool.inputs and not body.inputs and not (name == "talking-photo" and body.params.get("presenter_id")):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"tool '{name}' requires inputs: {', '.join(sorted(tool.inputs))}",
         )
     try:
         _validate_params(body.params, tool.params_schema)
+        tool.validate_params(body.params)
     except ToolInputError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
 
-    settings = get_settings()
     try:
         check_writable(settings.data_dir)
     except OSError as exc:

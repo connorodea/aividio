@@ -1,0 +1,99 @@
+{
+  "repository": "connorodea/youtube-ai-cli",
+  "source_commit": "67cb961864331a1e242b7f263475abb965bcdb6f",
+  "destination": "legacy/automation-prototypes/youtube-ai-cli",
+  "excluded": [
+    {
+      "path": "assets/background_music/ambient_meditations_dark.mp3",
+      "sha": "d59916f3d7b63e33e2b661cd91c3333a76d0acbc",
+      "reason": "large media retained in verified source-history archive"
+    },
+    {
+      "path": "complete_video_project/backgrounds/background_01.png",
+      "sha": "3ab118807f8533a8f65319d7f04f4162a457e050",
+      "reason": "large media retained in verified source-history archive"
+    },
+    {
+      "path": "complete_video_project/backgrounds/background_02.png",
+      "sha": "d8eddd1ca08028f82d44ca291be51623bed1ebc2",
+      "reason": "large media retained in verified source-history archive"
+    },
+    {
+      "path": "complete_video_project/backgrounds/background_03.png",
+      "sha": "db7baf1a03fa5964b46ee47c0b5a5e2d81b0e85c",
+      "reason": "large media retained in verified source-history archive"
+    },
+    {
+      "path": "complete_video_project/backgrounds/background_04.png",
+      "sha": "0154b16f69a4187a1c95a8e252ad5cc37d01cfaf",
+      "reason": "large media retained in verified source-history archive"
+    },
+    {
+      "path": "complete_video_project/backgrounds/background_05.png",
+      "sha": "c57b8a1f9ee72857a28fc050ef9cf6f12e9c9a5d",
+      "reason": "large media retained in verified source-history archive"
+    },
+    {
+      "path": "assets/overlays/vhs_8mm.mp4",
+      "sha": "d22a1011029de4e7d8e7e028571911ae37a3a197",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "assets/overlays/vintage_grain.mp4",
+      "sha": "08a58dca3bc39179e3bae62ac2f8e4ca0c266b0e",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "assets/sound_effects/light_switch_tap.wav",
+      "sha": "0a8da1c8408388bc25e603dde8e9cccc268e97b6",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "assets/transitions/film_burn_quick.mp4",
+      "sha": "708b992d0fe178a7440f3b4bbd943d7cf3f58eab",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "complete_video_project/narration.mp3",
+      "sha": "6be639f31a082452603c0d5595d975892713bb53",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    },
+    {
+      "path": "src/youtube_ai_cli.egg-info/PKG-INFO",
+      "sha": "5177a60f9dc251c66cd0bdbdf73e3d830ea69f20",
+      "reason": "generated packaging or Mac metadata retained in archive only"
+    },
+    {
+      "path": "src/youtube_ai_cli.egg-info/SOURCES.txt",
+      "sha": "318027be3929b4484b3fe976a50f4350cbbd23d7",
+      "reason": "generated packaging or Mac metadata retained in archive only"
+    },
+    {
+      "path": "src/youtube_ai_cli.egg-info/dependency_links.txt",
+      "sha": "8b137891791fe96927ad78e64b0aad7bded08bdc",
+      "reason": "generated packaging or Mac metadata retained in archive only"
+    },
+    {
+      "path": "src/youtube_ai_cli.egg-info/entry_points.txt",
+      "sha": "cf2746f0843b3fc86a639d794b2dcab21dd02f70",
+      "reason": "generated packaging or Mac metadata retained in archive only"
+    },
+    {
+      "path": "src/youtube_ai_cli.egg-info/requires.txt",
+      "sha": "f9a669b2eb57e0769327ec9b7d7c5e7d5fe50bb0",
+      "reason": "generated packaging or Mac metadata retained in archive only"
+    },
+    {
+      "path": "src/youtube_ai_cli.egg-info/top_level.txt",
+      "sha": "31b6db94b9ae15a64ee74be80c0fd6e08e52f702",
+      "reason": "generated packaging or Mac metadata retained in archive only"
+    },
+    {
+      "path": "test_professional_audio.mp3",
+      "sha": "cd1004856dc5069d29b45fdebae09807ec29a492",
+      "reason": "historical reference media or fonts retained in archive pending license review"
+    }
+  ],
+  "history_archive": "youtube-ai-cli.bundle",
+  "status": "source-preserved; superseded runtime is not installed"
+}

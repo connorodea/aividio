@@ -301,7 +301,9 @@ def create_dialogue(body: DialogueCreate, tenant_id: TenantId, db: DbSession) ->
 
     title = body.title or generated_title
     try:
-        validate_dialogue_bundle(settings, mode=body.mode, speakers=speakers, turns=turns, sources=sources)
+        validate_dialogue_bundle(
+            settings, tenant_id=tenant_id, mode=body.mode, speakers=speakers, turns=turns, sources=sources
+        )
     except ValueError as exc:
         raise _unprocessable("turns", str(exc)) from exc
 
@@ -377,6 +379,7 @@ def update_dialogue(dialogue_id: uuid.UUID, body: DialogueUpdate, tenant_id: Ten
     try:
         validate_dialogue_bundle(
             settings,
+            tenant_id=tenant_id,
             mode=row.mode,  # type: ignore[arg-type]
             speakers=speakers,
             turns=turns,
@@ -424,6 +427,7 @@ def render_dialogue(dialogue_id: uuid.UUID, body: DialogueRender, tenant_id: Ten
     try:
         validate_dialogue_bundle(
             settings,
+            tenant_id=tenant_id,
             mode=row.mode,  # type: ignore[arg-type]
             speakers=speakers,
             turns=turns,

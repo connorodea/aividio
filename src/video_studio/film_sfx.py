@@ -22,17 +22,35 @@ from typing import Any
 import numpy as np
 
 SAMPLE_RATE = 44100
-SFX_NAMES: tuple[str, ...] = ("whoosh", "pop", "hit", "typewriter", "ui_click", "riser")
+SFX_NAMES: tuple[str, ...] = (
+    "whoosh",
+    "pop",
+    "hit",
+    "typewriter",
+    "ui_click",
+    "riser",
+    "ding",
+    "success",
+    "fail",
+    "cash",
+)
 SFX_ALIASES: dict[str, str] = {
     "ui-click": "ui_click",
     "ui click": "ui_click",
     "click": "ui_click",
     "type": "typewriter",
+    "typing": "typewriter",
     "key": "typewriter",
     "impact": "hit",
     "punch": "hit",
     "swoosh": "whoosh",
+    "transition": "whoosh",
     "swell": "riser",
+    "reveal": "riser",
+    "emphasis": "ding",
+    "chime": "ding",
+    "cash_register": "cash",
+    "register": "cash",
 }
 
 SFX_PRESETS: tuple[str, ...] = ("whoosh", "pop", "hit", "riser", "typewriter", "click", "impact", "swoosh")
@@ -164,6 +182,59 @@ def synthesize_sfx(name: str, *, sample_rate: int = SAMPLE_RATE, variant: int = 
             * np.exp(-t * 155.0)
             * np.minimum(1.0, t / 0.001)
         )
+
+    elif cue == "ding":
+        dur = 0.45
+        n = int(sample_rate * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        env = np.minimum(1.0, t / 0.003) * np.exp(-t * 7.5)
+        sig = (
+            0.70 * np.sin(2.0 * np.pi * 1046.5 * t)
+            + 0.35 * np.sin(2.0 * np.pi * 2093.0 * t)
+            + 0.18 * np.sin(2.0 * np.pi * 3136.0 * t) * np.exp(-t * 14.0)
+        ) * env
+
+    elif cue == "success":
+        dur = 0.52
+        n = int(sample_rate * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        sig = np.zeros(n, dtype=np.float64)
+        for offset_s, f_hz in ((0.0, 523.25), (0.09, 659.25), (0.18, 783.99), (0.27, 1046.5)):
+            dt = t - offset_s
+            active = dt >= 0.0
+            env = np.where(
+                active, np.minimum(1.0, np.maximum(0.0, dt) / 0.004) * np.exp(-np.maximum(0.0, dt) * 9.0), 0.0
+            )
+            sig += (
+                0.65 * np.sin(2.0 * np.pi * f_hz * np.maximum(0.0, dt))
+                + 0.25 * np.sin(4.0 * np.pi * f_hz * np.maximum(0.0, dt))
+            ) * env
+
+    elif cue == "fail":
+        dur = 0.48
+        n = int(sample_rate * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        freq = 310.0 * (2.0 ** (-0.65 * (t / dur)))
+        phase = 2.0 * np.pi * np.cumsum(freq) / sample_rate
+        env = np.minimum(1.0, t / 0.01) * np.exp(-t * 4.5)
+        sig = np.tanh(1.6 * (0.75 * np.sin(phase) + 0.35 * np.sin(2.0 * phase) + 0.2 * np.sin(3.0 * phase))) * env
+
+    elif cue == "cash":
+        dur = 0.55
+        n = int(sample_rate * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        # Mechanical drawer clink (0..0.11s) followed by bright twin-bell ring (0.10..0.55s)
+        noise = rng.normal(0.0, 1.0, size=n)
+        clink = (noise - _one_pole_lowpass(noise, 1800.0, sample_rate)) * np.exp(-t * 38.0) * (t < 0.12)
+        bell_t = np.maximum(0.0, t - 0.10)
+        bell_on = (t >= 0.10).astype(np.float64)
+        bell_env = bell_on * np.minimum(1.0, bell_t / 0.002) * np.exp(-bell_t * 6.5)
+        bell = (
+            0.70 * np.sin(2.0 * np.pi * 2349.3 * bell_t)
+            + 0.45 * np.sin(2.0 * np.pi * 3520.0 * bell_t)
+            + 0.25 * np.sin(2.0 * np.pi * 4698.6 * bell_t)
+        ) * bell_env
+        sig = 0.55 * clink + bell
 
     else:  # riser
         dur = 1.25

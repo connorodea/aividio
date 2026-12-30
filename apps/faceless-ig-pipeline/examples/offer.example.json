@@ -1,0 +1,14 @@
+{
+  "id": "your-approved-software-offer",
+  "name": "Your approved software product",
+  "enabled": false,
+  "approved": false,
+  "page_ids": ["operator-daily"],
+  "tags": ["automation", "workflow", "productivity"],
+  "url": "https://example.com/replace-with-your-real-affiliate-link",
+  "terms_url": "https://example.com/replace-with-the-program-terms",
+  "valid_until": "2027-01-01",
+  "allow_redirect": false,
+  "allow_utm": false,
+  "subid_parameter": ""
+}

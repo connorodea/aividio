@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "discovery"
+version = "0.1.0"
+description = "Faceless-IG discovery: rank viral candidates from ig-scraper-api"
+requires-python = ">=3.11"
+dependencies = [
+  "sd_client",
+  "httpx>=0.27",
+  "pydantic>=2.7",
+  "pydantic-settings>=2.3",
+  "pyyaml>=6.0",
+  "structlog>=24.1",
+  "typer>=0.12",
+  "sqlalchemy>=2.0",
+  "psycopg[binary]>=3.1",
+]
+
+# Enable bulk crawl mode:
+#   pip install -e 'packages/discovery[bulk]'
+[project.optional-dependencies]
+bulk = ["sd_client[scrapy]"]
+
+[project.scripts]
+discovery = "discovery.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]

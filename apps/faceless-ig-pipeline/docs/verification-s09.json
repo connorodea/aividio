@@ -1,0 +1,48 @@
+{
+  "cycle_id": "2026-10-27T10-S09",
+  "verified_at": "2026-10-27T11:07:48.008415+00:00",
+  "application_version": "0.3.1",
+  "base_remote_head": "3035f893ebbf106d3319c1feb1345ae04f5b9715",
+  "lease_commit": "a00290fd08d705ee2aaf2dfe342233d5770cff0f",
+  "method": "Authenticated Git checkout on connected macOS. Python 3.13.13; Pillow 12.3.0 installed in temporary isolated dependency directory. Mocked HTTP feed and articles; no external provider APIs invoked.",
+  "commands": [
+    {
+      "command": "TMPDIR=<canonical macOS temp directory> PYTHONPATH=<isolated Pillow dependencies> python3.13 -m unittest discover -s tests -q",
+      "tests_passed": 250,
+      "tests_failed": 0,
+      "duration_seconds": 7.961,
+      "prior_verified_tests": 245
+    },
+    {
+      "command": "TMPDIR=<canonical macOS temp directory> PYTHONPATH=<isolated Pillow dependencies> python3.13 -m unittest tests.test_discovery_shortlist tests.test_content tests.test_editorial -q",
+      "tests_passed": 42,
+      "tests_failed": 0,
+      "duration_seconds": 0.697
+    },
+    {
+      "command": "python3 -m compileall -q faceless_ig tests",
+      "exit_code": 0
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "new_regression_tests": 5,
+  "behavior_verified": [
+    "A relevant older title remains available after more than 100 newer unrelated entries, using no more than limit*4 article requests",
+    "A generic-title article with body-only niche matches is sampled beyond the newest-only window",
+    "Malformed URL ports, disallowed hosts, stale/future entries, and excluded titles do not suppress healthy feed entries",
+    "Metadata shortlist is deterministic, non-mutating, and reserves distinct body-only scout candidates",
+    "Legacy discovery callers without a page keep newest-first order, while configured pages use the planner's keyword/exclusion vocabulary",
+    "Discovery cache identity now includes page niche, topic tags, and editorial settings to prevent stale cross-topic reuse"
+  ],
+  "known_limitations": [
+    "This is a bounded heuristic, not guaranteed coverage of every generic-title body-only source or a forecast of engagement",
+    "Metadata source dates may still be inaccurate; source-grounded writer and verifier gates remain necessary",
+    "No live feed/LLM/Pexels/Meta calls, publication, deployment, audience data, affiliate commissions or sales",
+    "A previous uncanonicalized TMPDIR baseline run had one known macOS /var vs /private/var fixture-path failure; the final canonical full run passed",
+    "Existing SQLite fixture ResourceWarning messages appeared without test failures"
+  ],
+  "schema_migration": false
+}

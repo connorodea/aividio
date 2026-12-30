@@ -1,0 +1,80 @@
+{
+  "schema": "aividio.tick_transcript/v1",
+  "recorded_at": "2026-11-06T18:00:00Z",
+  "source": "hand-transcribed from the orchestrator-tick skill call order (no tick recorder exists yet); regenerate from a recorder when one lands",
+  "mode": "live",
+  "lanes": {
+    "alpha": "schema: aividio.lane/v1\nid: alpha\ngoal: keep alpha alive through the tick\nsource: connor\napproved: 2026-11-06\nruntime: vps\nhost: local\nworkdir: /srv/lanes/alpha\ncommand: sleep 60\nmax_retries: 2\n",
+    "beta": "schema: aividio.lane/v1\nid: beta\ngoal: finish beta and report its result\nsource: connor\napproved: 2026-11-06\nruntime: vps\nhost: local\nworkdir: /srv/lanes/beta\ncommand: sleep 60\nmax_retries: 2\n",
+    "gamma": "schema: aividio.lane/v1\nid: gamma\ngoal: relaunch gamma when it dies without a result\nsource: connor\napproved: 2026-11-06\nruntime: vps\nhost: local\nworkdir: /srv/lanes/gamma\ncommand: sleep 60\nmax_retries: 2\n",
+    "epsilon": "schema: aividio.lane/v1\nid: epsilon\ngoal: surface an invalid RESULT.yaml instead of completing\nsource: connor\napproved: 2026-11-06\nruntime: vps\nhost: local\nworkdir: /srv/lanes/epsilon\ncommand: sleep 60\nmax_retries: 2\n",
+    "zeta": "schema: aividio.lane/v1\nid: zeta\ngoal: stay alive but report a stalled heartbeat\nsource: connor\napproved: 2026-11-06\nruntime: vps\nhost: local\nworkdir: /srv/lanes/zeta\ncommand: sleep 60\nmax_retries: 2\n"
+  },
+  "observations": {
+    "alpha": {
+      "alive": true,
+      "heartbeat_age_s": 42
+    },
+    "beta": {
+      "alive": false,
+      "files": {
+        "RESULT.yaml": "schema: aividio.lane_result/v1\nstatus: LIVE\nsummary: beta finished\nneeds_connor:\n  - question: Confirm the beta demo recording\n    exact_command: open docs/SMOKE.md\n"
+      }
+    },
+    "gamma": {
+      "alive": false,
+      "heartbeat_age_s": 900
+    },
+    "epsilon": {
+      "alive": true,
+      "files": {
+        "RESULT.yaml": "schema: aividio.lane_result/v1\nstatus: LIVE\n"
+      }
+    },
+    "zeta": {
+      "alive": true,
+      "heartbeat_age_s": 1900
+    }
+  },
+  "seed": {
+    "alpha": {"task_id": "t_alpha", "attempts": 1},
+    "beta": {"task_id": "t_beta", "attempts": 1},
+    "gamma": {"task_id": "t_gamma", "attempts": 1},
+    "epsilon": {"task_id": "t_epsilon", "attempts": 1},
+    "zeta": {"task_id": "t_zeta", "attempts": 1}
+  },
+  "kanban_replies": {
+    "kanban create gamma": {"id": "t_gamma", "status": "ready"},
+    "kanban show": {"task": {"id": "t_gamma", "status": "ready"}}
+  },
+  "transcript": [
+    {"tool": "lane_list"},
+    {"tool": "lane_status", "args": {"lane_id": "alpha"}},
+    {"tool": "lane_status", "args": {"lane_id": "beta"}},
+    {"tool": "lane_status", "args": {"lane_id": "gamma"}},
+    {"tool": "lane_status", "args": {"lane_id": "epsilon"}},
+    {"tool": "lane_status", "args": {"lane_id": "zeta"}},
+    {"tool": "lane_result", "args": {"lane_id": "beta"}},
+    {"tool": "lane_relaunch", "args": {"lane_id": "gamma", "reason": "dead without result"}},
+    {"tool": "needs_connor_notify"},
+    {"tool": "tick_record", "args": {"line": "lanes=5 alive=3 dead=1 done=1 stalled=1 refused=0 notified=0 recorded live tick"}}
+  ],
+  "expected": {
+    "kanban": [
+      ["complete", "t_beta", "LIVE: beta finished"],
+      ["comment", "t_gamma", "relaunch: dead without result"],
+      ["create", "gamma"],
+      ["claim", "t_gamma"],
+      ["comment", "t_gamma", "launched attempt 2 on vps:fake-gamma-2"]
+    ],
+    "needs_connor": ["Confirm the beta demo recording"],
+    "tick_line": "lanes=5 alive=3 dead=1 done=1 stalled=1 refused=0 notified=0 recorded live tick",
+    "status": {
+      "alpha": {"alive": true, "done": false, "heartbeat_age_s": 42},
+      "beta": {"alive": false, "done": true},
+      "gamma": {"alive": false, "done": false},
+      "epsilon": {"alive": true, "done": false, "result_error_prefix": "invalid RESULT.yaml"},
+      "zeta": {"alive": true, "done": false, "heartbeat_age_s": 1900}
+    }
+  }
+}

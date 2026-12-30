@@ -188,7 +188,7 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
               className="flex min-h-11 items-center gap-2.5 rounded-lg px-2 text-ink transition-colors hover:bg-raised"
             >
               <LogoMark className="size-6 shrink-0" />
-              <span className="font-display text-sm font-semibold tracking-tight">Video Studio</span>
+              <span className="font-display text-sm font-semibold tracking-tight">Aividio</span>
             </Link>
 
             <button
@@ -286,13 +286,13 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
             </button>
             <Link href="/" className="flex items-center gap-2 lg:hidden">
               <LogoMark className="size-5.5" />
-              <span className="font-display text-sm font-bold text-ink">Video Studio</span>
+              <span className="font-display text-sm font-bold text-ink">Aividio</span>
             </Link>
 
             {/* Desktop breadcrumb */}
             <div className="hidden min-w-0 items-center gap-2.5 text-[13px] lg:flex">
               <span className="text-muted">
-                Video Studio
+                Aividio
               </span>
               {currentLabel ? (
                 <>

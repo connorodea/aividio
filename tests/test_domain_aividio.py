@@ -14,6 +14,14 @@ from video_studio.menu.logic import PRODUCTION_URL
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_dashboard_title_navigation_and_breadcrumb_name_aividio():
+    layout = (ROOT / "web/app/layout.tsx").read_text()
+    assert 'default: "Aividio"' in layout and 'template: "%s · Aividio"' in layout
+    shell = (ROOT / "web/app/components/AppShell.tsx").read_text()
+    assert len(re.findall(r">\s*Aividio\s*</span>", shell)) == 3
+    assert "Video Studio" not in shell
+
+
 def test_canonical_production_domain_constants() -> None:
     assert PRODUCTION_PUBLIC_BASE_URL == "https://studio.aividio.com"
     assert DEFAULT_STUDIO_PUBLIC_URL == "https://studio.aividio.com"

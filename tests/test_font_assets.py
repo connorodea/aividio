@@ -148,7 +148,12 @@ def test_fetch_fonts_verify_bundled_only_and_missing_external(tmp_path: Path):
     assert proc_ok.returncode == 0, proc_ok.stderr
     payload_ok = json.loads(proc_ok.stdout)
     assert payload_ok["ok"] is True
-    assert {f["id"] for f in payload_ok["fonts"]} == {"noto-sans-arabic-medium", "noto-sans-hebrew-medium"}
+    assert {f["id"] for f in payload_ok["fonts"]} == {
+        "montserrat-bold",
+        "montserrat-semibold",
+        "noto-sans-arabic-medium",
+        "noto-sans-hebrew-medium",
+    }
 
     # Full verification against an empty external dir exits non-zero cleanly
     proc_missing = subprocess.run(

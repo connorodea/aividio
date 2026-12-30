@@ -1,0 +1,24 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --cov=. --cov-report=term-missing --cov-config=pyproject.toml"
+
+[tool.coverage.run]
+branch = true
+omit = [
+    "tests/*",
+    ".venv/*",
+    "*/site-packages/*",
+    # Imported AIVIDIO app — has its own test suite/tooling; not covered by ours.
+    "aividio/*",
+]
+
+[tool.coverage.report]
+# Argparse main()s and unreachable-without-real-IO lines are excluded from the
+# denominator; the logic they guard is tested directly. Everything else counts.
+fail_under = 85
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+    "raise SystemExit",
+    "def main\\(",
+]

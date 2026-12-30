@@ -34,6 +34,9 @@ class Tool:
     def available(self) -> tuple[bool, str]:
         return True, ""
 
+    def validate_params(self, params: dict[str, Any]) -> None:
+        """Raise ToolInputError on semantic parameter problems that can be checked before queueing."""
+
     def validate(self, inputs: dict[str, Path], params: dict[str, Any]) -> None:
         """Raise ToolInputError on any problem."""
 

@@ -18,7 +18,7 @@ import base64
 import hashlib
 import os
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -369,8 +369,9 @@ class VoicePolicyValidator:
     - Avoids free-tier Gemini TTS (10/day cap) by defaulting to paid fal endpoints within budget.
     """
 
-    def __init__(self, voice_model: str, voice_id: str) -> None:
-        self.validate_voice(voice_id)
+    def __init__(self, voice_model: str, voice_id: str, *, approved_fish_voices: Collection[str] = ()) -> None:
+        self._approved_fish_voices = approved_fish_voices
+        self.validate_voice(voice_id, voice_model, self._approved_fish_voices)
         self.voice_model = self.normalize_voice_model(voice_model)
         self.voice_id = voice_id
         self._locked_model: str | None = None
@@ -378,7 +379,7 @@ class VoicePolicyValidator:
         self._scene_models: dict[str, tuple[str, str]] = {}
 
     @staticmethod
-    def validate_voice(voice_id: str) -> None:
+    def validate_voice(voice_id: str, voice_model: str = "", approved_fish_voices: Collection[str] = ()) -> None:
         raw = (voice_id or "").strip()
         lower = raw.lower()
         if not raw:
@@ -388,7 +389,8 @@ class VoicePolicyValidator:
                 f"Voice {voice_id!r} rejected: marketplace or real-person voice clones are forbidden; "
                 "use a stock synthetic voice."
             )
-        if raw not in STOCK_SYNTHETIC_VOICES:
+        fish = (voice_model or "").strip().lower().partition(":")[0] in ("fish", "fish_audio")
+        if raw not in STOCK_SYNTHETIC_VOICES and not (fish and raw.removeprefix("fish:") in approved_fish_voices):
             raise VoicePolicyError(
                 f"Voice {voice_id!r} is not in the audited stock synthetic voice list; "
                 "refusing potential real-person clone."
@@ -403,7 +405,7 @@ class VoicePolicyValidator:
         return raw
 
     def record_scene_voice(self, scene_id: str, voice_model: str, voice_id: str) -> None:
-        self.validate_voice(voice_id)
+        self.validate_voice(voice_id, voice_model, self._approved_fish_voices)
         if self._locked_model is None:
             self._locked_model = voice_model
             self._locked_voice = voice_id
@@ -417,7 +419,7 @@ class VoicePolicyValidator:
 
     def reset_for_full_rerecord(self, new_voice_model: str, new_voice_id: str) -> None:
         """Switch the entire video to a new consistent paid voice model (discarding prior partial scenes)."""
-        self.validate_voice(new_voice_id)
+        self.validate_voice(new_voice_id, new_voice_model, self._approved_fish_voices)
         self.voice_model = self.normalize_voice_model(new_voice_model)
         self.voice_id = new_voice_id
         self._locked_model = None

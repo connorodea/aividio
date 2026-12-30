@@ -1,0 +1,17 @@
+# local models / envs
+tts/venv/
+tts/*.onnx
+tts/*.bin
+tts/samples/
+# downloaded reference media and generated renders (large, regenerable, third-party content)
+projects/*/reference/src/
+projects/*/build/
+projects/*/output/
+projects/*/scenes/*.png
+projects/*/scenes/*.full.svg
+styles/*/examples/*.full.svg
+discoveries/
+*.wav
+*.mp4
+__pycache__/
+.DS_Store

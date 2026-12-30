@@ -80,6 +80,7 @@ class CaptionOptions(BaseModel):
     """Per-job choices for an uploaded video. Every field is optional."""
 
     style: str = cs.DEFAULT_STYLE
+    niche: str | None = Field(default=None, max_length=200, description="channel/topic niche used when style='auto'")
     remove_silences: bool = True
     silence_threshold_ms: int = Field(default=400, ge=200, le=3000, description="pauses at least this long are cut")
     silence_pace: Literal["natural", "fast", "extra_fast"] | None = Field(
@@ -156,7 +157,7 @@ class CaptionOptions(BaseModel):
     @field_validator("style")
     @classmethod
     def _known_style(cls, v: str) -> str:
-        if v not in cs.STYLES:
+        if not cs.is_known_style(v):
             raise ValueError(f"unknown caption style; choose one of {', '.join(cs.STYLES)}")
         return v
 
@@ -469,7 +470,7 @@ def build_filtergraph(
         labels.append(f"[v{i}][a{i}]")
     parts.append(f"{''.join(labels)}concat=n={len(labels)}:v=1:a=1[vc][ac]")
     cw, ch, cx, cy = crop
-    chain = f"[vc]fps={fps},crop={cw}:{ch}:{cx}:{cy},scale={width}:{height}:flags=lanczos,setsar=1"
+    chain = f"[vc]fps={fps}:eof_action=pass,crop={cw}:{ch}:{cx}:{cy},scale={width}:{height}:flags=lanczos,setsar=1"
     if zoom_expr and zoom_expr != "1":
         # y biased up: on a talking head the face sits in the upper half, so punch-ins move towards it.
         chain += f",zoompan=z='{zoom_expr}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)*0.4':d=1:s={width}x{height}:fps={fps}"
@@ -521,7 +522,8 @@ def render_upload(
     broll_slots, broll_args = broll_inputs(broll_slots)
     graph = work_dir / "upload_filters.txt"
     graph.write_text(build_filtergraph(edl, crop, zoom_expr, *size, broll_slots=broll_slots))
-    total_s = edl.duration_ms / 1000
+    # A source-frame edit can be shorter than one output frame (e.g. 120 fps -> 30 fps).
+    total_s = max(edl.duration_ms / 1000, 1 / FPS)
     tmp = out_path.with_suffix(".partial.mp4")
     cmd = [
         _ffmpeg(), "-hide_banner", "-y",
@@ -715,6 +717,8 @@ def run_caption_pipeline(
     asset_dir: Path | None = None,
     source_provenance: Provenance | None = None,
     provenance_record: dict | None = None,
+    emojis: bool | None = None,
+    max_emojis: int | None = None,
 ) -> dict:
     """Caption `source` into job_dir/output.mp4. `max_output_ms` caps the finished video's length (the plan's
     max_video_seconds for API jobs): whatever is left after the cuts is trimmed from the end."""
@@ -722,7 +726,14 @@ def run_caption_pipeline(
     work = job_dir / "work"
     timeout = settings.render_timeout_s
     done_before = {s: sum(STAGE_WEIGHTS[x] for x in STAGES[: STAGES.index(s)]) for s in STAGES}
-    spec = cs.get_style(options.style)
+    spec = cs.get_style(options.style, niche=options.niche)
+    spec_updates: dict[str, object] = {}
+    if emojis is not None:
+        spec_updates["emoji"] = bool(emojis)
+    if max_emojis is not None:
+        spec_updates["max_emojis"] = int(max_emojis)
+    if spec_updates:
+        spec = spec.model_copy(update=spec_updates)
 
     def report(stage: str, fraction: float, detail: str) -> None:
         on_progress(round(done_before[stage] + STAGE_WEIGHTS[stage] * fraction, 4), f"{stage}: {detail}")
@@ -826,7 +837,7 @@ def run_caption_pipeline(
                 options.hook_text or hook_text(transcript, settings, hook_provider), template=options.hook_template
             )
         zooms = eo.plan_zooms(edl, out_words, style=options.zoom_style) if options.zoom else []
-        cs.rasterize(
+        raster = cs.rasterize(
             pages,
             spec,
             edl.duration_ms,
@@ -841,6 +852,7 @@ def run_caption_pipeline(
                 "style": spec.id,
                 "hook": hook.text if hook else None,
                 "hook_template": hook.template if hook else None,
+                "applied_caption_emojis": raster.applied_emojis,
                 "pages": [
                     {"words": [asdict(w) for w in p.words], "start_ms": p.start_ms, "end_ms": p.end_ms} for p in pages
                 ],
@@ -994,6 +1006,7 @@ def run_caption_pipeline(
             "cuts": max(0, len(edl.segments) - 1),
             "zooms": sum(1 for z in zooms if z.scale > 1.0),
             "broll": len(broll_slots),
+            "applied_caption_emojis": int(plan.get("applied_caption_emojis") or 0),
             "hook": plan["hook"],
             "title": plan["hook"] or first_sentence(" ".join(w.text for w in out_words)) or "Uploaded video",
         }

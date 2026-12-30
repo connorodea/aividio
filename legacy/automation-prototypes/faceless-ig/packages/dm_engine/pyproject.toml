@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dm_engine"
+version = "0.1.0"
+description = "Comment-trigger → DM affiliate-link funnel for faceless IG accounts"
+requires-python = ">=3.11"
+dependencies = [
+  "sd_client",
+  "instagrapi>=2.0",                                                       # primary
+  "instagram-private-api @ git+https://github.com/ping/instagram_private_api.git@1.6.0",  # fallback
+  "pydantic>=2.7",
+  "pydantic-settings>=2.3",
+  "pyyaml>=6.0",
+  "structlog>=24.1",
+  "typer>=0.12",
+  "sqlalchemy>=2.0",
+  "psycopg[binary]>=3.1",
+]
+
+[project.scripts]
+dm-engine = "dm_engine.cli:app"
+
+# Optional fallback driver for when both instagrapi & ping's lib break:
+#   pip install -e 'packages/dm_engine[playwright]'
+[project.optional-dependencies]
+playwright = ["sd_client[playwright]"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

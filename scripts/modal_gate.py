@@ -1,8 +1,8 @@
 """Run the gate's migration check and test suite on Modal instead of this machine.
 
 scripts/gate.sh calls this with --remote, or by itself when the machine is overloaded. Lint, format and the
-license check stay local (they take seconds). This script ships the committed tree (`git archive HEAD`, so a
-run maps to exactly one SHA), runs `alembic upgrade head` + `alembic check` once against a fresh Postgres, and
+license check stay local (they take seconds). This script ships the committed tree except apps/ and legacy/,
+runs `alembic upgrade head` + `alembic check` once against a fresh Postgres, and
 runs the test files in parallel shards. Each container has its own Postgres and Redis, so no shard shares a
 database or a port with another.
 
@@ -150,10 +150,15 @@ def main(shards: int = 16, require_clean: bool = False, only: str = "") -> None:
         print("modal gate: the tree has uncommitted changes; commit them first (the status names one SHA)")
         sys.exit(2)
     note = " (uncommitted changes are NOT included)" if dirty else ""
-    tree = subprocess.run(["git", "archive", "--format=tar.gz", "HEAD"], cwd=ROOT, check=True, capture_output=True)
+    tree = subprocess.run(
+        ["git", "archive", "--format=tar.gz", sha, "--", ".", ":(top,exclude)apps", ":(top,exclude)legacy"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    )
     # `ls-tree -l` lists "<mode> blob <sha> <size>\t<path>": weigh each committed test file by its size.
     files: dict[str, int] = {}
-    for line in _git("ls-tree", "-r", "-l", "HEAD", "tests").splitlines():
+    for line in _git("ls-tree", "-r", "-l", sha, "tests").splitlines():
         meta, path = line.split("\t", 1)
         name = pathlib.PurePosixPath(path).name
         if name.startswith("test_") and name.endswith(".py"):

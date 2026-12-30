@@ -39,14 +39,14 @@ from video_studio.agentic_director.providers import (
     _reserve_and_settle,
     check_commercial_license,
 )
-from video_studio.config import Settings
+from video_studio.config import Settings, get_settings
 from video_studio.providers import netguard
 from video_studio.providers.base import ProviderError
 from video_studio.providers.budget import BudgetCapExceeded, CostBudget
 from video_studio.providers.deepgram_tts import DEFAULT_MODEL as DEEPGRAM_DEFAULT_MODEL
 from video_studio.providers.deepgram_tts import DeepgramTTS
 from video_studio.providers.fish_audio_tts import MODELS as FISH_MODELS
-from video_studio.providers.fish_audio_tts import FishAudioTTS
+from video_studio.providers.fish_audio_tts import FishAudioTTS, approved_fish_refs, approved_fish_voice
 
 MusicMode = Literal["auto", "fal", "cc0", "off"]
 
@@ -420,6 +420,8 @@ class FishAudioDirectorTTSProvider:
         *,
         model: str = "s2-pro",
         http_client: httpx.Client | None = None,
+        settings: Settings | None = None,
+        tenant_id: object | None = None,
     ) -> None:
         if model not in FISH_MODELS:
             raise ProviderError(f"fish_audio: unsupported TTS model {model!r}", retryable=False)
@@ -427,6 +429,8 @@ class FishAudioDirectorTTSProvider:
         self.model = model
         self.model_id = f"fish_audio:{model}"
         self._http = http_client
+        self._settings = settings or get_settings()
+        self._tenant_id = tenant_id
 
     def synthesize_scene(
         self,
@@ -440,7 +444,9 @@ class FishAudioDirectorTTSProvider:
         idempotency_key: str,
     ) -> TTSResult:
         del style_instructions  # Fish Speak v1 speaks `text` verbatim — never inject style prompts into `text`.
-        VoicePolicyValidator.validate_voice(voice_id)
+        VoicePolicyValidator.validate_voice(
+            voice_id, self.model_id, approved_fish_refs(self._settings, self._tenant_id)
+        )
         spoken_text = (text or "").strip()
         if not spoken_text:
             raise ProviderError("fish_audio: refusing to synthesize empty narration", retryable=False)
@@ -449,7 +455,9 @@ class FishAudioDirectorTTSProvider:
         if lic.estimated_usd > 0:
             est_usd = max(0.001, est_usd)
 
-        fish_voice = None if voice_id == "fish-default" else voice_id
+        fish_voice = approved_fish_voice(
+            self._settings, None if voice_id == "fish-default" else voice_id, self._tenant_id
+        )
 
         def _call() -> tuple[str, float, Path]:
             adapter = FishAudioTTS(
@@ -678,6 +686,7 @@ def resolve_live_tts_provider(
     voice_id: str,
     http_client: httpx.Client | None = None,
     offline_fixture: bool = False,
+    tenant_id: object | None = None,
 ) -> LiveTTSProvider | None:
     """Resolve the live TTS provider for `voice_model` (paid fal Gemini TTS default; returns None in offline mode)."""
     if offline_fixture:
@@ -690,7 +699,9 @@ def resolve_live_tts_provider(
         if not key:
             return None
         sub = normalized.split(":", 1)[1].strip() if ":" in normalized else "s2-pro"
-        return FishAudioDirectorTTSProvider(key, model=sub or "s2-pro", http_client=http_client)
+        return FishAudioDirectorTTSProvider(
+            key, model=sub or "s2-pro", http_client=http_client, settings=settings, tenant_id=tenant_id
+        )
 
     if lower.startswith("deepgram:") or lower == "deepgram":
         key = settings.deepgram_api_key.strip() or os.environ.get("VS_DEEPGRAM_API_KEY", "").strip()

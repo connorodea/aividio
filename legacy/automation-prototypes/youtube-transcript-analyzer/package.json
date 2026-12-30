@@ -1,0 +1,20 @@
+{
+  "name": "youtube-transcript-analyzer",
+  "version": "1.0.0",
+  "description": "CLI tool to download YouTube transcripts and analyze videos using AI",
+  "type": "module",
+  "bin": {
+    "yta": "./bin/yta.js",
+    "yt-analyzer": "./bin/yta.js"
+  },
+  "scripts": {
+    "start": "node bin/yta.js",
+    "analyze": "node bin/yta.js analyze"
+  },
+  "dependencies": {
+    "chalk": "^5.3.0",
+    "commander": "^12.1.0",
+    "inquirer": "^9.2.0",
+    "ora": "^8.0.0"
+  }
+}

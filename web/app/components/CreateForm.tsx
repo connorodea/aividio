@@ -140,7 +140,8 @@ export function CreateForm({
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
-  const kokoroVoices = voices.filter((v) => v.provider !== "voicebox");
+  const kokoroVoices = voices.filter((v) => v.provider === "kokoro");
+  const fishVoices = voices.filter((v) => v.provider === "fish_audio");
   const voiceboxVoices = voices.filter((v) => v.provider === "voicebox");
   const [busy, setBusy] = useState(false);
   const localUrl = useLocalVoicebox();
@@ -678,6 +679,11 @@ export function CreateForm({
                       ))}
                     </optgroup>
                   ) : null}
+                  {fishVoices.length > 0 ? (
+                    <optgroup label="Fish Audio">
+                      {fishVoices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                    </optgroup>
+                  ) : null}
                   {localProfiles.length > 0 ? (
                     <optgroup label="On this computer" data-testid="local-voices">
                       {localProfiles.map((p) => (
@@ -701,9 +707,9 @@ export function CreateForm({
                   type="button"
                   data-testid="voice-preview"
                   onClick={preview}
-                  disabled={!voice || previewing}
+                  disabled={!voice || voice.startsWith("fish:") || previewing}
                   aria-label="Play a short preview of this voice"
-                  title={voice ? undefined : "Pick a voice to preview it"}
+                  title={voice.startsWith("fish:") ? "Fish Audio previews are unavailable" : voice ? undefined : "Pick a voice to preview it"}
                   className={`${button.secondary} h-10 shrink-0 text-xs`}
                 >
                   <Icon name="play" className="size-3.5" />
@@ -717,6 +723,7 @@ export function CreateForm({
                     ? "This server narrates with its default voice."
                     : [
                         kokoroVoices.length ? `${kokoroVoices.length} built-in voices` : "",
+                        fishVoices.length ? `${fishVoices.length} from Fish Audio` : "",
                         localProfiles.length ? `${localProfiles.length} on this computer` : "",
                         voiceboxVoices.length ? `${voiceboxVoices.length} from your Voicebox` : "",
                       ]

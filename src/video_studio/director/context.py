@@ -99,6 +99,7 @@ class Ctx:
     captions: "CaptionChoice | None" = None
     library_media: dict | None = None
     brand_kit_id: object | None = None
+    lower_thirds: tuple[dict, ...] = ()
     character_id: object | None = None
     character_identity_hash: str | None = None
     tenant_id: object | None = None

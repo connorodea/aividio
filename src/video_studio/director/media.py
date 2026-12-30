@@ -18,6 +18,7 @@ import io
 import json
 import logging
 import re
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -88,10 +89,16 @@ def save_thumb(data: bytes, dest: Path, canvas: Canvas = VERTICAL_CANVAS) -> Pat
     return dest
 
 
-def _get(client: httpx.Client, url: str, max_bytes: int, tries: int = 2) -> bytes:
+def _download(client: httpx.Client | None, url: str, dest: Path, max_bytes: int, tries: int = 2) -> Path:
     for attempt in range(tries):
         try:
-            return _get_once(client, url, max_bytes)
+            return netguard.download_public_https_to_file(
+                url,
+                dest,
+                max_bytes=max_bytes,
+                client=client,
+                timeout=httpx.Timeout(30.0, connect=10.0) if client is None else None,
+            )
         except ProviderError as exc:
             if not exc.retryable or attempt == tries - 1:
                 raise
@@ -99,31 +106,15 @@ def _get(client: httpx.Client, url: str, max_bytes: int, tries: int = 2) -> byte
     raise AssertionError("unreachable")
 
 
-def _thumb(client: httpx.Client, url: str, dest: Path, canvas: Canvas) -> Path | None:
+def _thumb(client: httpx.Client | None, url: str, dest: Path, canvas: Canvas) -> Path | None:
     """A candidate whose preview cannot be fetched is skipped, not fatal."""
     try:
-        return save_thumb(_get(client, url, MAX_THUMB_BYTES), dest, canvas)
+        with tempfile.TemporaryDirectory() as tmp:
+            preview = _download(client, url, Path(tmp) / "preview", MAX_THUMB_BYTES)
+            return save_thumb(preview.read_bytes(), dest, canvas)
     except (ProviderError, OSError) as exc:
         log.warning("director: skipping candidate, preview %s failed: %s", dest.stem, str(exc)[:160])
         return None
-
-
-def _get_once(client: httpx.Client, url: str, max_bytes: int) -> bytes:
-    netguard.require_public_https(url)
-    try:
-        with client.stream("GET", url, follow_redirects=True) as r:
-            if r.status_code >= 400:
-                raise ProviderError(
-                    f"download of {url} failed with HTTP {r.status_code}", retryable=r.status_code >= 500
-                )
-            buf = bytearray()
-            for chunk in r.iter_bytes():
-                buf += chunk
-                if len(buf) > max_bytes:
-                    raise ProviderError(f"download of {url} exceeds {max_bytes} bytes", retryable=False)
-            return bytes(buf)
-    except httpx.HTTPError as exc:
-        raise ProviderError(f"download of {url} failed: {exc}", retryable=True) from exc
 
 
 def _portrait(item: dict) -> bool:
@@ -173,6 +164,7 @@ class PexelsStock:
     ) -> None:
         self._key = api_key
         self._client = client or httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0))
+        self._download_client = client  # Netguard creates the direct connection for production media downloads.
         self._cache, self._ttl, self._sleep = cache_dir, cache_ttl_s, sleep
         self._lock, self._pace_lock, self._last = threading.Lock(), threading.Lock(), 0.0
         self._pages: dict[str, dict] = {}  # this process's copy of every page fetched
@@ -298,7 +290,7 @@ class PexelsStock:
             f = self._video_file(item, canvas)
             if cid in exclude or f is None or not item.get("image") or (item.get("duration") or 0) < 2:
                 return None
-            thumb = _thumb(self._client, item["image"], thumbs / f"{cid}.jpg", canvas)
+            thumb = _thumb(self._download_client, item["image"], thumbs / f"{cid}.jpg", canvas)
             if thumb is None:
                 return None
             return Candidate(
@@ -320,7 +312,7 @@ class PexelsStock:
             return None
         width, height = canvas
         orientation = "portrait" if height >= width else "landscape"
-        thumb = _thumb(self._client, src.get(orientation) or src["original"], thumbs / f"{cid}.jpg", canvas)
+        thumb = _thumb(self._download_client, src.get(orientation) or src["original"], thumbs / f"{cid}.jpg", canvas)
         if thumb is None:
             return None
         return Candidate(
@@ -343,11 +335,7 @@ class PexelsStock:
             file_lock = self._key_locks.setdefault(f"file:{dest}", threading.Lock())
         with file_lock:  # two shots may share a clip (a borrowed beat): download it once
             if not dest.exists():
-                dest_dir.mkdir(parents=True, exist_ok=True)
-                data = _get(self._client, candidate.url or "", MAX_FILE_BYTES)
-                tmp = dest.with_suffix(".part")
-                tmp.write_bytes(data)
-                tmp.replace(dest)
+                _download(self._download_client, candidate.url or "", dest, MAX_FILE_BYTES)
         return dest
 
 

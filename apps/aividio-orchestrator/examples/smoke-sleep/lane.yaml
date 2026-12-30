@@ -1,0 +1,14 @@
+schema: aividio.lane/v1
+id: smoke-sleep
+goal: prove lanes-mcp vps adapter end to end on hermes-1
+source: connor
+approved: 2026-11-06
+runtime: vps
+host: local
+workdir: /srv/lanes/smoke-sleep
+command: >-
+  mkdir -p /srv/lanes/smoke-sleep && cd /srv/lanes/smoke-sleep && touch heartbeat && sleep 45 &&
+  printf 'schema: aividio.lane_result/v1\nstatus: LIVE\nsummary: smoke-sleep finished\n' > RESULT.yaml
+max_runtime_h: 0.1
+max_retries: 0
+budget_usd_month: 1

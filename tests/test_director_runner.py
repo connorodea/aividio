@@ -3,6 +3,7 @@ cap, plan-only runs on recorded LLM replies, and the dispatch from run_pipeline.
 
 import json
 import shutil
+import uuid
 
 import pytest
 from PIL import Image
@@ -118,6 +119,43 @@ def test_landscape_canvas_reaches_offline_media_and_director_timeline(tmp_path, 
     for clip in timeline.visuals():
         with Image.open(job / timeline.asset(clip.asset_id).path) as image:
             assert image.size == (2304, 1296)  # procedural stills are rendered 20% larger than requested
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_director_job_renders_requested_lower_thirds(tmp_path, monkeypatch):
+    from video_studio import pipeline
+    from video_studio.brand_kit import brand_kit_root, upsert_brand_kit
+    from video_studio.director.runner import CheckpointError
+
+    tenant_id = uuid.uuid4()
+    kit = upsert_brand_kit(brand_kit_root(tmp_path), tenant_id=tenant_id)
+    job = tmp_path / "job"
+    deps, _ = fx.deps(fx.scripted())
+    monkeypatch.setattr("video_studio.director.runner.config_from", lambda _: fx.config())
+    monkeypatch.setattr("video_studio.providers.budget.CostBudget.for_job", lambda *a, **kw: None)
+    args = (
+        "Why octopuses are so intelligent",
+        job,
+        pipeline.Providers(script=None, media=None, tts=None, director=deps),
+        fx.settings(tmp_path),
+    )
+    opts = dict(template=get_template("calm"), max_duration_ms=16_000, tenant_id=tenant_id, brand_kit_id=kit.kit_id)
+    overlay = {"text": "Dr. Reed", "subtitle": "Marine biology", "start_ms": 400, "duration_ms": 1600}
+    summary = pipeline.run_pipeline(*args, **opts, lower_thirds=(overlay,))
+    timeline = Timeline.model_validate_json((job / "timeline.json").read_text())
+    assert timeline.effects and [
+        (o.start_ms, o.duration_ms) for o in timeline.effects.overlays if o.asset_id.startswith("brand_lt_")
+    ] == [(400, 1600)]
+    assert (summary["width"], summary["height"], summary["video_codec"], summary["audio_codec"]) == (
+        1080,
+        1920,
+        "h264",
+        "aac",
+    )
+    assert 9000 < summary["duration_ms"] < 15000 and "-->" in (job / "captions.srt").read_text()
+    with pytest.raises(CheckpointError, match="request inputs changed"):
+        pipeline.run_pipeline(*args, **opts, lower_thirds=({**overlay, "text": "Different name"},))
 
 
 @needs_ffmpeg

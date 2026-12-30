@@ -1,0 +1,12 @@
+[Unit]
+Description=AIVIDIO orchestrator: run due Hermes cron jobs once (no gateway)
+
+[Service]
+Type=oneshot
+Environment=HERMES_HOME=/var/lib/hermes-orchestrator
+Environment=PATH=/opt/hermes-orchestrator/venv/bin:/home/connor/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LANES_MCP_CONFIG=/etc/lanes-mcp/orchestrator.yaml
+# exit 1 = brain over runtime_caps_usd.brain: tick skipped, no LLM call (spec 6 Budget)
+ExecCondition=/opt/aividio-orchestrator/.venv/bin/lanes-mcp-brain-gate
+ExecStart=/usr/bin/flock -n /var/lib/lanes-mcp/tick.lock /opt/hermes-orchestrator/venv/bin/hermes cron tick
+TimeoutStartSec=900

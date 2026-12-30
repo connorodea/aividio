@@ -1,6 +1,10 @@
 """The API image is built from the repo root, so .dockerignore decides what ships in it."""
 
+import json
+import re
 from pathlib import Path
+
+from packaging.specifiers import SpecifierSet
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -17,3 +21,19 @@ def test_virtualenvs_are_excluded_at_any_depth() -> None:
 
 def test_env_files_are_excluded_at_any_depth() -> None:
     assert "**/.env" in patterns()
+
+
+def test_root_image_excludes_imported_source_trees() -> None:
+    assert {"apps", "legacy"} <= {line.strip("/") for line in patterns()}
+
+
+def test_dashboard_image_stages_match_package_engine() -> None:
+    engine = json.loads((ROOT / "web/package.json").read_text())["engines"]["node"]
+    allowed = SpecifierSet(",".join(engine.split()))
+    stages = [
+        line.split()[1] for line in (ROOT / "web/Dockerfile").read_text().splitlines() if line.startswith("FROM ")
+    ]
+    assert stages
+    for stage in stages:
+        match = re.fullmatch(r"node:([0-9.]+)-alpine(?:[0-9.]*)", stage)
+        assert match and match[1] in allowed, (stage, engine)

@@ -107,8 +107,10 @@ _sdk = anthropic.Anthropic(
 runner.build_client = lambda _settings: _sdk
 
 if __name__ == "__main__" and sys.argv[1] == "worker":
-    from video_studio.worker import celery_app
+    from video_studio.worker import ALL_QUEUES, celery_app
 
-    celery_app.worker_main(["worker", "--loglevel=INFO", "--pool=solo", "--without-mingle", "-n", sys.argv[2]])
+    celery_app.worker_main(
+        ["worker", "--loglevel=INFO", "--pool=solo", "--without-mingle", "-Q", ",".join(ALL_QUEUES), "-n", sys.argv[2]]
+    )
 elif __name__ == "__main__":
     uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]))

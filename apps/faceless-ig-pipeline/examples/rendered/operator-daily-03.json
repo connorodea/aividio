@@ -1,0 +1,152 @@
+{
+  "post": {
+    "brand": "OPERATOR DAILY",
+    "headline": "A workflow that sends the same message twice needs a better memory, not a better prompt.",
+    "highlight": "TRACK EVERY ACTION.",
+    "category": "AUTOMATION TIP",
+    "caption": "Give each job a unique ID and store its status before you perform an external action. After an uncertain response, reconcile what happened before retrying.\n\nThis matters for publishing, sending emails, creating invoices, and updating customer records.\n\nBuild the recovery path alongside the happy path.\n\nOriginal editorial advice; no performance claim or affiliate offer.",
+    "tags": [
+      "Automation",
+      "SoftwareEngineering",
+      "AIWorkflows"
+    ],
+    "image_query": "computer dashboard desk",
+    "source_label": "ORIGINAL EDITORIAL • RELIABLE OPERATIONS",
+    "affiliate_offer_id": null
+  },
+  "layout": {
+    "width": 1080,
+    "height": 1350,
+    "format": "JPEG",
+    "mode": "RGB",
+    "bytes": 235914,
+    "background_kind": "editorial_graphic",
+    "headline_font_size": 98,
+    "headline_horizontal_scale": 0.72,
+    "headline_lines": [
+      "A WORKFLOW THAT",
+      "SENDS THE SAME",
+      "MESSAGE TWICE NEEDS",
+      "A BETTER MEMORY,",
+      "NOT A BETTER",
+      "PROMPT."
+    ],
+    "highlight_lines": [
+      "TRACK EVERY ACTION."
+    ],
+    "disclosure": null,
+    "disclosure_box": null,
+    "elements": [
+      {
+        "role": "brand",
+        "text": "OPERATOR DAILY",
+        "box": [
+          90,
+          60,
+          349,
+          80
+        ]
+      },
+      {
+        "role": "image_label",
+        "text": "EDITORIAL GRAPHIC",
+        "box": [
+          872,
+          103,
+          1014,
+          113
+        ]
+      },
+      {
+        "role": "category",
+        "text": "AUTOMATION TIP",
+        "box": [
+          78,
+          553,
+          319,
+          571
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "A WORKFLOW THAT",
+        "box": [
+          66,
+          611,
+          850,
+          685
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "SENDS THE SAME",
+        "box": [
+          66,
+          698,
+          762,
+          772
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "MESSAGE TWICE NEEDS",
+        "box": [
+          66,
+          785,
+          1010,
+          859
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "A BETTER MEMORY,",
+        "box": [
+          66,
+          872,
+          838,
+          958
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "NOT A BETTER",
+        "box": [
+          66,
+          959,
+          640,
+          1033
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "PROMPT.",
+        "box": [
+          66,
+          1046,
+          419,
+          1120
+        ]
+      },
+      {
+        "role": "highlight",
+        "text": "TRACK EVERY ACTION.",
+        "box": [
+          66,
+          1133,
+          959,
+          1207
+        ]
+      },
+      {
+        "role": "source",
+        "text": "ORIGINAL EDITORIAL • RELIABLE OPERATIONS",
+        "box": [
+          66,
+          1280,
+          529,
+          1295
+        ]
+      }
+    ]
+  }
+}

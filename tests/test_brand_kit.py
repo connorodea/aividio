@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import math
+import multiprocessing
 import shutil
+import sqlite3
 import struct
 import subprocess
 import uuid
 import wave
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from PIL import Image, ImageDraw
@@ -55,6 +58,46 @@ from video_studio.timeline import (
 @pytest.fixture(autouse=True)
 def _generous_font_subprocess_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fonts, "CHECK_TIMEOUT_S", 120)
+
+
+def _open_contended_catalog(root, waiting):
+    from video_studio.brand_kit import _open_catalog
+
+    connect = sqlite3.connect
+
+    def traced(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        conn.set_trace_callback(
+            lambda sql: waiting.set() if sql.startswith(("BEGIN IMMEDIATE", "ALTER TABLE")) else None
+        )
+        return conn
+
+    with patch.object(sqlite3, "connect", traced), _open_catalog(root, create_if_missing=False) as conn:
+        assert conn.execute("SELECT watermark_json, lower_third_json FROM brand_kits").fetchone() is not None
+
+
+def test_two_processes_upgrade_an_existing_brand_kit_catalog(tmp_path):
+    catalog = tmp_path / "catalog"
+    catalog.mkdir()
+    ctx = multiprocessing.get_context("spawn")
+    waiting = ctx.Event()
+    peer = ctx.Process(target=_open_contended_catalog, args=(tmp_path, waiting))
+    with sqlite3.connect(catalog / "brand_kits.sqlite3") as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE brand_kits (tenant_id TEXT, status TEXT, is_default INTEGER, updated_at TEXT)")
+        conn.execute("INSERT INTO brand_kits (tenant_id) VALUES ('tenant')")
+        conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
+        peer.start()
+        try:
+            assert waiting.wait(60)  # a spawned interpreter starts slowly on a loaded machine
+            conn.execute("ALTER TABLE brand_kits ADD COLUMN watermark_json TEXT")
+            conn.execute("ALTER TABLE brand_kits ADD COLUMN lower_third_json TEXT")
+            conn.commit()
+        finally:
+            conn.rollback()
+            peer.join(60)
+    assert peer.exitcode == 0
 
 
 def _make_rgb_png(path: Path, size: tuple[int, int] = (1080, 1920), color: tuple[int, int, int] = (16, 36, 92)) -> Path:

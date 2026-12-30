@@ -1,0 +1,1174 @@
+{
+  "repository": "connorodea/vidmation",
+  "source_commit": "a2dc354823602d66a31767cddf4db9bd700b63a6",
+  "archive_path": "/Volumes/GDriveODEA/archive/aividio-consolidation-20261220/retired-local-checkouts/vidmation",
+  "runtime": "aividio.cli:main",
+  "reference_only": true,
+  "files": [
+    {
+      "source": "src/vidmation/__init__.py",
+      "git_blob": "04de35c14de4046d8206a31119598456fa468f98",
+      "preserved_at": "legacy/aividio/src/vidmation/__init__.py"
+    },
+    {
+      "source": "src/vidmation/__main__.py",
+      "git_blob": "578138868f15cf91f1781642d3f55cf55c356e98",
+      "preserved_at": "legacy/aividio/src/vidmation/__main__.py"
+    },
+    {
+      "source": "src/vidmation/agent/__init__.py",
+      "git_blob": "1f558f0f14fad1ab686794099de5d6859d41f0c9",
+      "preserved_at": "legacy/aividio/src/vidmation/agent/__init__.py"
+    },
+    {
+      "source": "src/vidmation/agent/config.py",
+      "git_blob": "03ffb9289f786eb05a274b63c1b625e7719112f6",
+      "preserved_at": "legacy/aividio/src/vidmation/agent/config.py"
+    },
+    {
+      "source": "src/vidmation/agent/mcp.py",
+      "git_blob": "e3745875baccc9fc356db062f1240b709d07f52a",
+      "preserved_at": "legacy/aividio/src/vidmation/agent/mcp.py"
+    },
+    {
+      "source": "src/vidmation/agent/orchestrator.py",
+      "git_blob": "0384a4cfb6357d27a3dc9ea0301c7647639dba48",
+      "preserved_at": "legacy/aividio/src/vidmation/agent/orchestrator.py"
+    },
+    {
+      "source": "src/vidmation/agent/power_tools/__init__.py",
+      "git_blob": "6c1a07d64cbc3a4718499188be71f11cb95c6010",
+      "preserved_at": "legacy/aividio/src/vidmation/agent/power_tools/__init__.py"
+    },
+    {
+      "source": "src/vidmation/agent/power_tools/agent.py",
+      "git_blob": "9a4dcfb3553d0e534cce548b0cc3d4789e0edf0a",
+      "preserved_at": "legacy/aividio/src/vidmation/agent/power_tools/agent.py"
+    },
+    {
+      "source": "src/vidmation/agent/power_tools/capabilities.py",
+      "git_blob": "0d13e5a852db4838835a4d50b783f7c79976e55e",
+      "preserved_at": "legacy/aividio/src/vidmation/agent/power_tools/capabilities.py"
+    },
+    {
+      "source": "src/vidmation/agent/power_tools/executors.py",
+      "git_blob": "c8eaff7481a9fda5a52cb9b70bd761af8c306d7b",
+      "preserved_at": "legacy/aividio/src/vidmation/agent/power_tools/executors.py"
+    },
+    {
+      "source": "src/vidmation/agent/power_tools/precheck.py",
+      "git_blob": "90e26dda162673e966510191f8b6c721dbf689e5",
+      "preserved_at": "legacy/aividio/src/vidmation/agent/power_tools/precheck.py"
+    },
+    {
+      "source": "src/vidmation/agent/power_tools/recipes.py",
+      "git_blob": "d96796f86ac72e6821429c8086eb3b408e31fde1",
+      "preserved_at": "legacy/aividio/src/vidmation/agent/power_tools/recipes.py"
+    },
+    {
+      "source": "src/vidmation/agent/prompts.py",
+      "git_blob": "004c878bf330c1bd1ffc2a962c6208b719948122",
+      "preserved_at": "legacy/aividio/src/vidmation/agent/prompts.py"
+    },
+    {
+      "source": "src/vidmation/agent/registry.py",
+      "git_blob": "1e39d96a774ffdf6476550e12091346077ff5262",
+      "preserved_at": "legacy/aividio/src/vidmation/agent/registry.py"
+    },
+    {
+      "source": "src/vidmation/agent/tools.py",
+      "git_blob": "4114226551f006ac7c21a78f891565bbf3c8a83f",
+      "preserved_at": "legacy/aividio/src/vidmation/agent/tools.py"
+    },
+    {
+      "source": "src/vidmation/analytics/__init__.py",
+      "git_blob": "a23231ad1b12c487e3ed34f568b78cc228ee9b7d",
+      "preserved_at": "legacy/aividio/src/vidmation/analytics/__init__.py"
+    },
+    {
+      "source": "src/vidmation/analytics/reports.py",
+      "git_blob": "b26b1bd92ccd981c4566373453de9a6429a99c11",
+      "preserved_at": "legacy/aividio/src/vidmation/analytics/reports.py"
+    },
+    {
+      "source": "src/vidmation/analytics/tracker.py",
+      "git_blob": "c9841ac9b99220de843b6bde5757c4c59327c601",
+      "preserved_at": "legacy/aividio/src/vidmation/analytics/tracker.py"
+    },
+    {
+      "source": "src/vidmation/analytics/youtube_analytics.py",
+      "git_blob": "c8dba917615a0d180536598aa579e91193abd9d2",
+      "preserved_at": "legacy/aividio/src/vidmation/analytics/youtube_analytics.py"
+    },
+    {
+      "source": "src/vidmation/api/__init__.py",
+      "git_blob": "4908e129d3712b60562e037275dba6fe587f9a99",
+      "preserved_at": "legacy/aividio/src/vidmation/api/__init__.py"
+    },
+    {
+      "source": "src/vidmation/api/auth.py",
+      "git_blob": "e671f1edd736daf3ba721e3e585b152ce199067b",
+      "preserved_at": "legacy/aividio/src/vidmation/api/auth.py"
+    },
+    {
+      "source": "src/vidmation/api/v1/__init__.py",
+      "git_blob": "a2097075b8154585fb74033f97558358f1545af6",
+      "preserved_at": "legacy/aividio/src/vidmation/api/v1/__init__.py"
+    },
+    {
+      "source": "src/vidmation/api/v1/agent.py",
+      "git_blob": "bea3f4236e1c98c41dbe5a17c12881d422f7db74",
+      "preserved_at": "legacy/aividio/src/vidmation/api/v1/agent.py"
+    },
+    {
+      "source": "src/vidmation/api/v1/assets.py",
+      "git_blob": "1d0537a3c270996ee1dd011280a371867428d704",
+      "preserved_at": "legacy/aividio/src/vidmation/api/v1/assets.py"
+    },
+    {
+      "source": "src/vidmation/api/v1/billing.py",
+      "git_blob": "85271d11d3683b326bc794175293b57b60933d82",
+      "preserved_at": "legacy/aividio/src/vidmation/api/v1/billing.py"
+    },
+    {
+      "source": "src/vidmation/api/v1/channels.py",
+      "git_blob": "352f21529daed6092fb4f64523ed5c7938882a56",
+      "preserved_at": "legacy/aividio/src/vidmation/api/v1/channels.py"
+    },
+    {
+      "source": "src/vidmation/api/v1/generate.py",
+      "git_blob": "3ec392adeac29b40fba9a87a39b92f470cf8d583",
+      "preserved_at": "legacy/aividio/src/vidmation/api/v1/generate.py"
+    },
+    {
+      "source": "src/vidmation/api/v1/jobs.py",
+      "git_blob": "b65d20c286fe12b68630289fd6d3a3bde4605bbd",
+      "preserved_at": "legacy/aividio/src/vidmation/api/v1/jobs.py"
+    },
+    {
+      "source": "src/vidmation/api/v1/publish.py",
+      "git_blob": "83399927047aafd9f6221bbde670a75b213f202a",
+      "preserved_at": "legacy/aividio/src/vidmation/api/v1/publish.py"
+    },
+    {
+      "source": "src/vidmation/api/v1/router.py",
+      "git_blob": "e52f38ac3fcfaeafc1e67d982cb86034e7af3bbe",
+      "preserved_at": "legacy/aividio/src/vidmation/api/v1/router.py"
+    },
+    {
+      "source": "src/vidmation/api/v1/schemas.py",
+      "git_blob": "2f641c2f7d8a082d9fbfdbd53947a8966dac9d46",
+      "preserved_at": "legacy/aividio/src/vidmation/api/v1/schemas.py"
+    },
+    {
+      "source": "src/vidmation/api/v1/videos.py",
+      "git_blob": "ae0b4615a9506fe9f75b090e50a9eedc7a86f7d8",
+      "preserved_at": "legacy/aividio/src/vidmation/api/v1/videos.py"
+    },
+    {
+      "source": "src/vidmation/api/v1/webhooks_routes.py",
+      "git_blob": "98d1d2e31d043bd8644d5c25f2d02bc642a38bac",
+      "preserved_at": "legacy/aividio/src/vidmation/api/v1/webhooks_routes.py"
+    },
+    {
+      "source": "src/vidmation/api/webhooks.py",
+      "git_blob": "690cf7b4397650a76155868ed6a6d8b59b89c193",
+      "preserved_at": "legacy/aividio/src/vidmation/api/webhooks.py"
+    },
+    {
+      "source": "src/vidmation/audio_first/__init__.py",
+      "git_blob": "b8cf1acc665e09444ca90c767ef06eb49efe1e85",
+      "preserved_at": "legacy/aividio/src/vidmation/audio_first/__init__.py"
+    },
+    {
+      "source": "src/vidmation/audio_first/pipeline.py",
+      "git_blob": "7a6047dd6475a3a71e750585021ccea872d97c50",
+      "preserved_at": "legacy/aividio/src/vidmation/audio_first/pipeline.py"
+    },
+    {
+      "source": "src/vidmation/audio_first/segmenter.py",
+      "git_blob": "d6aba98a1e5dd44e756f67f447479a9e6b885a0b",
+      "preserved_at": "legacy/aividio/src/vidmation/audio_first/segmenter.py"
+    },
+    {
+      "source": "src/vidmation/auth/__init__.py",
+      "git_blob": "cc2803ce4ddbd7ce8e98b75ba729fd58ab5f0e24",
+      "preserved_at": "legacy/aividio/src/vidmation/auth/__init__.py"
+    },
+    {
+      "source": "src/vidmation/auth/dependencies.py",
+      "git_blob": "78d2e4a1bd1353538e05628e08892d8fd2ba4670",
+      "preserved_at": "legacy/aividio/src/vidmation/auth/dependencies.py"
+    },
+    {
+      "source": "src/vidmation/auth/jwt.py",
+      "git_blob": "db217d65379cba0485d4ab6ccc15ab59c4f72169",
+      "preserved_at": "legacy/aividio/src/vidmation/auth/jwt.py"
+    },
+    {
+      "source": "src/vidmation/auth/password.py",
+      "git_blob": "3b7787db854abd58959bcaa174c9e66878c98ec2",
+      "preserved_at": "legacy/aividio/src/vidmation/auth/password.py"
+    },
+    {
+      "source": "src/vidmation/auth/rate_limit.py",
+      "git_blob": "76bee49e9fdca5c52b71fb7f18b4c462bc52a9ef",
+      "preserved_at": "legacy/aividio/src/vidmation/auth/rate_limit.py"
+    },
+    {
+      "source": "src/vidmation/auth/routes.py",
+      "git_blob": "cf32081f6349c5e02ae4cb4eca187afe5086f1a6",
+      "preserved_at": "legacy/aividio/src/vidmation/auth/routes.py"
+    },
+    {
+      "source": "src/vidmation/auth/schemas.py",
+      "git_blob": "c1c2a0d93b042bedeeb00047d1ede45c016ec89d",
+      "preserved_at": "legacy/aividio/src/vidmation/auth/schemas.py"
+    },
+    {
+      "source": "src/vidmation/batch/__init__.py",
+      "git_blob": "09ed63551ecc078c729c4d9ef40204b344eb48fa",
+      "preserved_at": "legacy/aividio/src/vidmation/batch/__init__.py"
+    },
+    {
+      "source": "src/vidmation/batch/csv_parser.py",
+      "git_blob": "71ec99c90cfcea541cd66fd46c18265c5f8af40b",
+      "preserved_at": "legacy/aividio/src/vidmation/batch/csv_parser.py"
+    },
+    {
+      "source": "src/vidmation/batch/generator.py",
+      "git_blob": "49b515ef9ba3d256edab31813a8ee6dada5f4fd5",
+      "preserved_at": "legacy/aividio/src/vidmation/batch/generator.py"
+    },
+    {
+      "source": "src/vidmation/billing/__init__.py",
+      "git_blob": "3811ecd7cbd97401be192563159be3eb0e233b7c",
+      "preserved_at": "legacy/aividio/src/vidmation/billing/__init__.py"
+    },
+    {
+      "source": "src/vidmation/billing/plans.py",
+      "git_blob": "64d6b06a058c203b7f14921314b3af2e50a65fa7",
+      "preserved_at": "legacy/aividio/src/vidmation/billing/plans.py"
+    },
+    {
+      "source": "src/vidmation/billing/stripe_service.py",
+      "git_blob": "7f3800a5b2c14042e9f852053ef161dd6a9624e1",
+      "preserved_at": "legacy/aividio/src/vidmation/billing/stripe_service.py"
+    },
+    {
+      "source": "src/vidmation/brand/__init__.py",
+      "git_blob": "4fdade384e9ac8d76972de8271d84e07aeb3be97",
+      "preserved_at": "legacy/aividio/src/vidmation/brand/__init__.py"
+    },
+    {
+      "source": "src/vidmation/brand/kit.py",
+      "git_blob": "fd3f40497faa5e28434e87296a24921f733c41ae",
+      "preserved_at": "legacy/aividio/src/vidmation/brand/kit.py"
+    },
+    {
+      "source": "src/vidmation/brand/overlays.py",
+      "git_blob": "d0f5c6b3a49f0049c412aabae6e1e8ea648d05cd",
+      "preserved_at": "legacy/aividio/src/vidmation/brand/overlays.py"
+    },
+    {
+      "source": "src/vidmation/brand/templates.py",
+      "git_blob": "01d860c2540957ec6c0c850826d6fac2cbdd0618",
+      "preserved_at": "legacy/aividio/src/vidmation/brand/templates.py"
+    },
+    {
+      "source": "src/vidmation/captions/__init__.py",
+      "git_blob": "a7acb9a5330102e4c9c483b980ad2778006bc53e",
+      "preserved_at": "legacy/aividio/src/vidmation/captions/__init__.py"
+    },
+    {
+      "source": "src/vidmation/captions/animator.py",
+      "git_blob": "c5aa53a1d8771392febb4145feb250a284cfaa7a",
+      "preserved_at": "legacy/aividio/src/vidmation/captions/animator.py"
+    },
+    {
+      "source": "src/vidmation/captions/effects.py",
+      "git_blob": "7565c137c9d5b0c48e45b4e8bf833de23fc8e63c",
+      "preserved_at": "legacy/aividio/src/vidmation/captions/effects.py"
+    },
+    {
+      "source": "src/vidmation/captions/templates.py",
+      "git_blob": "18ca2d59d1de263387a0e82776018a4b43da66a5",
+      "preserved_at": "legacy/aividio/src/vidmation/captions/templates.py"
+    },
+    {
+      "source": "src/vidmation/cli/__init__.py",
+      "git_blob": "d96ffa0b106eb712962be584679f540103883629",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/__init__.py"
+    },
+    {
+      "source": "src/vidmation/cli/agent.py",
+      "git_blob": "72d6338c7e8c6a457dfd21e7f9a1a4fb0f0978c7",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/agent.py"
+    },
+    {
+      "source": "src/vidmation/cli/app.py",
+      "git_blob": "a04a1ee08c4d608ed50b3ea1257a312da0cde0c6",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/app.py"
+    },
+    {
+      "source": "src/vidmation/cli/assets.py",
+      "git_blob": "a3d23008d4c68370151ce3843d6036611e19c106",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/assets.py"
+    },
+    {
+      "source": "src/vidmation/cli/audio.py",
+      "git_blob": "2a72566db6542e446745a59e4634631767adfd69",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/audio.py"
+    },
+    {
+      "source": "src/vidmation/cli/batch.py",
+      "git_blob": "0fce2af65c2cb2c3a0f70468224c22410bf8669e",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/batch.py"
+    },
+    {
+      "source": "src/vidmation/cli/channel.py",
+      "git_blob": "dbd6ce204219c9ede79c39b7ed5a8e1b9107067c",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/channel.py"
+    },
+    {
+      "source": "src/vidmation/cli/content.py",
+      "git_blob": "2df0bbeb1ff20224de5989fa8b0664a4e728bf12",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/content.py"
+    },
+    {
+      "source": "src/vidmation/cli/effects.py",
+      "git_blob": "2b16ae353b16d09f8722c02492c696d4269d8638",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/effects.py"
+    },
+    {
+      "source": "src/vidmation/cli/flywheel.py",
+      "git_blob": "b960a3b2743ff883d93a113ed612b7432d776ca0",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/flywheel.py"
+    },
+    {
+      "source": "src/vidmation/cli/generate.py",
+      "git_blob": "9016a20687ed10b81bee7f0957b5152d1eaaca9e",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/generate.py"
+    },
+    {
+      "source": "src/vidmation/cli/job.py",
+      "git_blob": "e2dc55256bfdeb86a77e9a6fe986c53cecadd21f",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/job.py"
+    },
+    {
+      "source": "src/vidmation/cli/server.py",
+      "git_blob": "8f049af5504f8cdd9a665ecc13523b685278747d",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/server.py"
+    },
+    {
+      "source": "src/vidmation/cli/theme.py",
+      "git_blob": "68d4d2956d8806fbc2d0e57d20091e411b170e88",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/theme.py"
+    },
+    {
+      "source": "src/vidmation/cli/youtube.py",
+      "git_blob": "3a1529bc8b9204c37c95fd6aee2d75c427431e6a",
+      "preserved_at": "legacy/aividio/src/vidmation/cli/youtube.py"
+    },
+    {
+      "source": "src/vidmation/config/__init__.py",
+      "git_blob": "e37996b6176e3e738f700b033fd1450df5477813",
+      "preserved_at": "legacy/aividio/src/vidmation/config/__init__.py"
+    },
+    {
+      "source": "src/vidmation/config/profiles.py",
+      "git_blob": "a46fb1d960094ad85ee7b48e557e819e3ca4570d",
+      "preserved_at": "legacy/aividio/src/vidmation/config/profiles.py"
+    },
+    {
+      "source": "src/vidmation/config/settings.py",
+      "git_blob": "3136153c1f7e3f60107cb53163ccc5183885cd11",
+      "preserved_at": "legacy/aividio/src/vidmation/config/settings.py"
+    },
+    {
+      "source": "src/vidmation/content/__init__.py",
+      "git_blob": "863aad2faa45419edc2076c960b803091864046c",
+      "preserved_at": "legacy/aividio/src/vidmation/content/__init__.py"
+    },
+    {
+      "source": "src/vidmation/content/calendar.py",
+      "git_blob": "dc76660a41a92e0e338295780766a79c3c945b97",
+      "preserved_at": "legacy/aividio/src/vidmation/content/calendar.py"
+    },
+    {
+      "source": "src/vidmation/content/planner.py",
+      "git_blob": "909eae07c0450e743ac13bd552b604083a0473b3",
+      "preserved_at": "legacy/aividio/src/vidmation/content/planner.py"
+    },
+    {
+      "source": "src/vidmation/content/series.py",
+      "git_blob": "49c1c54326dba5cc4165c35db0ec61aa7d924b58",
+      "preserved_at": "legacy/aividio/src/vidmation/content/series.py"
+    },
+    {
+      "source": "src/vidmation/db/__init__.py",
+      "git_blob": "68a52f4fe3a2ac2e166cb1fa83cf95f25d491dc0",
+      "preserved_at": "legacy/aividio/src/vidmation/db/__init__.py"
+    },
+    {
+      "source": "src/vidmation/db/engine.py",
+      "git_blob": "2c5f45c0e37c0a7522e380962f98567e7d64f23d",
+      "preserved_at": "legacy/aividio/src/vidmation/db/engine.py"
+    },
+    {
+      "source": "src/vidmation/db/repos.py",
+      "git_blob": "906427a44a652aaf7fc1d8b324f1a2704d8c1174",
+      "preserved_at": "legacy/aividio/src/vidmation/db/repos.py"
+    },
+    {
+      "source": "src/vidmation/effects/__init__.py",
+      "git_blob": "31fad3bad581ad01ee2ec00cefe498341fefe04b",
+      "preserved_at": "legacy/aividio/src/vidmation/effects/__init__.py"
+    },
+    {
+      "source": "src/vidmation/effects/emoji_sfx.py",
+      "git_blob": "1ec770d3a85bdf369a4945401823935c0624485d",
+      "preserved_at": "legacy/aividio/src/vidmation/effects/emoji_sfx.py"
+    },
+    {
+      "source": "src/vidmation/effects/magic_broll.py",
+      "git_blob": "52d15621fd5660d008a49a4f7413a528ecc5eadb",
+      "preserved_at": "legacy/aividio/src/vidmation/effects/magic_broll.py"
+    },
+    {
+      "source": "src/vidmation/effects/magic_clips.py",
+      "git_blob": "13c653fc28a5826704ac734cee13b71e2ed0dcc5",
+      "preserved_at": "legacy/aividio/src/vidmation/effects/magic_clips.py"
+    },
+    {
+      "source": "src/vidmation/effects/magic_zoom.py",
+      "git_blob": "ad9dea375adc37c5fbab7b2c8ade9b5a2597d91b",
+      "preserved_at": "legacy/aividio/src/vidmation/effects/magic_zoom.py"
+    },
+    {
+      "source": "src/vidmation/effects/silence_remover.py",
+      "git_blob": "d47c7f0ebef0015fb18ed2e8da4d4d346cca023e",
+      "preserved_at": "legacy/aividio/src/vidmation/effects/silence_remover.py"
+    },
+    {
+      "source": "src/vidmation/models/__init__.py",
+      "git_blob": "76e29acaeee3ce67127665fcb7bf1969168602f9",
+      "preserved_at": "legacy/aividio/src/vidmation/models/__init__.py"
+    },
+    {
+      "source": "src/vidmation/models/analytics.py",
+      "git_blob": "2765ee96e9998e7f10aaf133e52fef3c4ed42a3b",
+      "preserved_at": "legacy/aividio/src/vidmation/models/analytics.py"
+    },
+    {
+      "source": "src/vidmation/models/api_key.py",
+      "git_blob": "c2e9fd8f34cbaf409bfcf2f6284d3046bb38c03f",
+      "preserved_at": "legacy/aividio/src/vidmation/models/api_key.py"
+    },
+    {
+      "source": "src/vidmation/models/asset.py",
+      "git_blob": "09e8143fefb5857ab3856e516c0619178e991a75",
+      "preserved_at": "legacy/aividio/src/vidmation/models/asset.py"
+    },
+    {
+      "source": "src/vidmation/models/base.py",
+      "git_blob": "0573481b0ad3ebb01180ba92ac4175ba5eb467aa",
+      "preserved_at": "legacy/aividio/src/vidmation/models/base.py"
+    },
+    {
+      "source": "src/vidmation/models/channel.py",
+      "git_blob": "0468b23b16e318c6e44f01adb9deeefbd43fb853",
+      "preserved_at": "legacy/aividio/src/vidmation/models/channel.py"
+    },
+    {
+      "source": "src/vidmation/models/job.py",
+      "git_blob": "f40413502427a7583211e70136dbb65804cc0553",
+      "preserved_at": "legacy/aividio/src/vidmation/models/job.py"
+    },
+    {
+      "source": "src/vidmation/models/notification.py",
+      "git_blob": "a2d5697d72d307f53471931d83c111134c123677",
+      "preserved_at": "legacy/aividio/src/vidmation/models/notification.py"
+    },
+    {
+      "source": "src/vidmation/models/schedule.py",
+      "git_blob": "00b61672b58f5c8006d87f25146bb9611a32f427",
+      "preserved_at": "legacy/aividio/src/vidmation/models/schedule.py"
+    },
+    {
+      "source": "src/vidmation/models/user.py",
+      "git_blob": "4ac56c27e64b46f1d12f1245bb458c7af4fe4bb0",
+      "preserved_at": "legacy/aividio/src/vidmation/models/user.py"
+    },
+    {
+      "source": "src/vidmation/models/video.py",
+      "git_blob": "0af0f955f71e243b1361576f39d5cd320ef3f0a8",
+      "preserved_at": "legacy/aividio/src/vidmation/models/video.py"
+    },
+    {
+      "source": "src/vidmation/models/voice.py",
+      "git_blob": "b0d939e3d652d0b77ac06a2328b9b59c6b6c7f03",
+      "preserved_at": "legacy/aividio/src/vidmation/models/voice.py"
+    },
+    {
+      "source": "src/vidmation/models/webhook.py",
+      "git_blob": "859baa0960ddd2900f86e4a314f273b9b8fd4181",
+      "preserved_at": "legacy/aividio/src/vidmation/models/webhook.py"
+    },
+    {
+      "source": "src/vidmation/notifications/__init__.py",
+      "git_blob": "a84f6df9938594ef185e5f877862f292cb167b44",
+      "preserved_at": "legacy/aividio/src/vidmation/notifications/__init__.py"
+    },
+    {
+      "source": "src/vidmation/notifications/discord.py",
+      "git_blob": "1ce6809beef8e9ae4a100aa247f386ba383f7907",
+      "preserved_at": "legacy/aividio/src/vidmation/notifications/discord.py"
+    },
+    {
+      "source": "src/vidmation/notifications/email.py",
+      "git_blob": "336fe735fd895693cd765e30761658f3ad958b6c",
+      "preserved_at": "legacy/aividio/src/vidmation/notifications/email.py"
+    },
+    {
+      "source": "src/vidmation/notifications/manager.py",
+      "git_blob": "935928f98dd26f24ac79e0ea10b6f3fdc1931400",
+      "preserved_at": "legacy/aividio/src/vidmation/notifications/manager.py"
+    },
+    {
+      "source": "src/vidmation/notifications/slack.py",
+      "git_blob": "8260f6e76c1049a4c9381ef6bd0499e79210942f",
+      "preserved_at": "legacy/aividio/src/vidmation/notifications/slack.py"
+    },
+    {
+      "source": "src/vidmation/pipeline/__init__.py",
+      "git_blob": "483e446805dece61a38333ab1951ab4fa0eaeeb3",
+      "preserved_at": "legacy/aividio/src/vidmation/pipeline/__init__.py"
+    },
+    {
+      "source": "src/vidmation/pipeline/context.py",
+      "git_blob": "d4fb879b232a33690e6736608150a92e90004532",
+      "preserved_at": "legacy/aividio/src/vidmation/pipeline/context.py"
+    },
+    {
+      "source": "src/vidmation/pipeline/orchestrator.py",
+      "git_blob": "e0e26502dc4b50186ed7050c9f04d8cf454b518a",
+      "preserved_at": "legacy/aividio/src/vidmation/pipeline/orchestrator.py"
+    },
+    {
+      "source": "src/vidmation/pipeline/stages.py",
+      "git_blob": "8d511ba57f419b7f2ac8c18b45d21725e2c0a6ef",
+      "preserved_at": "legacy/aividio/src/vidmation/pipeline/stages.py"
+    },
+    {
+      "source": "src/vidmation/platforms/__init__.py",
+      "git_blob": "d9a6eb3b8e6f89809132605bc94ffc92e24db0c0",
+      "preserved_at": "legacy/aividio/src/vidmation/platforms/__init__.py"
+    },
+    {
+      "source": "src/vidmation/platforms/base.py",
+      "git_blob": "49f7c84a91fdcd62a084b62360e78a22540d36c5",
+      "preserved_at": "legacy/aividio/src/vidmation/platforms/base.py"
+    },
+    {
+      "source": "src/vidmation/platforms/exporter.py",
+      "git_blob": "f17b018baccd12c5ac855b0264443f5e4262457d",
+      "preserved_at": "legacy/aividio/src/vidmation/platforms/exporter.py"
+    },
+    {
+      "source": "src/vidmation/platforms/facebook.py",
+      "git_blob": "bd14adc715a694d13aaff672d90c96622a65d4a8",
+      "preserved_at": "legacy/aividio/src/vidmation/platforms/facebook.py"
+    },
+    {
+      "source": "src/vidmation/platforms/instagram.py",
+      "git_blob": "cc3534dde252c0a48cbadb9d11812a00cf6267b6",
+      "preserved_at": "legacy/aividio/src/vidmation/platforms/instagram.py"
+    },
+    {
+      "source": "src/vidmation/platforms/tiktok.py",
+      "git_blob": "e79f31d0d4b330233154db883fef7e300d9c3b0d",
+      "preserved_at": "legacy/aividio/src/vidmation/platforms/tiktok.py"
+    },
+    {
+      "source": "src/vidmation/platforms/twitter.py",
+      "git_blob": "5e680cbf2f42972721483347834ed76f477da967",
+      "preserved_at": "legacy/aividio/src/vidmation/platforms/twitter.py"
+    },
+    {
+      "source": "src/vidmation/platforms/youtube.py",
+      "git_blob": "8043107ef25284d60a96197303d1e87103a0d4aa",
+      "preserved_at": "legacy/aividio/src/vidmation/platforms/youtube.py"
+    },
+    {
+      "source": "src/vidmation/publishing/__init__.py",
+      "git_blob": "33784506c8cd594b956e9e568228bbaba48bcc36",
+      "preserved_at": "legacy/aividio/src/vidmation/publishing/__init__.py"
+    },
+    {
+      "source": "src/vidmation/publishing/manager.py",
+      "git_blob": "7b95a3b39ab07cd645cb11c33acece507ae93321",
+      "preserved_at": "legacy/aividio/src/vidmation/publishing/manager.py"
+    },
+    {
+      "source": "src/vidmation/queue/__init__.py",
+      "git_blob": "03af36ec940065bdc7355644d8bdf67aa911e03a",
+      "preserved_at": "legacy/aividio/src/vidmation/queue/__init__.py"
+    },
+    {
+      "source": "src/vidmation/queue/scheduler.py",
+      "git_blob": "8e67306f2fbd6eae4ba181d3fb98d74c924afddf",
+      "preserved_at": "legacy/aividio/src/vidmation/queue/scheduler.py"
+    },
+    {
+      "source": "src/vidmation/queue/tasks.py",
+      "git_blob": "3423399d96ab7c47a5f50d89e26df3d83caf2dfa",
+      "preserved_at": "legacy/aividio/src/vidmation/queue/tasks.py"
+    },
+    {
+      "source": "src/vidmation/queue/worker.py",
+      "git_blob": "2d1618cecb407626c19eb9ae3d967ce9d4eff177",
+      "preserved_at": "legacy/aividio/src/vidmation/queue/worker.py"
+    },
+    {
+      "source": "src/vidmation/scheduling/__init__.py",
+      "git_blob": "7aa90aa1c2d7773392ef65b882c14e1635ed9806",
+      "preserved_at": "legacy/aividio/src/vidmation/scheduling/__init__.py"
+    },
+    {
+      "source": "src/vidmation/scheduling/advanced.py",
+      "git_blob": "aea6a857a90c9d845d56949178a9619a83645a08",
+      "preserved_at": "legacy/aividio/src/vidmation/scheduling/advanced.py"
+    },
+    {
+      "source": "src/vidmation/seo/__init__.py",
+      "git_blob": "6c8d662938a917799a53a1f248ce8a2d87405e09",
+      "preserved_at": "legacy/aividio/src/vidmation/seo/__init__.py"
+    },
+    {
+      "source": "src/vidmation/seo/hashtags.py",
+      "git_blob": "9ff43b37a5cdcca0a087efb15936e86ab6abdc1b",
+      "preserved_at": "legacy/aividio/src/vidmation/seo/hashtags.py"
+    },
+    {
+      "source": "src/vidmation/seo/optimizer.py",
+      "git_blob": "94127eda4ba05abeda52905a11320a6656dcebe0",
+      "preserved_at": "legacy/aividio/src/vidmation/seo/optimizer.py"
+    },
+    {
+      "source": "src/vidmation/services/__init__.py",
+      "git_blob": "2b05a97ad7e6ba4ffc186c2ef560d398149933e6",
+      "preserved_at": "legacy/aividio/src/vidmation/services/__init__.py"
+    },
+    {
+      "source": "src/vidmation/services/assets/__init__.py",
+      "git_blob": "807aa5cb23a101941dbbafdefdc9c23d5fdfddb5",
+      "preserved_at": "legacy/aividio/src/vidmation/services/assets/__init__.py"
+    },
+    {
+      "source": "src/vidmation/services/assets/manager.py",
+      "git_blob": "1127ce3d95a54a61239345b965c516dc09de602a",
+      "preserved_at": "legacy/aividio/src/vidmation/services/assets/manager.py"
+    },
+    {
+      "source": "src/vidmation/services/avatars/__init__.py",
+      "git_blob": "1d766e88da4072eda563080477939dff459e0fc8",
+      "preserved_at": "legacy/aividio/src/vidmation/services/avatars/__init__.py"
+    },
+    {
+      "source": "src/vidmation/services/avatars/base.py",
+      "git_blob": "a5418dfee794e36991a3a1e194bb90b0896ae300",
+      "preserved_at": "legacy/aividio/src/vidmation/services/avatars/base.py"
+    },
+    {
+      "source": "src/vidmation/services/avatars/fal_avatar.py",
+      "git_blob": "b441291414f5f39ddeef514f796549f27eace885",
+      "preserved_at": "legacy/aividio/src/vidmation/services/avatars/fal_avatar.py"
+    },
+    {
+      "source": "src/vidmation/services/avatars/replicate_avatar.py",
+      "git_blob": "3b2b9ec90b67429d5718d6b252bba3d4844db404",
+      "preserved_at": "legacy/aividio/src/vidmation/services/avatars/replicate_avatar.py"
+    },
+    {
+      "source": "src/vidmation/services/base.py",
+      "git_blob": "8970306f349752c60d57292d75581c5331c60c23",
+      "preserved_at": "legacy/aividio/src/vidmation/services/base.py"
+    },
+    {
+      "source": "src/vidmation/services/blog2video/__init__.py",
+      "git_blob": "2d60fde28638396c9acde2e82c5eeb5376674011",
+      "preserved_at": "legacy/aividio/src/vidmation/services/blog2video/__init__.py"
+    },
+    {
+      "source": "src/vidmation/services/blog2video/converter.py",
+      "git_blob": "934e87de37f453f213b2b2e929ec22c393688550",
+      "preserved_at": "legacy/aividio/src/vidmation/services/blog2video/converter.py"
+    },
+    {
+      "source": "src/vidmation/services/blog2video/scraper.py",
+      "git_blob": "0b8de994190b36110b7d8c3ae173003f032c1140",
+      "preserved_at": "legacy/aividio/src/vidmation/services/blog2video/scraper.py"
+    },
+    {
+      "source": "src/vidmation/services/captions/__init__.py",
+      "git_blob": "e3a5a86b40be68980d93cd4d4d45afddd6b1137a",
+      "preserved_at": "legacy/aividio/src/vidmation/services/captions/__init__.py"
+    },
+    {
+      "source": "src/vidmation/services/captions/whisper.py",
+      "git_blob": "138dac3e0dc16665dc60fe5446bc4fcc44907a52",
+      "preserved_at": "legacy/aividio/src/vidmation/services/captions/whisper.py"
+    },
+    {
+      "source": "src/vidmation/services/imagegen/__init__.py",
+      "git_blob": "5ddd421b857734be3dfdc2543f1bffe1b5660b71",
+      "preserved_at": "legacy/aividio/src/vidmation/services/imagegen/__init__.py"
+    },
+    {
+      "source": "src/vidmation/services/imagegen/base.py",
+      "git_blob": "82297867ae6eafb22ee4f1e87ec9852ec6c34b37",
+      "preserved_at": "legacy/aividio/src/vidmation/services/imagegen/base.py"
+    },
+    {
+      "source": "src/vidmation/services/imagegen/dalle.py",
+      "git_blob": "b27dcb6268d97ca319d88b0a1737ac8b0ec1467c",
+      "preserved_at": "legacy/aividio/src/vidmation/services/imagegen/dalle.py"
+    },
+    {
+      "source": "src/vidmation/services/imagegen/fal_gen.py",
+      "git_blob": "a47c9f6a593ef4eeead0bcf6b54b05612e8e9909",
+      "preserved_at": "legacy/aividio/src/vidmation/services/imagegen/fal_gen.py"
+    },
+    {
+      "source": "src/vidmation/services/imagegen/replicate_gen.py",
+      "git_blob": "013add9578b6bfd9e8bc35cb67d1be36900c9478",
+      "preserved_at": "legacy/aividio/src/vidmation/services/imagegen/replicate_gen.py"
+    },
+    {
+      "source": "src/vidmation/services/media/__init__.py",
+      "git_blob": "54560b31e690682fbf2f6281f16a4383c585e700",
+      "preserved_at": "legacy/aividio/src/vidmation/services/media/__init__.py"
+    },
+    {
+      "source": "src/vidmation/services/media/base.py",
+      "git_blob": "a7424f8d7899a136ac3d19952349d6662be3b9d1",
+      "preserved_at": "legacy/aividio/src/vidmation/services/media/base.py"
+    },
+    {
+      "source": "src/vidmation/services/media/pexels.py",
+      "git_blob": "916f1301596e5f2934368127275fedc3d39ac3f6",
+      "preserved_at": "legacy/aividio/src/vidmation/services/media/pexels.py"
+    },
+    {
+      "source": "src/vidmation/services/media/pixabay.py",
+      "git_blob": "bed5f438ffb986d4b5af8b18795d7695e57957c9",
+      "preserved_at": "legacy/aividio/src/vidmation/services/media/pixabay.py"
+    },
+    {
+      "source": "src/vidmation/services/models/__init__.py",
+      "git_blob": "376d76f9a8887247db54c333ad2b3fdf21031df3",
+      "preserved_at": "legacy/aividio/src/vidmation/services/models/__init__.py"
+    },
+    {
+      "source": "src/vidmation/services/models/orchestrator.py",
+      "git_blob": "c743629edd54ecac1c3e837643ae0ccef8b409f1",
+      "preserved_at": "legacy/aividio/src/vidmation/services/models/orchestrator.py"
+    },
+    {
+      "source": "src/vidmation/services/music/__init__.py",
+      "git_blob": "5f4ea4af514d23ace140ed26993103dd91f726d8",
+      "preserved_at": "legacy/aividio/src/vidmation/services/music/__init__.py"
+    },
+    {
+      "source": "src/vidmation/services/music/selector.py",
+      "git_blob": "04e60971badee96ee8ada34e8acdc29258c31225",
+      "preserved_at": "legacy/aividio/src/vidmation/services/music/selector.py"
+    },
+    {
+      "source": "src/vidmation/services/repurpose/__init__.py",
+      "git_blob": "0acb2e2970b2893c826dd61f57e7e226351791fa",
+      "preserved_at": "legacy/aividio/src/vidmation/services/repurpose/__init__.py"
+    },
+    {
+      "source": "src/vidmation/services/repurpose/generator.py",
+      "git_blob": "346f107721ee76cf807685190c015dd6ee36e623",
+      "preserved_at": "legacy/aividio/src/vidmation/services/repurpose/generator.py"
+    },
+    {
+      "source": "src/vidmation/services/scriptgen/__init__.py",
+      "git_blob": "03953357fb649e12ab15489d07b9db1b9d4a6323",
+      "preserved_at": "legacy/aividio/src/vidmation/services/scriptgen/__init__.py"
+    },
+    {
+      "source": "src/vidmation/services/scriptgen/base.py",
+      "git_blob": "c5254efed43a7f76510685fb83b3d86ba8e6b2e3",
+      "preserved_at": "legacy/aividio/src/vidmation/services/scriptgen/base.py"
+    },
+    {
+      "source": "src/vidmation/services/scriptgen/claude.py",
+      "git_blob": "6e5b6cfd8683cc4c2851093bc1f9006198ce1f52",
+      "preserved_at": "legacy/aividio/src/vidmation/services/scriptgen/claude.py"
+    },
+    {
+      "source": "src/vidmation/services/scriptgen/openai_gen.py",
+      "git_blob": "0bddd9962843fd773de3e39fe9d2a1d0aeb656f3",
+      "preserved_at": "legacy/aividio/src/vidmation/services/scriptgen/openai_gen.py"
+    },
+    {
+      "source": "src/vidmation/services/scriptgen/prompt_packs.py",
+      "git_blob": "0a116540ff31c37c4c6d9b1f300e6cdfdd56fb2f",
+      "preserved_at": "legacy/aividio/src/vidmation/services/scriptgen/prompt_packs.py"
+    },
+    {
+      "source": "src/vidmation/services/scriptgen/retention.py",
+      "git_blob": "2c8bd4048a4c88e2dccf474912a922a9971c95b5",
+      "preserved_at": "legacy/aividio/src/vidmation/services/scriptgen/retention.py"
+    },
+    {
+      "source": "src/vidmation/services/tts/__init__.py",
+      "git_blob": "9f7ff83faf17592ae44efca09b3a103e2090c900",
+      "preserved_at": "legacy/aividio/src/vidmation/services/tts/__init__.py"
+    },
+    {
+      "source": "src/vidmation/services/tts/base.py",
+      "git_blob": "e1fd1d37f1131a29069b84e3834fa83a338551fb",
+      "preserved_at": "legacy/aividio/src/vidmation/services/tts/base.py"
+    },
+    {
+      "source": "src/vidmation/services/tts/elevenlabs.py",
+      "git_blob": "a91538499d56d4c79ee121dc368bfee9a82bf991",
+      "preserved_at": "legacy/aividio/src/vidmation/services/tts/elevenlabs.py"
+    },
+    {
+      "source": "src/vidmation/services/tts/fal_tts.py",
+      "git_blob": "74d108659a53cc0e80ff5a140096a6587d91662c",
+      "preserved_at": "legacy/aividio/src/vidmation/services/tts/fal_tts.py"
+    },
+    {
+      "source": "src/vidmation/services/tts/openai_tts.py",
+      "git_blob": "290193232e8a4690ced03b11cd27177a7c00c791",
+      "preserved_at": "legacy/aividio/src/vidmation/services/tts/openai_tts.py"
+    },
+    {
+      "source": "src/vidmation/services/tts/replicate_tts.py",
+      "git_blob": "44c081fa750b9cf186d9eb63a2f0c9b67880426a",
+      "preserved_at": "legacy/aividio/src/vidmation/services/tts/replicate_tts.py"
+    },
+    {
+      "source": "src/vidmation/services/tts/voice_cloning.py",
+      "git_blob": "edea273b7d7f1eebaa8d1cc6bc07acc2cdb5548d",
+      "preserved_at": "legacy/aividio/src/vidmation/services/tts/voice_cloning.py"
+    },
+    {
+      "source": "src/vidmation/services/videogen/__init__.py",
+      "git_blob": "b52e42c4eb89a02714f906a06a78f90a2988cb0c",
+      "preserved_at": "legacy/aividio/src/vidmation/services/videogen/__init__.py"
+    },
+    {
+      "source": "src/vidmation/services/videogen/base.py",
+      "git_blob": "9ba88bf4115254f16f7e118cb51a9df48fe7306c",
+      "preserved_at": "legacy/aividio/src/vidmation/services/videogen/base.py"
+    },
+    {
+      "source": "src/vidmation/services/videogen/fal_vid.py",
+      "git_blob": "f1638221b67e44d2438637538547b09c077fe4bb",
+      "preserved_at": "legacy/aividio/src/vidmation/services/videogen/fal_vid.py"
+    },
+    {
+      "source": "src/vidmation/services/videogen/local_gen.py",
+      "git_blob": "a1f261e6a6cf081a13ec7fbfd523895440964434",
+      "preserved_at": "legacy/aividio/src/vidmation/services/videogen/local_gen.py"
+    },
+    {
+      "source": "src/vidmation/services/videogen/replicate_vid.py",
+      "git_blob": "3340f60d0386ffdad8f688290bf116e8d968239b",
+      "preserved_at": "legacy/aividio/src/vidmation/services/videogen/replicate_vid.py"
+    },
+    {
+      "source": "src/vidmation/services/youtube/__init__.py",
+      "git_blob": "7dce5854b0434c589e50635633cf4d5a1f481198",
+      "preserved_at": "legacy/aividio/src/vidmation/services/youtube/__init__.py"
+    },
+    {
+      "source": "src/vidmation/services/youtube/auth.py",
+      "git_blob": "65cd094da36ec7f675a690f3b8a063e29c991d94",
+      "preserved_at": "legacy/aividio/src/vidmation/services/youtube/auth.py"
+    },
+    {
+      "source": "src/vidmation/services/youtube/manager.py",
+      "git_blob": "25897221716bf53f54338bc1342361900a765168",
+      "preserved_at": "legacy/aividio/src/vidmation/services/youtube/manager.py"
+    },
+    {
+      "source": "src/vidmation/services/youtube/metadata.py",
+      "git_blob": "b8178e779cf9f9c8f88074ffc28f008f0ff5af55",
+      "preserved_at": "legacy/aividio/src/vidmation/services/youtube/metadata.py"
+    },
+    {
+      "source": "src/vidmation/services/youtube/uploader.py",
+      "git_blob": "18c39a33e9b2e42b0d3af75b9a87838a55f380a0",
+      "preserved_at": "legacy/aividio/src/vidmation/services/youtube/uploader.py"
+    },
+    {
+      "source": "src/vidmation/styles/__init__.py",
+      "git_blob": "0816be2476fa3d3fd55bbf79620611f532f0dec1",
+      "preserved_at": "legacy/aividio/src/vidmation/styles/__init__.py"
+    },
+    {
+      "source": "src/vidmation/styles/coin_financials.py",
+      "git_blob": "7f57057b010380c7fe2f76d0d6dff8e6a4cfe83f",
+      "preserved_at": "legacy/aividio/src/vidmation/styles/coin_financials.py"
+    },
+    {
+      "source": "src/vidmation/styles/presets.py",
+      "git_blob": "9fe5274bb2f05fd7cefc66420a0674c4b11875ab",
+      "preserved_at": "legacy/aividio/src/vidmation/styles/presets.py"
+    },
+    {
+      "source": "src/vidmation/styles/registry.py",
+      "git_blob": "e50aa75a94c66156b7d20bcf2f1c6fdc6b7869c7",
+      "preserved_at": "legacy/aividio/src/vidmation/styles/registry.py"
+    },
+    {
+      "source": "src/vidmation/utils/__init__.py",
+      "git_blob": "1b0f714ee540afe1f66c581ba9583910cbf7ca60",
+      "preserved_at": "legacy/aividio/src/vidmation/utils/__init__.py"
+    },
+    {
+      "source": "src/vidmation/utils/ffmpeg.py",
+      "git_blob": "c67fc18e187b56f11617a3c4d5e647319bc22495",
+      "preserved_at": "legacy/aividio/src/vidmation/utils/ffmpeg.py"
+    },
+    {
+      "source": "src/vidmation/utils/files.py",
+      "git_blob": "1e000bf15f7da58c41e7b8f137e370c9899c22b8",
+      "preserved_at": "legacy/aividio/src/vidmation/utils/files.py"
+    },
+    {
+      "source": "src/vidmation/utils/logging.py",
+      "git_blob": "ed5e098d38536ce99a2de52b2f6bb3049932abf9",
+      "preserved_at": "legacy/aividio/src/vidmation/utils/logging.py"
+    },
+    {
+      "source": "src/vidmation/utils/retry.py",
+      "git_blob": "480aadc44d967d23c1b9571e77d8eac0214100ab",
+      "preserved_at": "legacy/aividio/src/vidmation/utils/retry.py"
+    },
+    {
+      "source": "src/vidmation/video/__init__.py",
+      "git_blob": "75cca11911235a52bff41da59309be9731354d26",
+      "preserved_at": "legacy/aividio/src/vidmation/video/__init__.py"
+    },
+    {
+      "source": "src/vidmation/video/assembler.py",
+      "git_blob": "1f31d0ac53f3fce64645551f28c65461bccabb48",
+      "preserved_at": "legacy/aividio/src/vidmation/video/assembler.py"
+    },
+    {
+      "source": "src/vidmation/video/audio_mixer.py",
+      "git_blob": "e44448912fc58d025345042af42bf812193c5c8d",
+      "preserved_at": "legacy/aividio/src/vidmation/video/audio_mixer.py"
+    },
+    {
+      "source": "src/vidmation/video/captions_render.py",
+      "git_blob": "3d35eeb869db178b4a853525a3b89a68ffba98af",
+      "preserved_at": "legacy/aividio/src/vidmation/video/captions_render.py"
+    },
+    {
+      "source": "src/vidmation/video/formats.py",
+      "git_blob": "a40b83bfac1ea3afd44272559304196caa8c3288",
+      "preserved_at": "legacy/aividio/src/vidmation/video/formats.py"
+    },
+    {
+      "source": "src/vidmation/video/transitions.py",
+      "git_blob": "850159d41db7df5cdbb4535729a1f40798bf7f79",
+      "preserved_at": "legacy/aividio/src/vidmation/video/transitions.py"
+    },
+    {
+      "source": "src/vidmation/web/__init__.py",
+      "git_blob": "5d9f9162483b6f8de9f06502e276d56232bbbfe3",
+      "preserved_at": "legacy/aividio/src/vidmation/web/__init__.py"
+    },
+    {
+      "source": "src/vidmation/web/app.py",
+      "git_blob": "a82408398e22ade3bb1ed02193c203fea4826126",
+      "preserved_at": "legacy/automation-prototypes/vidmation/src/vidmation/web/app.py"
+    },
+    {
+      "source": "src/vidmation/web/routes/__init__.py",
+      "git_blob": "43df6e67aa7ea27554f93307850d514b6659fec5",
+      "preserved_at": "legacy/aividio/src/vidmation/web/routes/__init__.py"
+    },
+    {
+      "source": "src/vidmation/web/routes/analytics.py",
+      "git_blob": "096c3c7f0751fda4e56dc02a8d2fb9eb57ff0102",
+      "preserved_at": "legacy/aividio/src/vidmation/web/routes/analytics.py"
+    },
+    {
+      "source": "src/vidmation/web/routes/api.py",
+      "git_blob": "1fabc57c3ccf86ffad78352f4c957711564472be",
+      "preserved_at": "legacy/aividio/src/vidmation/web/routes/api.py"
+    },
+    {
+      "source": "src/vidmation/web/routes/channels.py",
+      "git_blob": "259d1859a49544317d2fe5ccfc0344cfa2bde157",
+      "preserved_at": "legacy/aividio/src/vidmation/web/routes/channels.py"
+    },
+    {
+      "source": "src/vidmation/web/routes/content.py",
+      "git_blob": "e80884b0a8f9a23b64a8bd5002acfea346ca3822",
+      "preserved_at": "legacy/aividio/src/vidmation/web/routes/content.py"
+    },
+    {
+      "source": "src/vidmation/web/routes/dashboard.py",
+      "git_blob": "cc9aa54b1803b17879476f0e89a21336f2b45f82",
+      "preserved_at": "legacy/aividio/src/vidmation/web/routes/dashboard.py"
+    },
+    {
+      "source": "src/vidmation/web/routes/jobs.py",
+      "git_blob": "3b29a55255cd7d76402735785f4e198e202c054e",
+      "preserved_at": "legacy/aividio/src/vidmation/web/routes/jobs.py"
+    },
+    {
+      "source": "src/vidmation/web/routes/notifications.py",
+      "git_blob": "9e6692109633b4dedf1797dab595aff277b68515",
+      "preserved_at": "legacy/aividio/src/vidmation/web/routes/notifications.py"
+    },
+    {
+      "source": "src/vidmation/web/routes/schedule.py",
+      "git_blob": "5d8a4168ba02163b698edf713462ce949496f9c7",
+      "preserved_at": "legacy/aividio/src/vidmation/web/routes/schedule.py"
+    },
+    {
+      "source": "src/vidmation/web/routes/videos.py",
+      "git_blob": "721e68a00abeabb5ac00a1691e16a3bf35691e68",
+      "preserved_at": "legacy/aividio/src/vidmation/web/routes/videos.py"
+    },
+    {
+      "source": "src/vidmation/web/routes/voices.py",
+      "git_blob": "3b231f04e1fbb04d24f717b23661605ea6a7d784",
+      "preserved_at": "legacy/aividio/src/vidmation/web/routes/voices.py"
+    },
+    {
+      "source": "src/vidmation/web/static/css/custom.css",
+      "git_blob": "ae478ad2bc18a3207533e3a383742e0c4b4f8eda",
+      "preserved_at": "legacy/aividio/src/vidmation/web/static/css/custom.css"
+    },
+    {
+      "source": "src/vidmation/web/templates/analytics/costs.html",
+      "git_blob": "27b93589b51dbda5c6c8220f21c27375b2e8c924",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/analytics/costs.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/analytics/dashboard.html",
+      "git_blob": "9eb3ab3bbe077792aefcb43a2cb227bb42071aa6",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/analytics/dashboard.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/analytics/performance.html",
+      "git_blob": "3b0268b8c9ca02087a0fc9ff4e094807713f21c6",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/analytics/performance.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/base.html",
+      "git_blob": "7065b1182b4b62b2699c28aa3f6e25d19c7e1bcf",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/base.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/channels/detail.html",
+      "git_blob": "68a9b5b28771627251bbc05f8917632bfc31b20e",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/channels/detail.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/channels/list.html",
+      "git_blob": "cb2c29d38d14e0ba9f77bce8bd30efc5cc8ac693",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/channels/list.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/channels/new.html",
+      "git_blob": "a3dd6a331855dda92594c2fd5580d1905883e963",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/channels/new.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/components/activity_feed.html",
+      "git_blob": "edaa9a5c5d2faf769d26d58ca56de33ac102e8ea",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/components/activity_feed.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/components/command_palette.html",
+      "git_blob": "331571c21a83e9f12944e11b80211a2bfafce760",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/components/command_palette.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/components/toast.html",
+      "git_blob": "98461ce7ae418c9e61500b5aab2b402e824f9824",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/components/toast.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/content/calendar.html",
+      "git_blob": "1de9042d2bd79f3ba76f0dfe8932d047b9df32c3",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/content/calendar.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/content/series.html",
+      "git_blob": "163282d409e94c570f2589daa0ec86e6b8edc1d0",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/content/series.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/dashboard.html",
+      "git_blob": "60a45ebe644e929cd4aea0a2469c83b81de81c85",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/dashboard.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/jobs/detail.html",
+      "git_blob": "e74f6697b664d0b3a3975016a328669921ce3dc5",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/jobs/detail.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/jobs/list.html",
+      "git_blob": "9a4b99d28f7af2234ab5268c672314f1da1169c3",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/jobs/list.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/notifications/center.html",
+      "git_blob": "b18f550d309b02add6aad1cf49052d1e28b055a9",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/notifications/center.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/schedule/dashboard.html",
+      "git_blob": "e01097b626d665c32a3d2ecc6b3213d36dd2820e",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/schedule/dashboard.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/videos/detail.html",
+      "git_blob": "e05f7113e1e7b7fca3189f19c61eac4b9a2ce7a9",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/videos/detail.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/videos/list.html",
+      "git_blob": "3843d6ad83447ffaeb1b55c5bc5f6869b3e4321e",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/videos/list.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/videos/new.html",
+      "git_blob": "aae4d874501eb78ac39bf71e8102458068527c3f",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/videos/new.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/voices/clone.html",
+      "git_blob": "d69327b97a687aa89968f9aa1775678c917a4d01",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/voices/clone.html"
+    },
+    {
+      "source": "src/vidmation/web/templates/voices/list.html",
+      "git_blob": "8e7273dad269c25d93c68ddd5721d0f8da18b4e1",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templates/voices/list.html"
+    },
+    {
+      "source": "src/vidmation/web/templating.py",
+      "git_blob": "f1b9828622b6c93549e48513ea43ed7bbfd2d4f5",
+      "preserved_at": "legacy/aividio/src/vidmation/web/templating.py"
+    }
+  ]
+}
