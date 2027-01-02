@@ -13,11 +13,19 @@ from video_studio.intel.outliers import YouTubeDataApiOutlierProvider
 
 
 class Video(BaseModel):
+    model_config = ConfigDict(validate_assignment=True)
     video_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{11}$")
     title: str
     channel: str = Field(min_length=1)
     channel_title: str
     views: int = Field(ge=0)
+    likes: int | None = Field(default=None, ge=0)
+    comments: int | None = Field(default=None, ge=0)
+    subscribers: int | None = Field(default=None, ge=0)
+    channel_views: int | None = Field(default=None, ge=0)
+    uploads: int | None = Field(default=None, ge=0)
+    first_views: int | None = Field(default=None, ge=0)
+    first_seen: date | None = None
     published: AwareDatetime
     observed: date
     created: AwareDatetime | None = None
@@ -88,6 +96,8 @@ class Live(YouTubeDataApiOutlierProvider):
                         channel=snippet["channelId"],
                         channel_title=snippet.get("channelTitle", ""),
                         views=item["statistics"]["viewCount"],
+                        likes=item["statistics"].get("likeCount"),
+                        comments=item["statistics"].get("commentCount"),
                         published=snippet["publishedAt"],
                         observed=self.collected,
                         **signals(snippet.get("description") or "", snippet.get("tags") or []),
@@ -96,14 +106,16 @@ class Live(YouTubeDataApiOutlierProvider):
             except (KeyError, TypeError, ValidationError):
                 # Private or removed videos may lack public statistics.
                 continue
-        dates = {
-            item["id"]: item["snippet"]["publishedAt"]
-            for item in self._by_ids("channels", "snippet", [v.channel for v in videos])
-            if (item.get("snippet") or {}).get("publishedAt")
+        channels = {
+            item["id"]: item for item in self._by_ids("channels", "snippet,statistics", [v.channel for v in videos])
         }
         for video in videos:
-            if video.channel in dates:
-                video.created = datetime.fromisoformat(dates[video.channel])
+            item = channels.get(video.channel, {})
+            stats = item.get("statistics") or {}
+            video.created = (item.get("snippet") or {}).get("publishedAt")
+            video.subscribers = None if stats.get("hiddenSubscriberCount") else stats.get("subscriberCount")
+            video.channel_views = stats.get("viewCount")
+            video.uploads = stats.get("videoCount")
         return videos
 
 
@@ -116,12 +128,15 @@ class Chart:
         if start > end or not (end <= date(2024, 4, 15) or start >= date(2026, 12, 5)):
             raise ValueError("Choose dates through 2024-04-15 or from 2026-12-05. The chart changed.")
         newest = {}
+        earliest = {}
         with path.open(encoding="utf-8-sig", newline="") as f:
             for row in csv.DictReader(f):
                 observed = date.fromisoformat(row["trending_date"][:10])
                 if not start <= observed <= end:
                     continue
                 key = row["video_id"]
+                if key not in earliest or observed < earliest[key][0]:
+                    earliest[key] = observed, row["view_count"]
                 if key not in newest or observed > newest[key][0]:
                     newest[key] = (observed, row)
         if not newest:
@@ -135,6 +150,10 @@ class Chart:
                 channel=r["channelId"],
                 channel_title=r["channelTitle"],
                 views=r["view_count"],
+                likes=None if r.get("ratings_disabled", "").lower() == "true" else r.get("likes") or None,
+                comments=None if r.get("comments_disabled", "").lower() == "true" else r.get("comment_count") or None,
+                first_seen=earliest[r["video_id"]][0],
+                first_views=earliest[r["video_id"]][1],
                 published=r["publishedAt"],
                 observed=observed,
                 **signals(r["description"], r["tags"].split("|")),
