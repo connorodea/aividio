@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
@@ -33,6 +34,9 @@ class Tool:
 
     def available(self) -> tuple[bool, str]:
         return True, ""
+
+    def validate_input_keys(self, keys: Collection[str]) -> None:
+        """Check input slot names before resolving files or queueing a job."""
 
     def validate_params(self, params: dict[str, Any]) -> None:
         """Raise ToolInputError on semantic parameter problems that can be checked before queueing."""

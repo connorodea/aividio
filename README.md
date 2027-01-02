@@ -116,6 +116,7 @@ Never commit it.
   (Deepgram narrates when Fish fails if `VS_DEEPGRAM_API_KEY` is set; see [docs/NARRATION.md](docs/NARRATION.md));
   `VS_LLM_BASE_URL`, `VS_LLM_API_KEY`, `VS_LLM_MODEL` with `VS_SCRIPT_PROVIDER=openai_compatible`.
   Every key and its cost cap is commented in [`.env.example`](.env.example).
+- **HappyWan video tools.** Set `VS_PROTOFACE_API_KEY` to generate a clip, animate frames, edit a video, or use media references through the CLI and API. [Commands and settings](docs/TOOLS.md#happywan)
 
 Model routing:
 
