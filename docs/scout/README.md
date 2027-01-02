@@ -1,112 +1,73 @@
-# Scout · Find faceless channel niches from YouTube
+# Scout · Discover faceless YouTube niches with GPT
 
-Scout discovers recurring phrases in **YouTube video titles and creator tags**, checks title relevance
-with local MiniLM, and flags sponsorship and affiliate wording in the descriptions. The dashboard
-shows the underlying videos, channels, publication dates, view counts and observation dates.
-Use the pilot shortlist to prioritize further research. Earnings and channel profitability remain unknown.
+Enter a topic like gardening. Scout retrieves YouTube evidence and calls OpenAI's Responses API directly
+using `gpt-5-mini`. GPT proposes subtopics, groups the supporting videos, and suggests a production
+workflow, offer, sponsor category and risk for each niche. Python checks references, counts the cited
+videos and calculates the commercial score and break-even point.
 
-## Search existing data without a YouTube key
+## Quick start
 
-From the repository root, download the US file from [Rishav Sharma's YouTube Trending Video Dataset](https://www.kaggle.com/datasets/rsrishav/youtube-trending-video-dataset)
-(CC0, observations from the YouTube Data API). The US CSV was about 397 MiB at version 1374.
-The download endpoint below serves the latest version. Keep your copy to reproduce a specific run.
-If Kaggle supplies a ZIP, extract the CSV first.
-
-```bash
-curl -fL 'https://www.kaggle.com/api/v1/datasets/download/rsrishav/youtube-trending-video-dataset/US_youtube_trending_data.csv' -o US_youtube_trending_data.csv
-uv run --frozen --extra scout aividio discover --csv US_youtube_trending_data.csv \
-  --start 2026-12-05 --end 2026-12-31 --serve gaming
-```
-
-Open [Scout](http://127.0.0.1:8787). Try gaming or chess in the later window, or cooking and tech
-in the earlier one. Use broad English terms. The server reads the chart once and searches in memory.
-It has no accounts or shared history. Keep it on loopback. Stop with Ctrl+C.
-
-The chart has no records between April 15, 2024 and December 5, 2026. YouTube retired its old
-Trending page in 2025. The later mostPopular data chiefly covers gaming, movies and music.
-Scout rejects windows spanning that gap. View counting also changed. Do not infer growth between periods.
-It keeps the last observation per video within the requested window. Dates shown are from the source,
-not the time you downloaded the file. A chart is selected for popularity and misses the long tail.
-
-## Live YouTube search
-
-Set the existing Aividio setting VS_YOUTUBE_DATA_API_KEY for this local operator or pipe a restricted
-YouTube Data API v3 key on standard input. The dashboard and CLI use the same provider.
+With [uv](https://docs.astral.sh/uv/) installed, export `OPENAI_API_KEY` in your shell and set
+`VS_YOUTUBE_DATA_API_KEY` in the environment or Aividio's .env. Keep keys out of source control.
+Run the following from the project root and open [Scout](http://127.0.0.1:8787).
 
 ```bash
-uv run --frozen --extra scout aividio discover --live --serve --youtube-stdin < /path/to/key
-uv run --frozen --extra scout aividio discover --live gardening --html gardening.html
+uv run --frozen aividio discover --serve --allow-paid
 ```
 
-The second command assumes the setting is configured. Each topic uses one relevance search page of up to
-50 videos, one batch of video details and one batch of channel creation dates, up to 102 units under
-Intel accounting. No further searches run per candidate. This local command uses your own project quota.
-Without a key, live search stops. No substitute platform is queried. Refresh or delete API observations and
-exports within 30 days per [YouTube policy](https://developers.google.com/youtube/terms/developer-policies).
-Keep scans and credentials private. Publication, customer contact and paid LLM calls are outside this tool.
+Starting the empty dashboard makes no research calls. **Each submitted topic can incur one OpenAI
+charge and consume YouTube quota.** The flag authorizes new searches for this session. Keep the
+single-user server on loopback. Stop with Ctrl+C. No local model download or extra packages are needed.
 
-## Reproduce the initial YouTube analysis
+To create a standalone report and save the analysis for free offline replay, run
 
 ```bash
-uv run --frozen --extra scout aividio discover --csv US_youtube_trending_data.csv \
-  --start 2026-12-05 --end 2026-12-31 minecraft roblox fortnite gaming chess review \
-  --limit 8 --save december.json --html december.html > ranking.json
-uv run --frozen --extra scout aividio discover --replay december.json > replay.json
-diff ranking.json replay.json
-
-uv run --frozen --extra scout aividio discover --csv US_youtube_trending_data.csv \
-  --start 2023-04-16 --end 2024-04-15 science tech review cooking tutorial food diy cars makeup camera building iphone \
-  --save historical.json --html historical.html > historical-ranking.json
+uv run --frozen aividio discover gardening --allow-paid --save scan.json --html report.html
+uv run --frozen aividio discover --replay scan.json --html replay.html
 ```
 
-The CSV used on January 2, 2027 had SHA-256
-`a9ef2ea2ca672dea210909937c8a2765dff3368ce0235f8e669cc36884855bc2`.
-The December window had 3,864 distinct chart videos. Of these, 278 appeared in 40 returned niches.
-None cleared the pilot filters. The earlier window had 11,560 videos. Of those, 233 appeared across
-45 niches. Movie review cleared the filters with two channels mentioning sponsors, including
-[Jeremy Jahns](https://www.youtube.com/watch?v=dVCBw9NLg0I) and
-[EmpLemon](https://www.youtube.com/watch?v=PYmi559SpWI). The descriptions thanked NordVPN and Opera
-respectively. That does not establish payout amounts, present demand or faceless production feasibility.
+Use `--limit` to request up to ten niches per topic (default five). The standalone HTML supports
+filtering and cost scenarios. Replay reuses saved suggestions and observations without either API.
+Legacy scans show their saved groups without GPT recommendations and cannot qualify for the pilot list.
 
-## Method and limits
+## Use a YouTube archive instead of live search
 
-- The first CSV or live run fetches the pinned, digest-checked, Apache 2.0
-  [MiniLM model](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41)
-  into ~/.cache/aividio/scout. Inference runs locally. Replay uses the saved candidate groups and cached
-  model without network access. Standalone HTML lets you inspect results and adjust scenarios offline.
-- For CSV input, match a normalized phrase in titles or tags. For live input, use YouTube relevance.
-  Count title pairs and two-to-four-word tags across distinct channels. Consider the top 200 phrases
-  appearing on two or more channels. Rank by cosine similarity to the seed times log(1 + channels).
-  Keep similarity at least 0.32, removing groups above 75% Jaccard overlap. Return up to --limit groups
-  per seed (default five), falling back to the seed if there is no repeated topic.
-- Keep videos containing the phrase in the title or reaching 0.32 title similarity. Deduplicate video IDs.
-  A clip may belong to multiple niches. Sampled channels indicate competing activity. Median views are
-  cumulative and formats and ages vary. Upload counts cover two 365-day bands relative to the last
-  observation. Short windows can leave the prior band empty. These are not growth estimates. Entrant
-  medians use videos from channels created within 365 days. The CSV lacks channel creation dates.
-- The commercial hypothesis uses distinct channels with phrases like “sponsored by”, “for sponsoring
-  this” or “affiliate links”. Boilerplate and negations can match. Disclosures can also be missed.
-  Validate each source manually. Zero such channels means score zero. Otherwise award up to
-  disclosure_weight points linearly for five disclosing channels plus the remaining points times
-  max(0, 1 − cost / budget). Views never enter the score. Passing ideas sort first, then score and name.
-- The pilot filter requires at least two disclosing channels, three matched videos across two channels,
-  one upload in the final 365 days, the configured median view floor and a cost within budget.
-  MiniLM suggests the closest production format. Hours, offers and sponsor categories are hypotheses.
-  Views do not reveal RPM, revenue or whether a channel is faceless.
+Download the US CSV from [Rishav Sharma's YouTube Trending Video Dataset](https://www.kaggle.com/datasets/rsrishav/youtube-trending-video-dataset)
+(CC0). This option still uses GPT and needs only the OpenAI key.
 
-Use --plan plan.json to override monthly assumptions in USD.
-
-```json
-{"episodes":8,"hourly":35,"fixed":80,"assets":6,"receipts":0,"budget":1000,"min_views":1000,"disclosure_weight":60}
+```bash
+uv run --frozen aividio discover gaming --allow-paid --csv US_youtube_trending_data.csv \
+  --start 2026-12-05 --end 2026-12-31 --html gaming.html
 ```
 
-Production cost equals fixed overhead plus episodes times assets and labor per episode. The dashboard
-tests 50% extra labor, potential profit, margin and required sales using your inputs. The default zero
-receipts scenario assumes no monetization. Acquisition costs and taxes are excluded. Changes in the
-calculator are temporary. Export saves the filtered baseline rankings.
+Scout uses the last observation per video in the selected dates. Choose a window ending by
+April 15, 2024 or starting December 5, 2026. The dataset has a gap and the later chart focuses on
+gaming, music and movies. Chart samples favor popular videos. Do not infer growth across periods.
 
-Run `uv run --frozen --extra scout pytest -q tests/test_scout*.py tests/intel`.
-Tests use synthetic responses. The archive analysis above used actual observations.
+## Evidence and limits
+
+- Live search uses Intel's YouTube Data API adapter for one page of up to 50 videos, batched video
+  details and channel creation dates. This costs up to 102 units under Intel accounting. You can
+  pipe the YouTube key using `--youtube-stdin`. Refresh or delete live exports within 30 days per
+  [YouTube policy](https://developers.google.com/youtube/terms/developer-policies).
+- Each GPT request includes the topic, up to 50 shortened titles, selected tags, numbered video and
+  channel references and possible disclosure flags. Larger CSV matches are sampled evenly by observation
+  date and video ID. Full descriptions, channel names, API credentials and views are excluded from
+  the prompt. Scout sets `store: false`, caps output at 5,000 tokens and never retries automatically.
+- Scout rejects groups with missing or unknown references. Check relevance manually. GPT may overlook
+  videos or suggest impractical formats. A disclosure phrase could be boilerplate or a denial.
+  Sponsor relationships, faceless production, RPM and profitability are unverified.
+- The pilot filter requires at least three videos, two channels with possible sponsorship or affiliate
+  disclosures, a median of 1,000 views, one upload within 365 days of the snapshot and costs within
+  budget. The default score gives up to 60 points for five disclosing channels and 40 times the unused
+  fraction of the budget. With no disclosures the score is zero. Views never contribute score points.
+- Monthly cost uses eight videos at $35/hour, $6 per video and $80 overhead. GPT classifies effort
+  as light, standard or intensive, mapped to 1.5, 2 or 4 hours per video. Receipts default to zero.
+  These are editable assumptions. Pass `--plan plan.json` with any overrides, for example
+  `{"episodes": 4, "budget": 800, "min_views": 5000}`.
+
+Test without network access using `uv run --frozen pytest -q tests/test_scout*.py tests/intel`.
+The tests simulate both providers. The separate original `scout` command below is unchanged.
 
 ---
 

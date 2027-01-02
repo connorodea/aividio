@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from video_studio.intel.niche_research import normalize_topic
 from video_studio.intel.outliers import YouTubeDataApiOutlierProvider
@@ -31,7 +31,22 @@ class Video(BaseModel):
         )
 
 
+class Suggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    name: str
+    refs: list[int]
+    rationale: str
+    format: str
+    workflow: str
+    effort: Literal["light", "standard", "intensive"]
+    offer: str
+    sponsors: str
+    risk: str
+
+
 class Scan(BaseModel):
+    model: str = "Legacy scan"
+    suggestions: dict[str, Suggestion] = Field(default_factory=dict)
     seed: str
     collected: date
     source: Literal["YouTube Data API", "YouTube US chart"]

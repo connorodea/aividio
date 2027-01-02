@@ -32,7 +32,7 @@ details{border-top:1px solid #dce2de;padding:14px 0}summary{font-weight:600;curs
 <button id="export">Save results</button></div></div>
 <div class="grid"><div id="list"></div><article id="detail"></article></div>
 <details id="method"><summary>How Scout decides what to investigate</summary>
-<p>Local MiniLM finds specific topics from YouTube titles and tags, compares video titles with each topic and selects a faceless format. Semantic matches can be wrong. Check the source links before acting.</p>
+<p>GPT groups YouTube videos by topic and proposes a faceless format. Scout checks the cited IDs and computes all metrics from the matched records. Topic matches can be wrong. Check the source links before acting.</p>
 <p>First, the pilot filter requires possible sponsor or affiliate disclosures from two channels, three matching videos, two channels, one upload during the 365 days ending at the snapshot, and a median of at least <span id="floor"></span> views. Estimated cost must fit the monthly budget. The commercial score gives up to <span id="aw"></span> points for five channels with disclosures and the remaining points for unused production budget. No detected disclosure means a zero score. A qualifying niche can still lose money.</p>
 <p>Search samples can miss relevant videos. Mixed languages, upload ages and formats affect results. Views are cumulative. Upload counts describe activity in this sample only. Description phrases may be boilerplate, denials or unrelated to the topic. Verify each link. No RPM, advertising revenue or sponsor commitments have been assumed.</p></details>
 </main>
@@ -47,7 +47,7 @@ const link=x=>'<a rel="noopener noreferrer" target="_blank" href="'+esc(x.url)+'
 let active,rows=data.rows,shown=[];
 $('floor').textContent=p.min_views;$('aw').textContent=p.disclosure_weight;
 $('mode').textContent=data.live?'SEARCH  /  '+data.live:'YOUTUBE  /  SAVED RESULTS';
-$('intro').textContent=data.live?'Search YouTube evidence for subtopics, channel activity and commercial disclosures.':'Explore YouTube evidence, compare production costs and test your break-even point.';
+$('intro').textContent=data.live?'Each search sends up to 50 YouTube records to OpenAI for one paid GPT analysis.':'Explore YouTube evidence, compare production costs and test your break-even point.';
 if(data.live){$('search').hidden=false;$('search').style.display='flex'}
 function draw(){
  shown=rows.filter(r=>(r.name+' '+r.seed).includes($('filter').value.trim().toLowerCase()));
@@ -69,8 +69,10 @@ function select(i){
  <div class="stats">${stat(r.median??'Unknown','Median views')}${stat(r.channels,'Channels')}${stat(r.videos.length,'Video matches')}${stat(r.recent,'Last 365 days')}</div>
  <p class="muted">Prior 365 days · ${r.prior} sampled uploads. Median views on videos from channels under a year old · ${r.entrant_median??'unknown'}.</p>
  <p class="muted">${esc(r.gaps.join(" · "))}</p>
- <h3>Channel concept · ${esc(r.format)}</h3><p>${esc(r.workflow)} Test a beginner series on ${esc(r.name)} using original examples.</p>
- <p><b>Offer to test</b> · ${esc(r.offer)}. Explore sponsorship with ${esc(r.sponsors)} only after verifying audience fit.</p>
+ <h3>${esc(r.model)} · ${esc(r.format)}</h3>
+ <p>${esc(r.rationale)}</p><p>${esc(r.workflow)}</p>
+ ${r.offer?'<p><b>Offer to test</b> · '+esc(r.offer)+'</p><p><b>Potential sponsors</b> · '+esc(r.sponsors)+'</p>':''}
+ <p><b>Risk to check</b> · ${esc(r.risk)}</p>
  <h3>Can it cover production?</h3>
  <p class="muted">Monthly scenario in USD. Change the inputs to test this idea. The ranking uses the original plan.</p>
  <div class="row">${[['episodes','Videos',p.episodes],['hours','Hours each',r.hours],['wage','Hourly rate',p.hourly],['rev','Receipts',p.receipts]].map(([id,k,v])=>`<label>${k}<input type="number" id="${id}" min="0" step="any" value="${v}"></label>`).join('')}</div>
@@ -91,7 +93,7 @@ $('list').onclick=e=>{const b=e.target.closest('button');if(b)select(Number(b.da
 $('detail').oninput=calculate;$('filter').oninput=draw;$('order').onchange=draw;
 $('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({plan:p,rows:shown},null,2)],{type:'application/json'}));a.download='scout-results.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
 $('search').onsubmit=async e=>{
- e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;$('msg').textContent='Checking YouTube titles, tags and descriptions…';
+ e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;$('msg').textContent='Finding YouTube evidence and asking GPT to group the videos…';
  try{const res=await fetch('/research',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic:$('term').value})});
  const body=await res.json();if(!res.ok)throw new Error(typeof body.detail==='string'?body.detail:'Try a short English topic.');
  rows=body;$('order').value='rank';$('filter').value='';draw();$('msg').textContent='Research complete. Check the evidence before funding a pilot.'}

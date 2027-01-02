@@ -4,14 +4,17 @@ from pathlib import Path
 
 
 def register(sub):
-    p = sub.add_parser("discover", help="Discover commercial faceless video niches with local AI")
+    p = sub.add_parser("discover", help="Discover commercial faceless video niches with GPT")
     p.add_argument("topics", nargs="*", help="Broad English topics, one per argument")
-    mode = p.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--live", action="store_true", help="Search YouTube Data API v3")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--live", action="store_true", help="Search YouTube Data API v3 (default)")
     mode.add_argument("--csv", type=Path, help="Use an existing US YouTube trending CSV")
     p.add_argument("--start", help="First observation date in CSV (YYYY-MM-DD)")
     p.add_argument("--end", help="Last observation date in CSV (YYYY-MM-DD)")
-    mode.add_argument("--replay", type=Path, help="Rerun a saved scan with the cached model offline")
+    mode.add_argument("--replay", type=Path, help="Recalculate a saved scan offline")
+    p.add_argument(
+        "--allow-paid", action="store_true", help="Allow one billable OpenAI call per topic or dashboard search"
+    )
     p.add_argument("--limit", type=int, choices=range(1, 11), default=5)
     p.add_argument("--youtube-stdin", action="store_true", help="Read the YouTube Data API key from stdin")
     p.add_argument("--save", type=Path, help="Save research inputs for offline replay")
@@ -23,6 +26,7 @@ def register(sub):
 
 def run(args):
     import json
+    import os
     import sys
     from datetime import date
 
@@ -31,13 +35,14 @@ def run(args):
 
     from video_studio.intel.outliers import YouTubeDataApiOutlierProvider
     from video_studio.providers.base import ProviderError
-    from video_studio.scout.discovery import MiniLM, Plan, Scan, research, shortlist
+    from video_studio.scout.discovery import GPT, Plan, Scan, research, shortlist
     from video_studio.scout.interface import dashboard, serve
     from video_studio.scout.youtube import Chart, Live
 
     try:
         topics = list(dict.fromkeys(s.strip().lower() for s in args.topics if s.strip()))
-        if args.youtube_stdin and (not args.live or sys.stdin.isatty()):
+        live = not (args.csv or args.replay)
+        if args.youtube_stdin and (not live or sys.stdin.isatty()):
             raise ValueError("Pipe a YouTube key on stdin with --live")
         if args.replay and topics:
             raise ValueError("Replay uses topics from the scan")
@@ -48,7 +53,12 @@ def run(args):
         plan = Plan.model_validate_json(args.plan.read_bytes()) if args.plan else Plan()
         codec = TypeAdapter(list[Scan])
         source = None
-        if args.live:
+        gpt = None
+        if not args.replay:
+            if not args.allow_paid:
+                raise ValueError("New research uses the paid OpenAI API. Pass --allow-paid to opt in.")
+            gpt = GPT(os.environ.get("OPENAI_API_KEY", ""))
+        if live:
             from video_studio.config import get_settings
 
             key = sys.stdin.readline().strip() if args.youtube_stdin else get_settings().youtube_data_api_key
@@ -59,23 +69,19 @@ def run(args):
             if not (args.start and args.end):
                 raise ValueError("Use --start and --end to select a chart window")
             source = Chart(args.csv, date.fromisoformat(args.start), date.fromisoformat(args.end))
-        with httpx.Client(
-            timeout=25, headers={"User-Agent": "AividioScout/1.0 (https://github.com/connorodea/aividio)"}
-        ) as c:
-            encoder = MiniLM(Path.home() / ".cache/aividio/scout", None if args.replay else c)
-            if args.replay:
-                scans = codec.validate_json(args.replay.read_bytes())
-            else:
-                scans = [research(topic, args.limit, source, encoder) for topic in topics]
-            if args.save:
-                args.save.write_bytes(codec.dump_json(scans))
-            rows = shortlist(scans, encoder, plan)
-            if args.html:
-                args.html.write_text(dashboard(rows, plan), encoding="utf8")
-            if args.serve:
-                serve(rows, plan, source, encoder, args.limit)
-            else:
-                print(json.dumps({"assumptions": plan.model_dump(), "opportunities": rows}, indent=2))
+        if args.replay:
+            scans = codec.validate_json(args.replay.read_bytes())
+        else:
+            scans = [research(topic, args.limit, source, gpt) for topic in topics]
+        if args.save:
+            args.save.write_bytes(codec.dump_json(scans))
+        rows = shortlist(scans, plan)
+        if args.html:
+            args.html.write_text(dashboard(rows, plan), encoding="utf8")
+        if args.serve:
+            serve(rows, plan, source, gpt, args.limit)
+        else:
+            print(json.dumps({"assumptions": plan.model_dump(), "opportunities": rows}, indent=2))
         return 0
     except (ImportError, ValueError, OSError, KeyError, TypeError, httpx.HTTPError, ProviderError) as exc:
         print(f"Discovery failed — {exc}", file=sys.stderr)
