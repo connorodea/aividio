@@ -24,6 +24,7 @@ TERMINAL = {"succeeded", "failed", "cancelled"}
 # fmt: off
 GROUP_MODULES: tuple[str, ...] = (
     "assets",
+    "scout_business",
     "fonts",
     "drafts",
     "uploads",
