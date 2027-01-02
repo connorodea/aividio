@@ -13,91 +13,110 @@ button{cursor:pointer}form{margin-top:21px;max-width:760px}form input{flex:1;min
 .grid{display:grid;grid-template-columns:minmax(315px,36%) 1fr;gap:22px;align-items:start}
 #list{max-height:850px;overflow:auto;padding-right:5px}#list button{text-align:left;margin-bottom:7px;display:block;width:100%;padding:15px 16px;border-color:#dde2da}
 #list button[aria-pressed=true]{background:#16483f;color:#fff;border-color:#16483f}#list button:hover{border-color:#548c74}
-#list small{opacity:.83}#list b{font-size:16px}article{background:white;border:1px solid #dde2da;padding:clamp(16px,3vw,32px);border-radius:14px}
+#list small{opacity:.83}#list b{font-size:16px}article{min-width:0;overflow-wrap:anywhere;background:white;border:1px solid #dde2da;padding:clamp(16px,3vw,32px);border-radius:14px}
 h2{font:normal 34px/1.15 Georgia,serif;margin:12px 0}h3{font-size:17px;margin:21px 0 6px}p{margin:5px 0 12px}.tag{color:#24563b;background:#dff3ce;padding:5px 9px;border-radius:5px}.weak{background:#f6ecd6;color:#84512e}
 .stats{margin:16px 0;gap:10px}.stats>div{background:#f2f5f1;border-radius:8px;flex:1;min-width:115px;padding:12px}.stats b{display:block;font-size:21px}.stats small,.muted{color:#536763;font-size:13px}
 details{border-top:1px solid #dce2de;padding:14px 0}summary{font-weight:600;cursor:pointer}li{padding:5px 0;overflow-wrap:anywhere}a{color:#126450}label input{display:block;width:100%;margin-top:4px}label{flex:1;min-width:95px}
+#export{background:#16483f;color:white}.finance>div{background:#e6f1de}.stats b{font-variant-numeric:tabular-nums}#list strong{color:#29705b}#list button[aria-pressed=true] strong{color:#d7fc90}
 #method{margin-top:20px}#method p{max-width:900px}#empty{padding:32px 0;font-size:18px}
 @media(max-width:760px){.grid{display:block}#list{max-height:235px;margin-bottom:16px}main{padding:0 12px}#toolbar input{width:100%}#toolbar .row{width:100%}}
 </style>
 <header><div><nav><span>◉ &nbsp;Aividio / Scout</span><small id="mode"></small></nav>
-<h1>Find a faceless channel niche</h1>
+<h1>Compare faceless channel niches</h1>
 <p id="intro"></p>
 <form id="search" hidden style="display:none"><input required minlength="2" maxlength="60" id="term" placeholder="Try gaming, tech or cooking" aria-label="Topic"><button>Research topic →</button></form>
 <p role="status" id="msg"></p></div></header>
 <main>
 <div id="toolbar" class="row"><b id="count"></b><div class="row">
 <input id="filter" placeholder="Filter results" aria-label="Filter results">
-<select id="order" aria-label="Sort"><option value="rank">Pilot shortlist</option><option value="score">Commercial score</option><option value="median">Median views</option><option value="cost">Lowest cost</option></select>
-<button id="export">Save results</button></div></div>
+<select id="order" aria-label="Sort"><option value="owned">Owned channels</option><option value="managed">Managed · $1,500/mo</option><option value="rank">Pilot shortlist</option><option value="score">Commercial score</option><option value="median">Median views</option><option value="cost">Lowest cost</option></select>
+<button id="export">Save report ↓</button></div></div>
 <div class="grid"><div id="list"></div><article id="detail"></article></div>
 <details id="method"><summary>How Scout decides what to investigate</summary>
-<p>GPT groups YouTube videos by topic and proposes a faceless format. Scout checks the cited IDs and computes all metrics from the matched records. Topic matches can be wrong. Check the source links before acting.</p>
+<p>Local mode compares exact normalized title phrases. In paid mode GPT proposes groups and formats. Scout checks the cited IDs and computes all metrics from the matched records. Topic matches can be wrong. Check the source links before acting.</p>
 <p>First, the pilot filter requires possible sponsor or affiliate disclosures from two channels, three matching videos, two channels, one upload during the 365 days ending at the snapshot, and a median of at least <span id="floor"></span> views. Estimated cost must fit the monthly budget. The commercial score gives up to <span id="aw"></span> points for five channels with disclosures and the remaining points for unused production budget. No detected disclosure means a zero score. A qualifying niche can still lose money.</p>
-<p>Search samples can miss relevant videos. Mixed languages, upload ages and formats affect results. Views are cumulative. Upload counts describe activity in this sample only. Description phrases may be boilerplate, denials or unrelated to the topic. Verify each link. No RPM, advertising revenue or sponsor commitments have been assumed.</p></details>
+<p>Search samples can miss relevant videos. Mixed languages, upload ages and formats affect results. Views are cumulative. Upload counts describe activity in this sample only. Description phrases may be boilerplate, denials or unrelated to the topic. Verify each link. Revenue inputs are scenarios only.</p>
+<p>Owned and managed scores use median views (log scale to 1M), channel diversity (one minus the largest share), disclosing channels (up to five), estimated automation and positive margin. Weights are 30/15/20/10/25 for owned and 10/10/20/15/45 for managed. Scores scale down below five channels. Profitable scenarios sort first. The pilot filter is separate.</p></details>
 </main>
+<script type="application/json" id="payload">__SCOUT__</script>
 <script>
-const data=__SCOUT__;
+const data=JSON.parse(document.getElementById('payload').textContent);
+const template=document.documentElement.cloneNode(true);
 const $=id=>document.getElementById(id),p=data.plan;
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const money=x=>x.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2,minimumFractionDigits:0});
-const title=x=>esc(x[0].toUpperCase()+x.slice(1));
+const title=x=>esc(x==='iphone'?'iPhone':x.charAt(0).toUpperCase()+x.slice(1));
 const stat=(v,k)=>'<div><small>'+k+'</small><b>'+v+'</b></div>';
 const link=x=>'<a rel="noopener noreferrer" target="_blank" href="'+esc(x.url)+'">'+esc(x.title)+'</a>';
 let active,rows=data.rows,shown=[];
 $('floor').textContent=p.min_views;$('aw').textContent=p.disclosure_weight;
 $('mode').textContent=data.live?'SEARCH  /  '+data.live:'YOUTUBE  /  SAVED RESULTS';
-$('intro').textContent=data.live?'Each search sends up to 50 YouTube records to OpenAI for one paid GPT analysis.':'Explore YouTube evidence, compare production costs and test your break-even point.';
+$('intro').textContent=data.live&&!data.paid?'Compare topics by title. No paid calls. '+(data.live==='YouTube Data API'?'Each search uses YouTube quota.':'Searching a historical chart archive.'):data.live?'Each search sends up to 50 YouTube records to OpenAI for one paid GPT analysis.':'Explore YouTube evidence, compare production costs and test your break-even point.';
 if(data.live){$('search').hidden=false;$('search').style.display='flex'}
 function draw(){
  $('toolbar').style.display=rows.length?'flex':'none';
  $('detail').parentElement.style.display=rows.length?'':'none';
- shown=rows.filter(r=>(r.name+' '+r.seed).includes($('filter').value.trim().toLowerCase()));
+ shown=rows.filter(r=>(r.name+' '+r.seed).toLowerCase().includes($('filter').value.trim().toLowerCase()));
  const k=$('order').value;
- if(k!=='rank')shown.sort((a,b)=>k==='cost'?a.cost-b.cost:(b[k]??-1)-(a[k]??-1));
+ const model=k==='managed'?'managed':'owned';
+ if(['owned','managed'].includes(k))shown.sort((a,b)=>
+   Number(b[k].profit>0)-Number(a[k].profit>0)||b[k].rank-a[k].rank||a[k].cost-b[k].cost||a.name.localeCompare(b.name));
+ else if(k!=='rank')shown.sort((a,b)=>k==='cost'?a.cost-b.cost:(b[k]??-1)-(a[k]??-1));
  $('count').textContent=shown.length+' niches · '+shown.filter(x=>x.qualified).length+' to investigate';
- $('list').innerHTML=shown.map((r,i)=>`<button data-index="${i}"><div class="row"><b>${title(r.name)}</b><strong>${r.score}</strong></div><small>${r.qualified?'Pilot candidate':'Limited evidence'} · ${r.videos.length} videos · ${money(r.cost)}/mo</small></button>`).join('');
+ $('list').innerHTML=shown.map((r,i)=>`<button data-index="${i}"><div class="row"><b>${i+1}. ${title(r.name)}</b><strong>${k===model?r[model].rank:r.score} / 100</strong></div><small>${r.videos.length} videos · ${money(r[model].profit)}/mo est. profit</small></button>`).join('');
  $('export').disabled=!shown.length;select(0);
 }
 function select(i){
  active=shown[i];
  document.querySelectorAll('#list button').forEach((btn,j)=>btn.setAttribute('aria-pressed',i===j));
  if(!active){$('detail').textContent=rows.length?'No results match this filter.':'Search a topic to begin.';return}
- const r=active;
+ const r=active,managed=$('order').value==='managed', m=managed?r.managed:r.owned;
+ const num=x=>x==null?'—':x.toLocaleString('en-US');
  $('detail').innerHTML=`<div class="row"><span class="tag ${r.qualified?'':'weak'}">${r.qualified?'Investigate':'Limited evidence'}</span><small>${esc(r.source)} · ${esc(r.date)}</small></div>
  <h2>${title(r.name)}</h2>
- ${r.source==='YouTube US chart'?'<p class="muted">US chart observations ending '+esc(r.date)+'. Views are recorded on the dates below. Chart selection favors popular uploads. The December 2026 chart focuses on gaming, music and movies. <a href="https://www.kaggle.com/datasets/rsrishav/youtube-trending-video-dataset" target="_blank" rel="noopener noreferrer">Dataset</a></p>':''}
- <p>Commercial score <b>${r.score} / 100</b> · ${r.disclosing_channels} channels with possible disclosures. Sponsor mentions in ${r.sponsor_mentions} videos, affiliate mentions in ${r.affiliate_mentions}. Profitability is unverified.</p>
- <div class="stats">${stat(r.median??'Unknown','Median views')}${stat(r.channels,'Channels')}${stat(r.videos.length,'Video matches')}${stat(r.recent,'Last 365 days')}</div>
+ <h3>Monthly estimate · ${managed?'Managed client':'Owned channel'}</h3>
+ <div class="stats finance">${stat(money(m.revenue),'Revenue')}${stat(money(m.cost),'Cost')}${stat(money(m.profit),'Profit')}${stat(m.margin==null?'—':m.margin+'%','Margin')}</div>
+ <p class="muted">${managed?'One $1,500 retainer including '+p.account_hours+' account hours.':'Assumes '+num(p.monthly_views)+' monthly views at '+money(p.rpm)+' RPM plus '+money(p.receipts)+' other receipts.'} Revenue is unverified. Automation potential · ${r.automation} (${r.hours} h/video).</p>
+ <h3>YouTube sample · ${r.videos.length} videos across ${r.channels} channels</h3>
+ <div class="stats">${stat(num(r.median),'Median views')}${stat(r.engagement==null?'—':r.engagement+'%','Engagement')}${stat(r.concentration+'%','Top channel¹')}${stat(num(r.daily_gain),'Gain / day')}</div>
+ <p class="muted">¹ Share of sampled uploads, a competition proxy. Median likes plus comments per view across ${r.engagement_n} videos. Median daily view gain across ${r.growth_n} repeat observations by video. Lifetime pace · ${num(r.daily_views)} views/day (median).</p>
+ ${r.source==='YouTube US chart'?'<p class="muted">Historical <a href="https://www.kaggle.com/datasets/rsrishav/youtube-trending-video-dataset" target="_blank" rel="noopener noreferrer">US chart</a> favors popular uploads. Channel totals unavailable.</p>':''}
+ <p>${r.disclosing_channels} channels with possible disclosures · ${r.sponsor_mentions} sponsor and ${r.affiliate_mentions} affiliate mentions. Pilot score ${r.score}/100.</p>
  <p class="muted">${esc(r.gaps.join(" · "))}</p>
  <h3>${esc(r.format)}</h3>
  <p>${esc(r.rationale)}</p><p>${esc(r.workflow)}</p>
  ${r.offer?'<p><b>Offer to test</b> · '+esc(r.offer)+'</p><p><b>Potential sponsors</b> · '+esc(r.sponsors)+'</p>':''}
  <p><b>Risk to check</b> · ${esc(r.risk)}</p><p class="muted">Analysis · ${esc(r.model)}</p>
- <details><summary>Test monthly costs · baseline ${money(r.cost)} break-even</summary>
+ <details><summary>Test monthly costs · baseline ${money(m.cost)} break-even</summary>
  <p class="muted">Monthly scenario in USD. Change the inputs to test this idea. The ranking uses the original plan.</p>
- <div class="row">${[['episodes','Videos',p.episodes],['hours','Hours each',r.hours],['wage','Hourly rate',p.hourly],['rev','Receipts',p.receipts]].map(([id,k,v])=>`<label>${k}<input type="number" id="${id}" min="0" step="any" value="${v}"></label>`).join('')}</div>
+ <div class="row">${[['episodes','Videos',p.episodes],['hours','Hours each',r.hours],['wage','Hourly rate',p.hourly],['rev','Revenue',m.revenue],['account','Account hours',managed?p.account_hours:0]].map(([id,k,v])=>`<label>${k}<input type="number" id="${id}" min="0" step="any" value="${v}"></label>`).join('')}</div>
  <div class="stats" id="calc"></div>
  <p class="muted">Includes ${money(p.fixed)} fixed and ${money(p.assets)} per video. Revenue is an input, never a prediction. Excludes acquisition and taxes.</p>
  <label>Net contribution per sale ($) <input type="number" min="0" step="any" id="unit" placeholder="Enter a verified payout"></label>
  <p id="sales"></p></details>
- <details><summary>YouTube evidence · ${r.videos.length} videos</summary><p class="muted">Previous year · ${r.prior} sampled uploads. Median views on channels under a year old · ${r.entrant_median??"unknown"}.</p><ul>${r.videos.map(x=>'<li>'+link(x)+' · '+esc(x.channel_title)+' · '+x.views.toLocaleString()+' views on '+esc(x.observed)+' · uploaded '+esc(x.published.slice(0,10))+(x.sponsor?' · Sponsor phrase':'')+(x.affiliate?' · Affiliate phrase':'')+'</li>').join('')}</ul></details>`;
+ <details><summary>YouTube evidence · ${r.videos.length} videos</summary><p class="muted">Previous year · ${r.prior} sampled uploads. Median views on channels under a year old · ${r.entrant_median??"unknown"}.</p><ul>${r.videos.map(x=>'<li>'+link(x)+' · '+esc(x.channel_title)+' · '+x.views.toLocaleString()+' views on '+esc(x.observed)+' · uploaded '+esc(x.published.slice(0,10))+' · '+num(x.likes)+' likes · '+num(x.comments)+' comments'+(r.source==='YouTube Data API'?' · '+num(x.subscribers)+' subscribers · '+num(x.channel_views)+' channel views · '+num(x.uploads)+' uploads · started '+esc(x.created?.slice(0,10)??'—'):'')+(x.sponsor?' · Sponsor phrase':'')+(x.affiliate?' · Affiliate phrase':'')+'</li>').join('')}</ul></details>`;
  calculate();
 }
 function calculate(){
  const val=id=>Math.max(0,Number($(id).value));
- const cost=p.fixed+val('episodes')*(val('hours')*val('wage')+p.assets),rev=val('rev');
+ const cost=p.fixed+val('account')*val('wage')+val('episodes')*(val('hours')*val('wage')+p.assets),rev=val('rev');
  $('sales').textContent=val('unit')?Math.ceil(Math.max(0,cost-rev)/val('unit'))+" additional sales needed per month to break even.":"";
- $('calc').innerHTML=stat(money(cost),'Break-even')+stat(money(rev-cost),'Profit')+stat(rev?((rev-cost)/rev*100).toFixed(1)+'%':'—','Margin')+stat(money(cost+val('episodes')*val('hours')*val('wage')*.5),'50% more labor');
+ $('calc').innerHTML=stat(money(cost),'Break-even')+stat(money(rev-cost),'Profit')+stat(rev?((rev-cost)/rev*100).toFixed(1)+'%':'—','Margin')+stat(money(cost+(val('account')+val('episodes')*val('hours'))*val('wage')*.5),'50% more labor');
 }
 $('list').onclick=e=>{const b=e.target.closest('button');if(b)select(Number(b.dataset.index))};
 $('detail').oninput=calculate;$('filter').oninput=draw;$('order').onchange=draw;
-$('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({plan:p,rows:shown},null,2)],{type:'application/json'}));a.download='scout-results.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+$('export').onclick=()=>{
+ const a=document.createElement('a');
+ template.querySelector('#payload').textContent=JSON.stringify({plan:p,rows:shown,order:$('order').value}).replaceAll('<','\\u003c');
+ a.href=URL.createObjectURL(new Blob(['<!doctype html>',template.outerHTML],{type:'text/html'}));
+ a.download='scout-report.html';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+};
+if(data.order)$('order').value=data.order;
 $('search').onsubmit=async e=>{
- e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;$('msg').textContent='Finding YouTube evidence and asking GPT to group the videos…';
+ e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;$('msg').textContent='Checking YouTube evidence…';
  try{const res=await fetch('/research',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic:$('term').value})});
  const body=await res.json();if(!res.ok)throw new Error(typeof body.detail==='string'?body.detail:'Try a short English topic.');
- rows=body;$('order').value='rank';$('filter').value='';draw();$('msg').textContent='Research complete. Check the evidence before funding a pilot.'}
+ rows=rows.filter(r=>r.seed!==body[0].seed).concat(body);$('filter').value='';draw();$('msg').textContent='Research complete. Check the evidence before funding a pilot.'}
  catch(err){$('msg').textContent=err.message}finally{button.disabled=false}
 };
 draw();
