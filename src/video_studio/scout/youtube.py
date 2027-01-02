@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
 from video_studio.intel.niche_research import normalize_topic
 from video_studio.intel.outliers import YouTubeDataApiOutlierProvider
@@ -66,34 +66,45 @@ def signals(description: str, tags: list[str]) -> dict:
     )
 
 
-class Live:
-    source = "YouTube Data API"
+class Live(YouTubeDataApiOutlierProvider):
+    """Request Scout-specific fields using Intel's existing quota-aware batch reader."""
 
-    def __init__(self, provider: YouTubeDataApiOutlierProvider):
-        self.provider = provider
+    source = "YouTube Data API"
 
     @property
     def collected(self):
         return datetime.now(UTC).date()
 
     def search(self, seed: str) -> list[Video]:
-        ids = self.provider.search_videos(seed, max_results=50, order="relevance")
-        metadata = self.provider.video_metadata(ids)
-        dates = self.provider.channel_creation_dates([v.channel_id for v, _ in metadata.values()])
-        return [
-            Video(
-                video_id=v.video_id,
-                title=v.title,
-                channel=v.channel_id,
-                channel_title=v.channel_title,
-                views=v.views,
-                published=v.published_at,
-                created=dates.get(v.channel_id),
-                observed=self.collected,
-                **signals(snippet.get("description") or "", snippet.get("tags") or []),
-            )
-            for v, snippet in metadata.values()
-        ]
+        ids = self.search_videos(seed, max_results=50, order="relevance")
+        videos = []
+        for item in self._by_ids("videos", "snippet,statistics", ids):
+            snippet = item.get("snippet") or {}
+            try:
+                videos.append(
+                    Video(
+                        video_id=item["id"],
+                        title=snippet["title"],
+                        channel=snippet["channelId"],
+                        channel_title=snippet.get("channelTitle", ""),
+                        views=item["statistics"]["viewCount"],
+                        published=snippet["publishedAt"],
+                        observed=self.collected,
+                        **signals(snippet.get("description") or "", snippet.get("tags") or []),
+                    )
+                )
+            except (KeyError, TypeError, ValidationError):
+                # Private or removed videos may lack public statistics.
+                continue
+        dates = {
+            item["id"]: item["snippet"]["publishedAt"]
+            for item in self._by_ids("channels", "snippet", [v.channel for v in videos])
+            if (item.get("snippet") or {}).get("publishedAt")
+        }
+        for video in videos:
+            if video.channel in dates:
+                video.created = datetime.fromisoformat(dates[video.channel])
+        return videos
 
 
 class Chart:

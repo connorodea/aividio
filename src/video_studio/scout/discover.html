@@ -50,6 +50,8 @@ $('mode').textContent=data.live?'SEARCH  /  '+data.live:'YOUTUBE  /  SAVED RESUL
 $('intro').textContent=data.live?'Each search sends up to 50 YouTube records to OpenAI for one paid GPT analysis.':'Explore YouTube evidence, compare production costs and test your break-even point.';
 if(data.live){$('search').hidden=false;$('search').style.display='flex'}
 function draw(){
+ $('toolbar').style.display=rows.length?'flex':'none';
+ $('detail').parentElement.style.display=rows.length?'':'none';
  shown=rows.filter(r=>(r.name+' '+r.seed).includes($('filter').value.trim().toLowerCase()));
  const k=$('order').value;
  if(k!=='rank')shown.sort((a,b)=>k==='cost'?a.cost-b.cost:(b[k]??-1)-(a[k]??-1));
@@ -67,20 +69,19 @@ function select(i){
  ${r.source==='YouTube US chart'?'<p class="muted">US chart observations ending '+esc(r.date)+'. Views are recorded on the dates below. Chart selection favors popular uploads. The December 2026 chart focuses on gaming, music and movies. <a href="https://www.kaggle.com/datasets/rsrishav/youtube-trending-video-dataset" target="_blank" rel="noopener noreferrer">Dataset</a></p>':''}
  <p>Commercial score <b>${r.score} / 100</b> · ${r.disclosing_channels} channels with possible disclosures. Sponsor mentions in ${r.sponsor_mentions} videos, affiliate mentions in ${r.affiliate_mentions}. Profitability is unverified.</p>
  <div class="stats">${stat(r.median??'Unknown','Median views')}${stat(r.channels,'Channels')}${stat(r.videos.length,'Video matches')}${stat(r.recent,'Last 365 days')}</div>
- <p class="muted">Prior 365 days · ${r.prior} sampled uploads. Median views on videos from channels under a year old · ${r.entrant_median??'unknown'}.</p>
  <p class="muted">${esc(r.gaps.join(" · "))}</p>
- <h3>${esc(r.model)} · ${esc(r.format)}</h3>
+ <h3>${esc(r.format)}</h3>
  <p>${esc(r.rationale)}</p><p>${esc(r.workflow)}</p>
  ${r.offer?'<p><b>Offer to test</b> · '+esc(r.offer)+'</p><p><b>Potential sponsors</b> · '+esc(r.sponsors)+'</p>':''}
- <p><b>Risk to check</b> · ${esc(r.risk)}</p>
- <h3>Can it cover production?</h3>
+ <p><b>Risk to check</b> · ${esc(r.risk)}</p><p class="muted">Analysis · ${esc(r.model)}</p>
+ <details><summary>Test monthly costs · baseline ${money(r.cost)} break-even</summary>
  <p class="muted">Monthly scenario in USD. Change the inputs to test this idea. The ranking uses the original plan.</p>
  <div class="row">${[['episodes','Videos',p.episodes],['hours','Hours each',r.hours],['wage','Hourly rate',p.hourly],['rev','Receipts',p.receipts]].map(([id,k,v])=>`<label>${k}<input type="number" id="${id}" min="0" step="any" value="${v}"></label>`).join('')}</div>
  <div class="stats" id="calc"></div>
  <p class="muted">Includes ${money(p.fixed)} fixed and ${money(p.assets)} per video. Revenue is an input, never a prediction. Excludes acquisition and taxes.</p>
  <label>Net contribution per sale ($) <input type="number" min="0" step="any" id="unit" placeholder="Enter a verified payout"></label>
- <p id="sales"></p>
- <details open><summary>YouTube evidence · ${r.videos.length} videos</summary><ul>${r.videos.map(x=>'<li>'+link(x)+' · '+esc(x.channel_title)+' · '+x.views.toLocaleString()+' views on '+esc(x.observed)+' · uploaded '+esc(x.published.slice(0,10))+(x.sponsor?' · Sponsor phrase':'')+(x.affiliate?' · Affiliate phrase':'')+'</li>').join('')}</ul></details>`;
+ <p id="sales"></p></details>
+ <details><summary>YouTube evidence · ${r.videos.length} videos</summary><p class="muted">Previous year · ${r.prior} sampled uploads. Median views on channels under a year old · ${r.entrant_median??"unknown"}.</p><ul>${r.videos.map(x=>'<li>'+link(x)+' · '+esc(x.channel_title)+' · '+x.views.toLocaleString()+' views on '+esc(x.observed)+' · uploaded '+esc(x.published.slice(0,10))+(x.sponsor?' · Sponsor phrase':'')+(x.affiliate?' · Affiliate phrase':'')+'</li>').join('')}</ul></details>`;
  calculate();
 }
 function calculate(){

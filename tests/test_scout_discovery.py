@@ -9,7 +9,6 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from video_studio.intel.outliers import YouTubeDataApiOutlierProvider
 from video_studio.scout.discovery import GPT, GPTError, Plan, Scan, economics, research, shortlist
 from video_studio.scout.interface import app_for, dashboard
 from video_studio.scout.youtube import Chart, Live
@@ -42,7 +41,7 @@ def gpt(monkeypatch):
     def post(url, *, headers, json, **options):
         assert url == "https://api.openai.com/v1/responses"
         assert headers["Authorization"] == "Bearer mock-openai"
-        assert json["model"] == "gpt-5-mini" and json["store"] is False
+        assert json["model"] == "gpt-6.2-sol" and json["store"] is False
         assert json["text"]["format"]["strict"]
         assert "Sponsored by Example" not in json["input"]
         assert "channel0" not in json["input"]
@@ -140,8 +139,8 @@ def test_youtube_web_search(gpt):
         return httpx.Response(200, json={"items": items[r.url.path.split("/")[-1]]})
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        provider = YouTubeDataApiOutlierProvider("fixture", client=client, single_page=True)
-        web = TestClient(app_for([], Plan(), Live(provider), gpt, 5), base_url="http://localhost")
+        provider = Live("fixture", client=client, single_page=True)
+        web = TestClient(app_for([], Plan(), provider, gpt, 5), base_url="http://localhost")
         r = web.post("/research", json={"topic": "gardening"}).json()[0]
         assert r["entrant_median"] == 231 and r["source"] == "YouTube Data API"
         assert r["sponsor_mentions"] == 1
@@ -208,10 +207,44 @@ def test_cli_opt_in_and_free_replay(chart, gpt, tmp_path, monkeypatch, capsys):
     assert main(args + ["--allow-paid", "--save", saved]) == 0
     original = capsys.readouterr().out
     assert "mock-openai" not in Path(saved).read_text()
-    assert "gpt-5-mini" in original
+    assert "gpt-6.2-sol" in original
     monkeypatch.delenv("OPENAI_API_KEY")
     monkeypatch.setattr(httpx, "post", lambda *a, **kw: pytest.fail("replay must be offline"))
     assert main(["discover", "--replay", saved]) == 0
     assert capsys.readouterr().out == original
     assert main(args + ["--allow-paid"]) == 1
     assert "OPENAI_API_KEY" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("option", ["--save", "--html"])
+def test_existing_files_protected_before_any_request(option, tmp_path, monkeypatch, capsys):
+    from video_studio.cli import main
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("An export conflict must stop the run before any request")
+
+    monkeypatch.setattr(httpx.Client, "send", unexpected)
+    path = tmp_path / "existing"
+    path.write_text("keep this")
+    assert main(["discover", "topic", "--allow-paid", option, str(path)]) == 1
+    assert "never overwritten" in capsys.readouterr().err
+    assert path.read_text() == "keep this"
+
+
+def test_dashboard_start_never_runs_research(monkeypatch):
+    from video_studio.cli import main
+    from video_studio.scout import interface
+
+    opened = []
+
+    def record(rows, plan, source, gpt, limit):
+        opened.append((rows, gpt.model))
+
+    monkeypatch.setattr(interface, "serve", record)
+    monkeypatch.setenv("OPENAI_API_KEY", "mock-openai")
+    monkeypatch.setattr(httpx.Client, "send", lambda *a, **kw: pytest.fail("Unexpected API request"))
+    monkeypatch.setattr(
+        "video_studio.config.get_settings", lambda: type("Config", (), {"youtube_data_api_key": "fixture"})()
+    )
+    assert main(["discover", "--allow-paid"]) == 0
+    assert opened == [([], "gpt-6.2-sol")]

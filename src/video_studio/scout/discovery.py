@@ -20,7 +20,7 @@ class GPTError(ValueError):
 
 
 class GPT:
-    def __init__(self, key: str, model: str = "gpt-5-mini"):
+    def __init__(self, key: str, model: str = "gpt-6.2-sol"):
         if not key.strip():
             raise GPTError("Set OPENAI_API_KEY to run Scout.")
         self.key = SecretStr(key.strip())
@@ -46,6 +46,7 @@ class GPT:
             "Prefer examples across channels. Return an empty list if unsupported. "
             "For each niche give a short name, audience rationale, production format, workflow for original "
             "content, effort (light, standard or intensive), offer to test, possible sponsor category and risk. "
+            "Explain why the audience would return and what could make the concept unprofitable. "
             "These are hypotheses. Do not claim deals or invent numbers, revenue, RPM, or demand."
         )
         try:

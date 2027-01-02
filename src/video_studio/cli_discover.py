@@ -33,7 +33,6 @@ def run(args):
     import httpx
     from pydantic import TypeAdapter
 
-    from video_studio.intel.outliers import YouTubeDataApiOutlierProvider
     from video_studio.providers.base import ProviderError
     from video_studio.scout.discovery import GPT, Plan, Scan, research, shortlist
     from video_studio.scout.interface import dashboard, serve
@@ -48,8 +47,12 @@ def run(args):
             raise ValueError("Replay uses topics from the scan")
         if not args.csv and (args.start or args.end):
             raise ValueError("Dates apply to --csv only")
-        if not topics and not args.replay and not args.serve:
-            raise ValueError("Specify a topic or use --serve")
+        serve_dashboard = args.serve or (not topics and not args.replay)
+        outputs = [p.resolve() for p in (args.save, args.html) if p]
+        if len(set(outputs)) != len(outputs) or any(p.exists() for p in outputs):
+            raise ValueError("Choose a distinct new file for each export. Existing files are never overwritten.")
+        if not topics and not args.replay and outputs:
+            raise ValueError("Specify a topic for the export")
         plan = Plan.model_validate_json(args.plan.read_bytes()) if args.plan else Plan()
         codec = TypeAdapter(list[Scan])
         source = None
@@ -64,7 +67,7 @@ def run(args):
             key = sys.stdin.readline().strip() if args.youtube_stdin else get_settings().youtube_data_api_key
             if not key:
                 raise ValueError("Set VS_YOUTUBE_DATA_API_KEY, use --youtube-stdin or supply --csv")
-            source = Live(YouTubeDataApiOutlierProvider(key, single_page=True))
+            source = Live(key, single_page=True)
         if args.csv:
             if not (args.start and args.end):
                 raise ValueError("Use --start and --end to select a chart window")
@@ -74,11 +77,13 @@ def run(args):
         else:
             scans = [research(topic, args.limit, source, gpt) for topic in topics]
         if args.save:
-            args.save.write_bytes(codec.dump_json(scans))
+            with args.save.open("xb") as f:
+                f.write(codec.dump_json(scans))
         rows = shortlist(scans, plan)
         if args.html:
-            args.html.write_text(dashboard(rows, plan), encoding="utf8")
-        if args.serve:
+            with args.html.open("x", encoding="utf8") as f:
+                f.write(dashboard(rows, plan))
+        if serve_dashboard:
             serve(rows, plan, source, gpt, args.limit)
         else:
             print(json.dumps({"assumptions": plan.model_dump(), "opportunities": rows}, indent=2))
