@@ -123,7 +123,7 @@ def test_youtube_web_search(gpt):
             "videos": [
                 dict(
                     id="abcdefghijk",
-                    statistics={"viewCount": "231"},
+                    statistics={"viewCount": "231", "likeCount": "21", "commentCount": "2"},
                     contentDetails={"duration": "PT1M"},
                     snippet=dict(
                         channelId="abc",
@@ -134,7 +134,13 @@ def test_youtube_web_search(gpt):
                     ),
                 )
             ],
-            "channels": [dict(id="abc", snippet={"publishedAt": (now - timedelta(days=30)).isoformat()})],
+            "channels": [
+                dict(
+                    id="abc",
+                    statistics={"subscriberCount": "1200", "viewCount": "20000", "videoCount": "50"},
+                    snippet={"publishedAt": (now - timedelta(days=30)).isoformat()},
+                )
+            ],
         }
         return httpx.Response(200, json={"items": items[r.url.path.split("/")[-1]]})
 
@@ -143,6 +149,9 @@ def test_youtube_web_search(gpt):
         web = TestClient(app_for([], Plan(), provider, gpt, 5), base_url="http://localhost")
         r = web.post("/research", json={"topic": "gardening"}).json()[0]
         assert r["entrant_median"] == 231 and r["source"] == "YouTube Data API"
+        assert r["engagement"] == 9.96 and r["daily_gain"] is None
+        video = r["videos"][0]
+        assert (video["subscribers"], video["channel_views"], video["uploads"]) == (1200, 20000, 50)
         assert r["sponsor_mentions"] == 1
         assert provider.quota_units_used == 102
 
@@ -248,3 +257,34 @@ def test_dashboard_start_never_runs_research(monkeypatch):
     )
     assert main(["discover", "--allow-paid"]) == 0
     assert opened == [([], "gpt-6.2-sol")]
+
+
+def test_free_chart_growth_and_finances(chart, monkeypatch):
+    from video_studio.scout.screen import Local
+
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: pytest.fail("local must be offline"))
+    scan = research("gardening", 5, chart, Local())
+    row = shortlist([scan], Plan(monthly_views=200000, rpm=4))[0]
+    assert len(row["videos"]) == row["growth_n"] == 3
+    assert row["daily_gain"] == 1
+    assert row["engagement"] is None
+    assert row["concentration"] == 33.3
+    assert row["owned"]["profit"] == row["profit"] == 112
+    assert row["managed"]["cost"] == 898
+    assert row["managed"]["margin"] == 40.1
+    assert row["owned"]["position"] == 1
+
+
+def test_two_screens(chart):
+    from video_studio.scout.screen import Local
+
+    scan = research("gardening", 5, chart, Local())
+    other = scan.model_copy(deep=True)
+    other.videos["guides"] = other.videos.pop("gardening")
+    other.suggestions["guides"] = other.suggestions.pop("gardening")
+    other.suggestions["guides"].effort = "light"
+    for v in other.videos["guides"]:
+        v.sponsor = v.affiliate = False
+    rows = shortlist([scan, other], Plan(receipts=1000))
+    assert min(rows, key=lambda r: r["owned"]["position"])["name"] == "gardening"
+    assert min(rows, key=lambda r: r["managed"]["position"])["name"] == "guides"

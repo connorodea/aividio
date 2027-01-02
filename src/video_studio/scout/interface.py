@@ -14,8 +14,8 @@ from video_studio.providers.base import ProviderError
 from video_studio.scout.discovery import GPTError, research, shortlist
 
 
-def dashboard(rows, plan, live=False):
-    payload = json.dumps(dict(rows=rows, plan=plan.model_dump(), live=live)).replace("<", r"\u003c")
+def dashboard(rows, plan, live=False, paid=False):
+    payload = json.dumps(dict(rows=rows, plan=plan.model_dump(), live=live, paid=paid)).replace("<", r"\u003c")
     return Path(__file__).with_name("discover.html").read_text(encoding="utf8").replace("__SCOUT__", payload)
 
 
@@ -30,7 +30,7 @@ def app_for(rows, plan, source, gpt, limit):
 
     @app.get("/", response_class=HTMLResponse)
     def home():
-        return dashboard(rows, plan, source.source if source else False)
+        return dashboard(rows, plan, source.source if source else False, bool(source and hasattr(gpt, "key")))
 
     @app.post("/research")
     def find(q: Query):

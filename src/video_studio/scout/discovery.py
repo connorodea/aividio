@@ -7,6 +7,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from video_studio.intel.niche_research import normalize_topic
+from video_studio.scout.screen import Local, screen
 from video_studio.scout.youtube import Chart, Live, Scan, Suggestion, Video
 
 
@@ -89,13 +90,15 @@ class GPT:
         raise GPTError("OpenAI returned an incomplete, refused or invalid answer.")
 
 
-def research(seed: str, limit: int, source: Chart | Live, gpt: GPT) -> Scan:
+def research(seed: str, limit: int, source: Chart | Live, gpt: GPT | Local) -> Scan:
     seed = seed.strip()
     if not seed or len(seed) > 100:
         raise ValueError("Use a topic between 1 and 100 characters")
     videos = list({v.video_id: v for v in source.search(seed)}.values())
     if not videos:
         raise ValueError(f"No YouTube videos found for {seed}")
+    if isinstance(gpt, Local):
+        videos = gpt.matches(seed, videos)
     if len(videos) > 50:
         # Cover the full observation window without selecting by views.
         videos.sort(key=lambda v: (v.observed, v.video_id))
@@ -125,16 +128,20 @@ class Plan(BaseModel):
     hourly: float = Field(default=35, gt=0, allow_inf_nan=False)
     fixed: float = Field(default=80, ge=0, allow_inf_nan=False)
     assets: float = Field(default=6, ge=0, allow_inf_nan=False)
+    monthly_views: int = Field(default=0, ge=0)
+    rpm: float = Field(default=0, ge=0, allow_inf_nan=False)
+    account_hours: float = Field(default=6, ge=0, allow_inf_nan=False)
     receipts: float = Field(default=0, ge=0, allow_inf_nan=False)
     budget: float = Field(default=1000, gt=0, allow_inf_nan=False)
 
 
 def economics(hours: float, p: Plan) -> dict:
     cost = round(p.fixed + p.episodes * (p.assets + p.hourly * hours), 2)
+    revenue = round(p.receipts + p.monthly_views * p.rpm / 1000, 2)
     return dict(
         cost=cost,
-        profit=round(p.receipts - cost, 2),
-        margin=round(100 * (p.receipts - cost) / p.receipts, 1) if p.receipts else None,
+        profit=round(revenue - cost, 2),
+        margin=round(100 * (revenue - cost) / revenue, 1) if revenue else None,
     )
 
 
@@ -202,6 +209,7 @@ def evaluate(scan: Scan, plan: Plan) -> list[dict]:
                 offer=idea.offer if idea else "",
                 sponsors=idea.sponsors if idea else "",
                 **money,
+                **screen(hits, hours, money["cost"], plan),
             )
         )
     return result
@@ -214,4 +222,12 @@ def shortlist(scans: list[Scan], plan: Plan) -> list[dict]:
         k = (row["name"], row["source"], row["date"])
         if k not in best or len(row["videos"]) > len(best[k]["videos"]):
             best[k] = row
+    for model in ("owned", "managed"):
+
+        def priority(row, key=model):
+            scenario = row[key]
+            return (scenario["profit"] <= 0, -scenario["rank"], scenario["cost"], row["name"])
+
+        for position, row in enumerate(sorted(best.values(), key=priority), 1):
+            row[model]["position"] = position
     return sorted(best.values(), key=lambda r: (not r["qualified"], -r["score"], r["name"]))

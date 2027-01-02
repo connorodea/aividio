@@ -12,7 +12,9 @@ def register(sub):
     p.add_argument("--start", help="First observation date in CSV (YYYY-MM-DD)")
     p.add_argument("--end", help="Last observation date in CSV (YYYY-MM-DD)")
     mode.add_argument("--replay", type=Path, help="Recalculate a saved scan offline")
-    p.add_argument(
+    analysis = p.add_mutually_exclusive_group()
+    analysis.add_argument("--local", action="store_true", help="Compare title matches without paid API calls")
+    analysis.add_argument(
         "--allow-paid", action="store_true", help="Allow one billable OpenAI call per topic or dashboard search"
     )
     p.add_argument("--limit", type=int, choices=range(1, 11), default=5)
@@ -36,6 +38,7 @@ def run(args):
     from video_studio.providers.base import ProviderError
     from video_studio.scout.discovery import GPT, Plan, Scan, research, shortlist
     from video_studio.scout.interface import dashboard, serve
+    from video_studio.scout.screen import Local
     from video_studio.scout.youtube import Chart, Live
 
     try:
@@ -58,9 +61,9 @@ def run(args):
         source = None
         gpt = None
         if not args.replay:
-            if not args.allow_paid:
-                raise ValueError("New research uses the paid OpenAI API. Pass --allow-paid to opt in.")
-            gpt = GPT(os.environ.get("OPENAI_API_KEY", ""))
+            if not (args.allow_paid or args.local):
+                raise ValueError("Choose --local for free matching or --allow-paid for GPT.")
+            gpt = Local() if args.local else GPT(os.environ.get("OPENAI_API_KEY", ""))
         if live:
             from video_studio.config import get_settings
 
