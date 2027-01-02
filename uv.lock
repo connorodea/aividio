@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.13.*"
 
 [[package]]
@@ -54,6 +54,10 @@ publish = [
     { name = "google-auth" },
     { name = "google-auth-oauthlib" },
 ]
+scout = [
+    { name = "onnxruntime" },
+    { name = "tokenizers" },
+]
 segment = [
     { name = "rembg", extra = ["cpu"] },
 ]
@@ -89,6 +93,7 @@ requires-dist = [
     { name = "librosa", marker = "extra == 'beats'", specifier = ">=0.10.2" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.20,<2" },
     { name = "numpy", specifier = ">=2.1" },
+    { name = "onnxruntime", marker = "extra == 'scout'", specifier = ">=1.20" },
     { name = "pillow", specifier = ">=11.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2.9" },
@@ -101,11 +106,12 @@ requires-dist = [
     { name = "sqlalchemy", specifier = ">=2.0.36" },
     { name = "strawberry-graphql", extras = ["fastapi"], specifier = ">=0.250" },
     { name = "textual", specifier = ">=8.2.8" },
+    { name = "tokenizers", marker = "extra == 'scout'", specifier = ">=0.21" },
     { name = "uharfbuzz", marker = "extra == 'localize'", specifier = ">=0.40" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
     { name = "yt-dlp", marker = "extra == 'clips'", specifier = ">=2025.1.1" },
 ]
-provides-extras = ["clips", "asr", "mcp", "publish", "localize", "segment", "beats"]
+provides-extras = ["scout", "clips", "asr", "mcp", "publish", "localize", "segment", "beats"]
 
 [package.metadata.requires-dev]
 dev = [

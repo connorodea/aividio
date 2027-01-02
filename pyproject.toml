@@ -40,6 +40,7 @@ video-studio-creator = "video_studio.creator.cli:main"
 clipsmachine = "clipsmachine.cli:main"
 
 [project.optional-dependencies]
+scout = ["onnxruntime>=1.20", "tokenizers>=0.21"]
 clips = [
     "faster-whisper>=1.2.1",
     "yt-dlp>=2025.1.1",
