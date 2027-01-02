@@ -49,6 +49,14 @@ MODELS: tuple[Model, ...] = (
         strengths="Makes a short clip from a written description alone.",
     ),
     Model(
+        id="alibaba/happywan",
+        name="HappyWan",
+        vendor="Alibaba, via Protoface",
+        kind="ai-video",
+        wired=True,
+        strengths="Generates video with sound from text, animates frames, edits clips, and follows media references.",
+    ),
+    Model(
         id="filmfusion",
         name="FilmFusion",
         vendor="Video Studio",

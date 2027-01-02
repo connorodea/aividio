@@ -103,3 +103,36 @@ Commercially licensed hosted models (FLUX.1 [pro] Fill, LaMa Apache-2.0, Wan 2.1
 | `object-remove` | image | Rights-attested image object removal via Apache-2.0 LaMa (local or Replicate) or fal.ai fill; refuses third-party marks. |
 | `object-remove-video` | video | Rights-attested video object removal via Apache-2.0 Wan 2.1 VACE (ProPainter/DiffuEraser refused). |
 | `talking-photo` | video | Consent-attested lip-synced talking portrait (Wan 2.2 S2V Apache-2.0 or VEED Fabric 1.0) with embedded container AI disclosure tags. |
+
+## HappyWan
+
+Use the hosted Alibaba model through Aividio's media tools. Each finished job produces a playable MP4, a tenant-owned asset ID for later editing, and a signed download link.
+
+| Tool | Media inputs | Prompt |
+|---|---|---|
+| `happywan-generate` | None | Required |
+| `happywan-animate` | `image` for the opening frame, `last_image` for the closing frame, or both | Optional |
+| `happywan-edit` | `video` plus optional image and audio references | Required, up to 5,000 characters |
+| `happywan-reference` | One or more image, video, or audio references | Optional |
+
+Set `VS_PROTOFACE_API_KEY` on the API and worker, or in the local CLI environment for `--local`. The key needs `runs:read` and `runs:write`. Only send media you have permission to share with Protoface. [Protoface terms](https://www.protoface.com/terms/terms-and-conditions)
+
+Generate a five-second vertical clip through the Aividio API and download the result.
+
+```sh
+aividio tools run happywan-generate --param 'prompt=A paper windmill turns in a light breeze' \
+  --param aspect_ratio=9:16 --param duration=5 --wait --out windmill.mp4
+```
+
+Edit a file and keep its original audio.
+
+```sh
+aividio tools run happywan-edit --in video=source.mp4 --param 'prompt=Warm the scene lighting' \
+  --param generate_audio=false --wait --out edited.mp4
+```
+
+For the HTTP API, send `POST /v1/tools/<tool>/runs` with `inputs` and `params`. Each input accepts a tenant upload ID, library asset name, or public HTTPS URL. Number references within each media type, such as `reference_image_1`, `reference_image_2`, or `reference_audio_1`. The prompt can refer to them as `@Image1`, `@Image2`, or `@Audio1`. Use an Aividio `Idempotency-Key` header when retrying the same submission. The worker also records the provider run ID.
+
+Text, animation, and reference runs accept 2–45 seconds and default to five seconds at 720p. Edits follow the source timing and framing. Available resolution settings are `480p`, `720p`, `1080p`, and `4k`. Set `generate_audio=false` for silent generation or to preserve source audio in an edit. [HappyWan model contract](https://www.protoface.com/models/alibaba-happywan)
+
+Aividio reads the current catalog price before submitting. The default limit is $1 per job, configurable with `VS_PROTOFACE_MAX_USD_PER_JOB`. A caller can lower it with `max_cost_usd`. Reference video adds an input charge. Aividio refuses combinations without a published rate, including 4K with reference video when its input rate is missing. Economy requests reserve the standard rate and use the final charge reported by Protoface. `VS_PROTOFACE_TIMEOUT_S` defaults to 600 seconds for polling. [Run and billing details](https://docs.protoface.com/guides/runs)

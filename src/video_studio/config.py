@@ -303,6 +303,11 @@ class Settings(BaseSettings):
     replicate_video_scenes: int = Field(default=1, ge=0, le=20)
     replicate_max_usd_per_job: float = Field(default=0.25, gt=0, le=10)
     replicate_timeout_s: float = Field(default=300.0, ge=30, le=1800)
+    # HappyWan is an opt-in hosted media tool. The cap applies before each paid submission.
+    protoface_api_key: str = Field(default="", repr=False)
+    protoface_max_usd_per_job: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+    protoface_timeout_s: float = Field(default=600.0, ge=1, le=3600)
+
     # fal.ai AI visuals (optional backup to Replicate): FLUX schnell images, plus LTX-Video clips for the first
     # `fal_video_scenes` scenes. Per-job quality tiers (`standard`, `high`, `ultra`) map to configurable models,
     # unit prices, optional tighter per-tier caps, and optional per-plan allowlists (VS-08-012).

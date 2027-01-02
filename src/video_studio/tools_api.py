@@ -308,6 +308,8 @@ def run_tool_context(ctx: Context) -> dict[str, Any]:
         if tool_name not in TOOLS:
             raise ToolInputError([{"path": "tool", "message": f"unknown tool: {tool_name}"}])
         tool = get_tool(tool_name, tenant_id=ctx.job.tenant_id, settings=ctx.settings)
+        if hasattr(tool, "bind_job"):
+            tool.bind_job(ctx.job.tenant_id, ctx.job.id, ctx.settings)
         ok, reason = tool.available()
         if not ok:
             raise RenderError(f"tool {tool_name} unavailable: {reason}")
@@ -331,7 +333,7 @@ def run_tool_context(ctx: Context) -> dict[str, Any]:
         "data": output.data,
         "files": [f.name for f in out_files],
         "assets": assets,
-        "ai_generated": bool(tool.needs_consent),
+        "ai_generated": bool(tool.needs_consent or output.data.get("ai_generated")),
         "usage": [],
     }
     if opts.get("consent_attestation"):
@@ -400,6 +402,7 @@ def run_tool(
         )
     try:
         _validate_params(body.params, tool.params_schema)
+        tool.validate_input_keys(body.inputs.keys())
         tool.validate_params(body.params)
     except ToolInputError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc

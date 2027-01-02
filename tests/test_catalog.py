@@ -7,6 +7,7 @@ import pytest
 
 from video_studio import catalog
 from video_studio.config import Settings
+from video_studio.providers.protoface import MODEL as HAPPYWAN_MODEL
 from video_studio.templates import TEMPLATES
 
 # Words a first-time user should never meet in text the catalog produces.
@@ -31,10 +32,9 @@ def _ref(ref_id, model, type_id, **extra):
 
 
 def test_wired_video_models_are_exactly_the_ones_the_providers_call():
-    # Replicate and fal are the only AI-video providers; their model ids are the settings defaults.
     fields = Settings.model_fields
     wired_video = {m.id for m in catalog.MODELS if m.kind == "ai-video" and m.wired}
-    assert wired_video == {fields["replicate_video_model"].default, fields["fal_video_model"].default}
+    assert wired_video == {fields["replicate_video_model"].default, fields["fal_video_model"].default, HAPPYWAN_MODEL}
 
 
 def test_unwired_models_are_marked_not_wired():
