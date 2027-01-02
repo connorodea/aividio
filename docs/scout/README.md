@@ -78,4 +78,3 @@ account management. Profit equals receipts less cost. Margin divides profit by n
 recomputes costs and ranks after raising labor. Flat reranks with saturation set to 3 throughout.
 Confidence stays low for all commercial outcomes until verified revenue, production logs, channel samples
 and buyer evidence exist. Article counts alone cannot lift that confidence.
-
