@@ -1,0 +1,8 @@
+{
+  "videos": 8, "hourly": 35, "assets_per_video": 6, "overhead": 80,
+  "account_hours": 6, "fee": 1500, "owned_budget": 1000,
+  "owned_receipts": [0, 750, 1500],
+  "labor_stress": 1.5,
+  "owned": {"ads": 15, "sponsor": 20, "affiliate": 20, "automation": 10, "life": 10, "headroom": 15, "economy": 10},
+  "managed": {"fit": 40, "automation": 15, "life": 10, "headroom": 5, "economy": 30}
+}
