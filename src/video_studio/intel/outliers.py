@@ -336,6 +336,10 @@ class YouTubeDataApiOutlierProvider:
         )
 
     def video_details(self, ids: Sequence[str]) -> Mapping[str, OutlierVideo]:
+        return {key: value[0] for key, value in self.video_metadata(ids).items()}
+
+    def video_metadata(self, ids: Sequence[str]) -> dict[str, tuple[OutlierVideo, dict[str, Any]]]:
+        """Return snippets alongside validated details without repeating the videos.list call."""
         details = {}
         for item in self._by_ids("videos", "contentDetails,statistics,snippet", ids):
             snippet = _object(item.get("snippet"))
@@ -348,7 +352,7 @@ class YouTubeDataApiOutlierProvider:
                 duration_s = parse_iso_duration(duration)
             except ValueError:
                 continue
-            details[item["id"]] = OutlierVideo(
+            video = OutlierVideo(
                 video_id=item["id"],
                 title=snippet.get("title", ""),
                 channel_id=channel_id,
@@ -357,6 +361,7 @@ class YouTubeDataApiOutlierProvider:
                 duration_s=duration_s,
                 published_at=snippet.get("publishedAt", ""),
             )
+            details[item["id"]] = (video, snippet)
         return details
 
     def channel_baselines(self, channel_ids: Sequence[str], *, recent: int) -> Mapping[str, ChannelBaseline]:

@@ -1,9 +1,6 @@
-"""Discover channel concepts from product listings and test them against public videos."""
+"""Discover channel concepts from YouTube video evidence."""
 
 import hashlib
-import re
-from collections import Counter
-from datetime import UTC, datetime
 from pathlib import Path
 from statistics import median
 from tempfile import NamedTemporaryFile
@@ -11,10 +8,10 @@ from typing import Protocol
 
 import httpx
 import numpy as np
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import BaseModel, ConfigDict, Field
 
 from video_studio.intel.niche_research import normalize_topic
-from video_studio.intel.outliers import YouTubeDataApiOutlierProvider
+from video_studio.scout.youtube import Chart, Live, Scan, Video
 
 REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 MODEL = f"https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/{REVISION}"
@@ -40,7 +37,7 @@ class MiniLM:
             path = cache / Path(name).name
             if not path.exists():
                 if client is None:
-                    raise ValueError("Run discover with --live to download the local model once")
+                    raise ValueError("Run discover with --csv or --live to download the local model once")
                 response = client.get(f"{MODEL}/{name}", follow_redirects=True, timeout=90)
                 response.raise_for_status()
                 if hashlib.sha256(response.content).hexdigest() != digest:
@@ -73,147 +70,92 @@ class MiniLM:
         return np.vstack(batches)
 
 
-class Product(BaseModel):
-    title: str
-    vendor: str
-    price: float = Field(gt=0, allow_inf_nan=False)
-    url: HttpUrl
-
-
-class Video(BaseModel):
-    title: str
-    channel: str
-    views: int = Field(ge=0)
-    published: AwareDatetime
-    url: HttpUrl
-    created: AwareDatetime | None = None
-
-
-class Scan(BaseModel):
-    seed: str
-    collected: AwareDatetime
-    platform: str
-    listings: list[Product]
-    videos: dict[str, list[Video]]
-
-
-def books(client, seed):
-    r = client.get(
-        "https://itunes.apple.com/search", params={"term": seed, "country": "us", "entity": "ebook", "limit": 200}
-    )
-    r.raise_for_status()
-    items = {}
-    for x in r.json()["results"]:
-        if any(
-            re.search(r"fiction|romance|thriller|mystery|fantasy|comics|erotica", g, re.I)
-            for g in x.get("genres", [])
-            if "nonfiction" not in g.lower()
-        ):
-            continue
-        if x.get("currency") == "USD" and (x.get("price") or 0) > 0 and x.get("trackViewUrl"):
-            items[x["trackId"]] = Product(
-                title=x["trackName"], vendor=x["artistName"], price=x["price"], url=x["trackViewUrl"]
-            )
-    return list(items.values())
-
-
-def peertube(client, query):
-    r = client.get(
-        "https://sepiasearch.org/api/v1/search/videos", params={"search": f'"{query}"', "count": 50, "nsfw": "false"}
-    )
-    r.raise_for_status()
-    return [
-        Video(title=x["name"], channel=x["channel"]["url"], views=x["views"], published=x["publishedAt"], url=x["url"])
-        for x in r.json()["data"]
-        if not x.get("nsfw") and not x.get("isLive") and x.get("channel", {}).get("url")
-    ]
-
-
-def youtube(provider: YouTubeDataApiOutlierProvider, query: str) -> list[Video]:
-    ids = provider.search_videos(query, max_results=25, order="relevance")
-    videos = provider.video_details(ids).values()
-    dates = provider.channel_creation_dates([v.channel_id for v in videos])
-    return [
-        Video(
-            title=v.title,
-            channel=v.channel_id,
-            views=v.views,
-            published=v.published_at,
-            created=dates.get(v.channel_id),
-            url=f"https://www.youtube.com/watch?v={v.video_id}",
-        )
-        for v in videos
-    ]
-
-
 STOP = set(
-    """a an the in on and or for of to from by with my your his her their that this is at as through into using
-how what why learn learning guide guides handbook complete ultimate essential easy basic basics
-practical master mastering
-beginners beginner advanced book new introduction tips secrets best modern simple successful step american pro
-professional
-art science world about everything all great beginners s series bible illustrated edition dummies made make making
-start starting more do like understanding really first only one top free better every today explained manual course
-way big little quick perfect good real fun ideas techniques business amazing expert success principles strategies
-power fundamentals everyday effective photo growing plant begin elementary unique beginning buying financial advice
-advance custom light are after guidebook quickstart desk fool essentials
-easily volume anthology magazine being""".split()
+    """in of to at is it we he me my by as be but vs an or every do up no if so on and the with
+how what why when for your our new his her from its into that this about official
+video videos shorts youtube channel live highlights full watch best reaction first episode part funny more
+are you can will was they have has not their out all music trailer vlog tiktok viral trending 2023 2024 2026""".split()
 )
 
 
-def concepts(seed: str, items: list[Product], encode: Encoder, limit: int) -> list[str]:
-    """Mine distinct title phrases, then select relevant, semantically diverse search queries."""
+def phrases(v: Video) -> set[str]:
+    """Whole creator tags and adjacent word pairs, counted once per video."""
+    words = normalize_topic(v.title).split()
+    terms = set(v.tags) | {" ".join(words[i : i + 2]) for i in range(len(words) - 1)}
+    return {
+        t
+        for t in terms
+        if 2 <= len(t.split()) <= 4
+        and not STOP.intersection(t.split())
+        and all(len(w) > 1 for w in t.split())
+        and not any(w.isdigit() for w in t.split())
+    }
+
+
+def research(seed: str, limit: int, source: Chart | Live, encode: Encoder) -> Scan:
     seed = normalize_topic(seed)
-    if not seed or not items:
-        return []
-    counts = Counter()
-    for item in items:
-        terms = set()
-        for part in re.split(r"[:;,|!?()–—]", item.title.lower()):
-            words = normalize_topic(part).split()
-            n = len(seed.split())
-            for i in range(len(words) - n + 1):
-                if " ".join(words[i : i + n]) != seed:
-                    continue
-                for j in (i - 1, i + n):
-                    if 0 <= j < len(words) and words[j].isalpha() and len(words[j]) >= 3 and words[j] not in STOP:
-                        terms.add(" ".join(words[min(i, j) : max(i + n, j + 1)]))
-        counts.update(terms)
-    if not counts:
-        return []
-    labels = sorted(counts)
-    vectors = encode([seed, *labels, *[x.title for x in items]])
-    candidates = vectors[1 : len(labels) + 1]
-    relevance = candidates @ vectors[0]
-    matches = candidates @ vectors[len(labels) + 1 :].T
-    scores = np.array([min(counts[k], 5) for k in labels]) + relevance + np.clip(matches - 0.58, 0, 1).sum(axis=1)
-    chosen = []
-    for i in np.argsort(-scores):
-        if relevance[i] < 0.40 or any(candidates[i] @ candidates[j] > 0.89 for j in chosen):
-            continue
-        chosen.append(i)
-        if len(chosen) == limit:
-            break
-    return [labels[i] for i in chosen]
-
-
-def research(seed, limit, client, encode, provider=None):
-    listings = books(client, seed)
-    labels = concepts(seed, listings, encode, limit)
-    if not labels:
-        raise ValueError(f"No distinct product-backed topics for {seed}. Try a broader category.")
-    videos = {label: youtube(provider, label) if provider else peertube(client, label) for label in labels}
+    if not seed:
+        raise ValueError("Choose an English search term")
+    videos = source.search(seed)
+    if not videos:
+        raise ValueError(f"No YouTube videos found for {seed}")
+    groups: dict[str, list[Video]] = {}
+    for video in videos:
+        for label in phrases(video):
+            if label != seed:
+                groups.setdefault(label, []).append(video)
+    support = {label: len({v.channel for v in rows}) for label, rows in groups.items()}
+    labels = sorted((k for k, n in support.items() if n >= 2), key=lambda k: (-support[k], k))[:200]
+    chosen = {}
+    if labels:
+        vectors = encode([seed, *labels])
+        relevance = vectors[1:] @ vectors[0]
+        scores = [float(r) * np.log1p(support[k]) for k, r in zip(labels, relevance, strict=True)]
+        for i in np.argsort(-np.array(scores)):
+            label = labels[i]
+            if relevance[i] < 0.32:
+                continue
+            ids = {v.video_id for v in groups[label]}
+            if any(len(ids & prev) / len(ids | prev) > 0.75 for prev in chosen.values()):
+                continue
+            chosen[label] = ids
+            if len(chosen) == limit:
+                break
+    # A sparse topic is reported as its original query, never padded with invented niches.
     return Scan(
         seed=seed,
-        collected=datetime.now(UTC),
-        platform="YouTube" if provider else "PeerTube",
-        listings=listings,
-        videos=videos,
+        source=source.source,
+        collected=source.collected,
+        videos={k: groups[k] for k in chosen} or {seed: videos},
     )
 
 
 # Descriptions are semantic anchors, not a list of candidate markets.
 FORMATS = [
+    (
+        "video game gaming console gameplay Minecraft Roblox Fortnite VR gaming game review",
+        "Narrated gameplay",
+        3,
+        "Capture your own gameplay under the publisher’s terms. Annotate one decision per scene.",
+        "A strategy guide",
+        "accessory brands",
+    ),
+    (
+        "movie review cinema series film criticism plot analysis",
+        "Illustrated critique",
+        3,
+        "Use original diagrams and commentary. Check rights before using any film material.",
+        "A film analysis workbook",
+        "streaming services",
+    ),
+    (
+        "makeup cosmetics beauty products tutorial hair",
+        "Product comparison",
+        4,
+        "Film original swatches and overhead tests in consistent lighting. Check advertising claims.",
+        "A comparison worksheet",
+        "beauty retailers",
+    ),
     (
         "music theory piano technique guitar chords instruments musical practice lessons",
         "Annotated lesson",
@@ -263,7 +205,8 @@ FORMATS = [
         "kitchenware brands",
     ),
     (
-        "sewing woodworking DIY repair craft workshop building construction hands on projects",
+        "sewing woodworking DIY repair craft workshop building construction hands on projects LEGO DIY "
+        "Halloween decorations",
         "Bench demonstration",
         4,
         "Film a hands-only build with measurements and safety checks. Automate labels and captions.",
@@ -283,8 +226,8 @@ FORMATS = [
 
 class Plan(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    min_views: int = Field(default=10, ge=1)
-    author_weight: float = Field(default=60, ge=0, le=100)
+    min_views: int = Field(default=1000, ge=1)
+    disclosure_weight: float = Field(default=60, ge=0, le=100)
     episodes: int = Field(default=8, ge=1, le=100)
     hourly: float = Field(default=35, gt=0, allow_inf_nan=False)
     fixed: float = Field(default=80, ge=0, allow_inf_nan=False)
@@ -315,33 +258,38 @@ def evaluate(scan: Scan, encode: Encoder, plan: Plan) -> list[dict]:
         def similarity(text, name=name):
             return float(vectors[name] @ vectors[text])
 
-        # Require a literal listing and keep the semantic video gate independent of views.
-        products = [p for p in scan.listings if f" {name} " in f" {normalize_topic(p.title)} "]
-        vendors = len({x.vendor.casefold().strip() for x in products if x.vendor.strip()})
-        matched = {
-            (v.channel, normalize_topic(v.title)): v
-            for v in videos
-            if similarity(v.title) >= 0.40 or name in normalize_topic(v.title)
-        }
-        hits = list(matched.values())
+        hits = list(
+            {
+                v.video_id: v
+                for v in videos
+                if similarity(v.title) >= 0.32 or f" {name} " in f" {normalize_topic(v.title)} "
+            }.values()
+        )
+        if not hits:
+            continue
+        disclosed = len({v.channel for v in hits if v.sponsor or v.affiliate})
         channels = len({v.channel for v in hits})
-        recent = [v for v in hits if 0 <= (scan.collected - v.published).days < 365]
-        prior = [v for v in hits if 365 <= (scan.collected - v.published).days < 730]
-        entrants = [v.views for v in hits if v.created and 0 <= (scan.collected - v.created).days < 365]
+        recent = [v for v in hits if 0 <= (scan.collected - v.published.date()).days < 365]
+        prior = [v for v in hits if 365 <= (scan.collected - v.published.date()).days < 730]
+        entrants = [v.views for v in hits if v.created and 0 <= (scan.collected - v.created.date()).days < 365]
         style = max(FORMATS, key=lambda f: similarity(f[0]))
         if similarity(style[0]) < 0.24:
             style = FORMATS[-1]
         _, form, hours, workflow, offer, sponsors = style
         money = economics(hours, plan)
-        commercial = round(
-            plan.author_weight * min(vendors / 5, 1)
-            + (100 - plan.author_weight) * max(0, 1 - money["cost"] / plan.budget),
-            1,
+        commercial = (
+            round(
+                plan.disclosure_weight * min(disclosed / 5, 1)
+                + (100 - plan.disclosure_weight) * max(0, 1 - money["cost"] / plan.budget),
+                1,
+            )
+            if disclosed
+            else 0.0
         )
         typical = median(v.views for v in hits) if hits else None
         gaps = []
-        if vendors < 2:
-            gaps.append("Fewer than two distinct author credits")
+        if disclosed < 2:
+            gaps.append("Fewer than two channels with possible commercial disclosures")
         if channels < 2 or len(hits) < 3:
             gaps.append("Need three matching videos across two or more channels")
         if typical is None or typical < plan.min_views:
@@ -354,19 +302,20 @@ def evaluate(scan: Scan, encode: Encoder, plan: Plan) -> list[dict]:
             dict(
                 name=name,
                 seed=scan.seed,
-                source=scan.platform,
-                date=scan.collected.date().isoformat(),
+                source=scan.source,
+                date=scan.collected.isoformat(),
                 score=commercial,
                 qualified=not gaps,
                 gaps=gaps,
-                authors=vendors,
+                disclosing_channels=disclosed,
+                sponsor_mentions=sum(v.sponsor for v in hits),
+                affiliate_mentions=sum(v.affiliate for v in hits),
                 channels=channels,
                 median=typical,
                 recent=len(recent),
                 prior=len(prior),
                 entrant_median=median(entrants) if entrants else None,
-                products=[p.model_dump(mode="json") for p in products],
-                videos=[v.model_dump(mode="json") for v in sorted(hits, key=lambda v: -similarity(v.title))],
+                videos=[v.evidence() for v in sorted(hits, key=lambda v: -similarity(v.title))],
                 format=form,
                 hours=hours,
                 workflow=workflow,
@@ -380,4 +329,9 @@ def evaluate(scan: Scan, encode: Encoder, plan: Plan) -> list[dict]:
 
 def shortlist(scans: list[Scan], encode: Encoder, plan: Plan) -> list[dict]:
     rows = [row for s in scans for row in evaluate(s, encode, plan)]
-    return sorted(rows, key=lambda r: (not r["qualified"], -r["score"], r["name"]))
+    best = {}
+    for row in rows:
+        k = (row["name"], row["source"], row["date"])
+        if k not in best or len(row["videos"]) > len(best[k]["videos"]):
+            best[k] = row
+    return sorted(best.values(), key=lambda r: (not r["qualified"], -r["score"], r["name"]))

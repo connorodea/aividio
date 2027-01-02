@@ -23,7 +23,7 @@ details{border-top:1px solid #dce2de;padding:14px 0}summary{font-weight:600;curs
 <header><div><nav><span>◉ &nbsp;Aividio / Scout</span><small id="mode"></small></nav>
 <h1>Find a faceless channel niche</h1>
 <p id="intro"></p>
-<form id="search" hidden style="display:none"><input required minlength="2" maxlength="60" id="term" placeholder="Try gardening, photography or programming" aria-label="Topic"><button>Research topic →</button></form>
+<form id="search" hidden style="display:none"><input required minlength="2" maxlength="60" id="term" placeholder="Try gaming, tech or cooking" aria-label="Topic"><button>Research topic →</button></form>
 <p role="status" id="msg"></p></div></header>
 <main>
 <div id="toolbar" class="row"><b id="count"></b><div class="row">
@@ -32,9 +32,9 @@ details{border-top:1px solid #dce2de;padding:14px 0}summary{font-weight:600;curs
 <button id="export">Save results</button></div></div>
 <div class="grid"><div id="list"></div><article id="detail"></article></div>
 <details id="method"><summary>How Scout decides what to investigate</summary>
-<p>Local MiniLM finds specific topics from US Apple Books listings, compares video titles with each topic and selects a faceless format. Semantic matches can be wrong. Check the source links before acting.</p>
-<p>First, the pilot filter requires two distinct credited authors, three matching videos, two channels, one recent upload, and a median of at least <span id="floor"></span> views. Estimated cost must fit the monthly budget. The commercial score gives up to <span id="aw"></span> points for five authors and the remaining points for unused production budget. A qualifying niche can still lose money.</p>
-<p>Search samples can miss relevant videos. Mixed languages, upload ages and formats affect results. Views are cumulative. Upload counts describe activity in this sample only. Book listings establish asking prices. They cannot establish sales or affiliate eligibility. No RPM, advertising revenue or sponsor commitments have been assumed.</p></details>
+<p>Local MiniLM finds specific topics from YouTube titles and tags, compares video titles with each topic and selects a faceless format. Semantic matches can be wrong. Check the source links before acting.</p>
+<p>First, the pilot filter requires possible sponsor or affiliate disclosures from two channels, three matching videos, two channels, one upload during the 365 days ending at the snapshot, and a median of at least <span id="floor"></span> views. Estimated cost must fit the monthly budget. The commercial score gives up to <span id="aw"></span> points for five channels with disclosures and the remaining points for unused production budget. No detected disclosure means a zero score. A qualifying niche can still lose money.</p>
+<p>Search samples can miss relevant videos. Mixed languages, upload ages and formats affect results. Views are cumulative. Upload counts describe activity in this sample only. Description phrases may be boilerplate, denials or unrelated to the topic. Verify each link. No RPM, advertising revenue or sponsor commitments have been assumed.</p></details>
 </main>
 <script>
 const data=__SCOUT__;
@@ -45,9 +45,9 @@ const title=x=>esc(x[0].toUpperCase()+x.slice(1));
 const stat=(v,k)=>'<div><small>'+k+'</small><b>'+v+'</b></div>';
 const link=x=>'<a rel="noopener noreferrer" target="_blank" href="'+esc(x.url)+'">'+esc(x.title)+'</a>';
 let active,rows=data.rows,shown=[];
-$('floor').textContent=p.min_views;$('aw').textContent=p.author_weight;
-$('mode').textContent=data.live?'LOCAL AI  /  LIVE SEARCH':'LOCAL AI  /  SAVED RESULTS';
-$('intro').textContent=data.live?'Enter a broad subject to find narrower markets, matching videos and paid products.':'Explore recorded evidence, compare production costs and test your break-even point.';
+$('floor').textContent=p.min_views;$('aw').textContent=p.disclosure_weight;
+$('mode').textContent=data.live?'SEARCH  /  '+data.live:'YOUTUBE  /  SAVED RESULTS';
+$('intro').textContent=data.live?'Search YouTube evidence for subtopics, channel activity and commercial disclosures.':'Explore YouTube evidence, compare production costs and test your break-even point.';
 if(data.live){$('search').hidden=false;$('search').style.display='flex'}
 function draw(){
  shown=rows.filter(r=>(r.name+' '+r.seed).includes($('filter').value.trim().toLowerCase()));
@@ -64,9 +64,10 @@ function select(i){
  const r=active;
  $('detail').innerHTML=`<div class="row"><span class="tag ${r.qualified?'':'weak'}">${r.qualified?'Investigate':'Limited evidence'}</span><small>${esc(r.source)} · ${esc(r.date)}</small></div>
  <h2>${title(r.name)}</h2>
- <p>Commercial score <b>${r.score} / 100</b> · ${r.authors} distinct author credits across ${r.products.length} paid listings. Profitability is unverified.</p>
+ ${r.source==='YouTube US chart'?'<p class="muted">US chart observations ending '+esc(r.date)+'. Views are recorded on the dates below. Chart selection favors popular uploads. The December 2026 chart focuses on gaming, music and movies. <a href="https://www.kaggle.com/datasets/rsrishav/youtube-trending-video-dataset" target="_blank" rel="noopener noreferrer">Dataset</a></p>':''}
+ <p>Commercial score <b>${r.score} / 100</b> · ${r.disclosing_channels} channels with possible disclosures. Sponsor mentions in ${r.sponsor_mentions} videos, affiliate mentions in ${r.affiliate_mentions}. Profitability is unverified.</p>
  <div class="stats">${stat(r.median??'Unknown','Median views')}${stat(r.channels,'Channels')}${stat(r.videos.length,'Video matches')}${stat(r.recent,'Last 365 days')}</div>
- <p class="muted">Previous 365 days · ${r.prior} sampled uploads. Median views on videos from channels under a year old · ${r.entrant_median??'unknown'}.</p>
+ <p class="muted">Prior 365 days · ${r.prior} sampled uploads. Median views on videos from channels under a year old · ${r.entrant_median??'unknown'}.</p>
  <p class="muted">${esc(r.gaps.join(" · "))}</p>
  <h3>Channel concept · ${esc(r.format)}</h3><p>${esc(r.workflow)} Test a beginner series on ${esc(r.name)} using original examples.</p>
  <p><b>Offer to test</b> · ${esc(r.offer)}. Explore sponsorship with ${esc(r.sponsors)} only after verifying audience fit.</p>
@@ -77,8 +78,7 @@ function select(i){
  <p class="muted">Includes ${money(p.fixed)} fixed and ${money(p.assets)} per video. Revenue is an input, never a prediction. Excludes acquisition and taxes.</p>
  <label>Net contribution per sale ($) <input type="number" min="0" step="any" id="unit" placeholder="Enter a verified payout"></label>
  <p id="sales"></p>
- <details open><summary>Paid products · US Apple Books</summary><ul>${r.products.map(x=>'<li>'+link(x)+' · '+money(x.price)+' · '+esc(x.vendor)+'</li>').join('')}</ul></details>
- <details><summary>Video evidence · ${esc(r.source)} (${r.videos.length})</summary><ul>${r.videos.map(x=>'<li>'+link(x)+' · '+x.views+' views · '+esc(x.published.slice(0,10))+'</li>').join('')||'No qualifying matches.'}</ul></details>`;
+ <details open><summary>YouTube evidence · ${r.videos.length} videos</summary><ul>${r.videos.map(x=>'<li>'+link(x)+' · '+esc(x.channel_title)+' · '+x.views.toLocaleString()+' views on '+esc(x.observed)+' · uploaded '+esc(x.published.slice(0,10))+(x.sponsor?' · Sponsor phrase':'')+(x.affiliate?' · Affiliate phrase':'')+'</li>').join('')}</ul></details>`;
  calculate();
 }
 function calculate(){
@@ -91,7 +91,7 @@ $('list').onclick=e=>{const b=e.target.closest('button');if(b)select(Number(b.da
 $('detail').oninput=calculate;$('filter').oninput=draw;$('order').onchange=draw;
 $('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({plan:p,rows:shown},null,2)],{type:'application/json'}));a.download='scout-results.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
 $('search').onsubmit=async e=>{
- e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;$('msg').textContent='Reading paid listings and checking related videos…';
+ e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;$('msg').textContent='Checking YouTube titles, tags and descriptions…';
  try{const res=await fetch('/research',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic:$('term').value})});
  const body=await res.json();if(!res.ok)throw new Error(typeof body.detail==='string'?body.detail:'Try a short English topic.');
  rows=body;$('order').value='rank';$('filter').value='';draw();$('msg').textContent='Research complete. Check the evidence before funding a pilot.'}

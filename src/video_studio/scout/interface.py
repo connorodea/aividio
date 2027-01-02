@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from video_studio.providers.base import ProviderError
 from video_studio.scout.discovery import research, shortlist
 
 
@@ -22,28 +23,28 @@ class Query(BaseModel):
     topic: str = Field(min_length=2, max_length=60, pattern=r"^[A-Za-z0-9][A-Za-z0-9 +.#-]+$")
 
 
-def app_for(rows, plan, client, encoder, limit):
+def app_for(rows, plan, source, encoder, limit):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     lock = Lock()
 
     @app.get("/", response_class=HTMLResponse)
     def home():
-        return dashboard(rows, plan, client is not None)
+        return dashboard(rows, plan, source.source if source else False)
 
     @app.post("/research")
     def find(q: Query):
-        if client is None:
+        if source is None:
             raise HTTPException(403, "Offline replay")
         if not lock.acquire(blocking=False):
             raise HTTPException(429, "A search is already running")
         try:
-            scan = research(q.topic.strip().lower(), limit, client, encoder)
+            scan = research(q.topic.strip().lower(), limit, source, encoder)
             return shortlist([scan], encoder, plan)
-        except httpx.HTTPError as exc:
-            raise HTTPException(502, "Source unavailable. Try again later.") from exc
+        except (httpx.HTTPError, ProviderError) as exc:
+            raise HTTPException(502, "YouTube unavailable. Check key, quota and connectivity.") from exc
         except (ValueError, KeyError, TypeError) as exc:
-            raise HTTPException(422, "No usable results. Try a broad topic like gardening.") from exc
+            raise HTTPException(422, "No usable YouTube results. Try a wider topic.") from exc
         finally:
             lock.release()
 
